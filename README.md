@@ -29,7 +29,12 @@ All decoders are included, so no codecs from the Microsoft Store are needed. The
 
 There is no installer. Everything the app writes (settings, thumbnail cache, temporary files) goes to the `Data` folder next to `Safelight.exe`, and the whole folder can be moved anywhere.
 
-The one exception is optional: **Settings → Open photos and videos in Safelight by default** adds registry entries for the current user. The **Remove** button deletes them.
+There are two exceptions, both optional and both limited to registry entries of the current user:
+
+- **Settings → Open photos and videos in Safelight by default** adds Safelight to the Windows app list. The **Remove** button deletes the entries.
+- **Settings → Picture previews in Explorer** shows pictures that open in Safelight by default as pictures instead of the app icon, including the table view. Windows makes the thumbnails, and Safelight adds the formats Windows does not know (WebP, HEIC, PSD, SVG and others on LTSC). It uses `safelight-thumbs.dll` from the app folder and only the entries of Safelight itself. Turning the switch off deletes them.
+
+Turn both off before deleting the app folder.
 
 The interface is in English. Russian can be selected in Settings.
 
@@ -41,7 +46,7 @@ You need Windows, an internet connection and the [.NET SDK 10](https://dotnet.mi
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-The script downloads `libmpv-2.dll` on the first run, checks its SHA-256, restores the NuGet packages and publishes the app to `dist\Safelight` (about 370 MB). Run `dist\Safelight\Safelight.exe`, or copy the folder wherever you like.
+The script downloads `libmpv-2.dll`, the libwebp sources and the Zig compiler on the first run, checks their SHA-256, compiles `safelight-thumbs.dll`, restores the NuGet packages and publishes the app to `dist\Safelight` (about 370 MB). Run `dist\Safelight\Safelight.exe`, or copy the folder wherever you like.
 
 If the pinned libmpv release is no longer available, take `libmpv-2.dll` from any recent `mpv-dev-lgpl-x86_64` archive at [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild/releases), put it into `native\` and run the script again. The build must support `d3d11-output-mode=composition`.
 
@@ -71,6 +76,7 @@ To make a release archive, add `-Zip`. It creates `dist\Safelight-<version>-win-
 |---|---|
 | `Core/` | Formats, decoding, thumbnails and cache, gallery index, libmpv binding, Windows shell integration |
 | `Core/Loc.cs` | Translations. The English text in the code is the key |
+| `thumbnails/` | Thumbnail and icon handlers for Explorer, in C |
 | `Views/` | Viewer, video player, thumbnail grid, gallery, folders and settings |
 | `Program.cs` | Entry point and single-instance handling |
 

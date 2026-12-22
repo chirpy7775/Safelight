@@ -539,6 +539,8 @@ public sealed partial class ShellView : UserControl
         bs.Children.Add(Btn(reg ? Tr("Choose formats…") : Tr("Turn on…"), () => { Shell.Register(); Shell.OpenUri("ms-settings:defaultapps?registeredAppUser=Safelight"); BuildSettings(); }));
         if (reg) bs.Children.Add(Btn(Tr("Remove"), () => { Shell.Unregister(); BuildSettings(); }));
         Card(Tr("Open photos and videos in Safelight by default"), Tr("Adds Safelight to the Windows app list (registry entries of the current user) and opens Windows Settings, where you confirm the choice. “Remove” deletes these entries."), bs);
+        if (Thumbnails.Available)
+            Switch(Tr("Picture previews in Explorer"), Tr("Files that open in Safelight by default show the picture itself instead of the app icon, also in the table view. Windows makes the thumbnails, Safelight adds the formats it does not know. Only the registry entries of Safelight are used; turning it off deletes them."), Thumbnails.Enabled, Thumbnails.Set);
 
         Head(Tr("Storage"));
         Card(Tr("Thumbnail cache"), $"{ViewerView.SizeText(Cache.Bytes)}  ·  {Paths.Data}", Btn(Tr("Clear"), async () => { await Task.Run(Cache.Clear); ThumbService.Reset(); BuildSettings(); _lib.Rescan(); }));

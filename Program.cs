@@ -20,12 +20,13 @@ public static class Program
     public static string? PrefetchPath;
 
     [STAThread]
-    static void Main(string[] args)
+    static int Main(string[] args)
     {
+        if (args is ["--thumbnail", var from, var to, var size]) return Thumbnail(from, to, size);
         var path = args.FirstOrDefault(a => a.Length > 0);
         if (path != null) try { path = Path.GetFullPath(path); } catch { }
         _mutex = new Mutex(true, "Local\\" + Id, out var first);
-        if (!first && Send(path ?? "")) return;
+        if (!first && Send(path ?? "")) return 0;
 
         Paths.Ensure();
         if (path != null && Formats.IsImage(path) && File.Exists(path))
@@ -39,6 +40,28 @@ public static class Program
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
             new App(path == null ? [] : [path]);
         });
+        return 0;
+    }
+
+    /// <summary>Decodes one picture for Explorer and exits without a window. Started by safelight-thumbs.dll.</summary>
+    static int Thumbnail(string from, string to, string size)
+    {
+        try
+        {
+            var i = ImageLoader.Load(from, Math.Clamp(int.Parse(size), 16, 2560));
+            var b = i.Pixels;
+            // Explorer expects straight alpha
+            for (var k = 0; k < b.Length; k += 4)
+            {
+                int a = b[k + 3];
+                if (a is 0 or 255) continue;
+                for (var c = k; c < k + 3; c++) b[c] = (byte)Math.Min(255, b[c] * 255 / a);
+            }
+            using var f = File.Create(to);
+            f.Write(BitConverter.GetBytes(i.Width)); f.Write(BitConverter.GetBytes(i.Height)); f.Write(b);
+            return 0;
+        }
+        catch { return 1; }
     }
 
     static bool Send(string path)

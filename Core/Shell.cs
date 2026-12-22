@@ -133,11 +133,13 @@ public static class Shell
             o.SetValue(id, Array.Empty<byte>(), RegistryValueKind.None);
         }
         using (var r = Registry.CurrentUser.CreateSubKey(@"Software\RegisteredApplications")) r.SetValue("Safelight", App + @"\Capabilities");
+        if (Thumbnails.Enabled) Thumbnails.Set(true);   // the entries above have just reset the icons
         SHChangeNotify(0x08000000, 0, 0, 0);
     }
 
     public static void Unregister()
     {
+        Thumbnails.Set(false);
         foreach (var k in new[] { Classes + "Safelight.Image", Classes + "Safelight.Video", Classes + @"Applications\Safelight.exe", App })
             Registry.CurrentUser.DeleteSubKeyTree(k, false);
         foreach (var e in Formats.ImageExtensions.Concat(Formats.VideoExtensions))
@@ -153,7 +155,7 @@ public static class Shell
         SHChangeNotify(0x08000000, 0, 0, 0);
     }
 
-    static void DropIfEmpty(string key)
+    internal static void DropIfEmpty(string key)
     {
         using (var k = Registry.CurrentUser.OpenSubKey(key)) if (k == null || k.ValueCount > 0 || k.SubKeyCount > 0) return;
         Registry.CurrentUser.DeleteSubKey(key, false);

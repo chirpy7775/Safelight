@@ -23,7 +23,7 @@ public partial class App : Application
         var ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         Open(_args.FirstOrDefault());
         Program.Listen(path => ui.TryEnqueue(() => Open(path)));
-        Task.Run(Shell.FixRegistration);
+        Task.Run(() => { Shell.FixRegistration(); Thumbnails.FixRegistration(); });
     }
 
     /// <summary>A file gets its own viewer window, a folder or nothing opens the gallery.</summary>

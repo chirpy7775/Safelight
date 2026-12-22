@@ -173,6 +173,8 @@ public static class Loc
         ["Turn on…"] = "Включить…",
         ["Open photos and videos in Safelight by default"] = "Открывать фото и видео в Safelight по умолчанию",
         ["Adds Safelight to the Windows app list (registry entries of the current user) and opens Windows Settings, where you confirm the choice. “Remove” deletes these entries."] = "Добавит Safelight в список приложений Windows (записи в реестре текущего пользователя) и откроет параметры, где нужно подтвердить выбор. «Убрать» стирает эти записи.",
+        ["Picture previews in Explorer"] = "Превью картинок в Проводнике",
+        ["Files that open in Safelight by default show the picture itself instead of the app icon, also in the table view. Windows makes the thumbnails, Safelight adds the formats it does not know. Only the registry entries of Safelight are used; turning it off deletes them."] = "У файлов, которые по умолчанию открываются в Safelight, вместо значка программы видна сама картинка, в том числе в таблице. Превью делает Windows, а Safelight добавляет форматы, которых она не знает. Используются только записи Safelight в реестре, при выключении они удаляются.",
         ["Storage"] = "Хранилище",
         ["Thumbnail cache"] = "Кэш миниатюр",
         ["Clear"] = "Очистить",

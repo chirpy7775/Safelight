@@ -33,6 +33,8 @@ if ((Get-FileHash $dll -Algorithm SHA256).Hash -ne 'e38319752b698d15a38b8afb89ae
     Write-Warning "$dll is not the build listed in THIRD-PARTY.txt. Update that file before publishing a release."
 }
 
+& $PSScriptRoot\thumbnails\build.ps1
+
 & $dotnet publish Safelight.csproj -c Release -o dist\Safelight
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 Write-Host "Done: $PSScriptRoot\dist\Safelight\Safelight.exe"
