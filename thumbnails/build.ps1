@@ -22,7 +22,7 @@ if (-not (Test-Path $thumbs) -or (Get-Item $thumbs).LastWriteTime -lt (Get-Item 
     }
     $lib = "$tmp\libwebp"
     $sources = @('thumbnails\thumbs.c', "$lib\src\demux\demux.c") + (Get-ChildItem "$lib\src\dec\*.c", "$lib\src\dsp\*.c", "$lib\src\utils\*.c" | ForEach-Object { $_.FullName })
-    & "$tmp\zig\zig.exe" cc -target x86_64-windows-gnu -shared -O2 -s -DNDEBUG -Wno-dll-attribute-on-redeclaration "-I$lib" "-I$lib\src" -o "$tmp\safelight-thumbs.dll" $sources -lole32 -lgdi32 -luser32 -lshell32 -luuid
+    & "$tmp\zig\zig.exe" cc -target x86_64-windows-gnu -shared -O2 -s -DNDEBUG -Wno-dll-attribute-on-redeclaration "-I$lib" "-I$lib\src" -o "$tmp\safelight-thumbs.dll" $sources -lole32 -lgdi32 -luser32 -lshell32 -lmfuuid -luuid
     if ($LASTEXITCODE -ne 0) { throw 'Cannot compile safelight-thumbs.dll.' }
     Move-Item -Force "$tmp\safelight-thumbs.dll" $thumbs
 }

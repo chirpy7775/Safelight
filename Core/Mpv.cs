@@ -25,6 +25,17 @@ public static unsafe partial class MpvApi
     [LibraryImport(Lib)] public static partial ulong mpv_render_context_update(nint ctx);
     [LibraryImport(Lib)] public static partial int mpv_render_context_render(nint ctx, RenderParam* p);
     [LibraryImport(Lib)] public static partial void mpv_render_context_free(nint ctx);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int mpv_stream_cb_add_ro(nint h, string protocol, void* data, delegate* unmanaged[Cdecl]<void*, byte*, StreamInfo*, int> open);
+
+    public struct StreamInfo
+    {
+        public void* Cookie;
+        public delegate* unmanaged[Cdecl]<void*, byte*, ulong, long> Read;
+        public delegate* unmanaged[Cdecl]<void*, long, long> Seek;
+        public delegate* unmanaged[Cdecl]<void*, long> Size;
+        public delegate* unmanaged[Cdecl]<void*, void> Close;
+        public delegate* unmanaged[Cdecl]<void*, void> Cancel;
+    }
 
     public struct MpvEvent { public int Id; public int Error; public ulong UserData; public void* Data; }
     public struct EventProperty { public nint Name; public int Format; public void* Data; }
@@ -153,12 +164,13 @@ public sealed unsafe class VideoThumbnailer : IDisposable
 {
     readonly nint _h, _ctx;
 
-    public VideoThumbnailer()
+    /// <param name="exact">Exactly the chosen moment instead of the key frame before it, which may still be black. Slower.</param>
+    public VideoThumbnailer(bool exact = false)
     {
         _h = MpvApi.mpv_create();
         MpvApi.CommonOptions(_h);
         void O(string n, string v) => MpvApi.mpv_set_option_string(_h, n, v);
-        O("vo", "libmpv"); O("hwdec", "no"); O("aid", "no"); O("sid", "no"); O("ao", "null"); O("pause", "yes"); O("start", "10%"); O("hr-seek", "no");
+        O("vo", "libmpv"); O("hwdec", "no"); O("aid", "no"); O("sid", "no"); O("ao", "null"); O("pause", "yes"); O("start", "10%"); O("hr-seek", exact ? "yes" : "no");
         O("vd-lavc-threads", "4"); O("vd-lavc-skiploopfilter", "all"); O("sws-fast", "yes"); O("demuxer-max-bytes", "8MiB"); O("demuxer-readahead-secs", "0");
         O("keep-open", "yes");
         if (MpvApi.mpv_initialize(_h) < 0) throw new InvalidOperationException("mpv_initialize");
@@ -171,6 +183,52 @@ public sealed unsafe class VideoThumbnailer : IDisposable
             if (r < 0) throw new InvalidOperationException($"mpv_render_context_create {r}");
         }
     }
+
+    static Stream? _source;
+
+    /// <summary>The same from a stream: a video of any size without a copy of it. One at a time.</summary>
+    public (byte[] px, int w, int h, int fw, int fh, double dur)? Grab(Stream source, string ext, int minSide)
+    {
+        _source = source;
+        MpvApi.mpv_stream_cb_add_ro(_h, "safelight", null, &OpenSource);
+        // A dark scene says nothing at the size of an icon: look for a brighter one further on
+        (byte[] px, int w, int h, int fw, int fh, double dur)? best = null;
+        var light = -1.0;
+        foreach (var at in new[] { "10%", "30%", "50%", "70%" })
+        {
+            MpvApi.mpv_set_property_string(_h, "start", at);
+            if (Grab("safelight://video" + ext, minSide) is not { } g) break;
+            long sum = 0;
+            for (var i = 0; i < g.px.Length; i += 4) sum += g.px[i] + g.px[i + 1] * 6 + g.px[i + 2] * 3;
+            var mean = sum / 10.0 / (g.px.Length / 4);
+            if (mean > light) { light = mean; best = g; }
+            if (mean >= 40) break;
+        }
+        return best;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    static int OpenSource(void* data, byte* uri, MpvApi.StreamInfo* i)
+    {
+        if (_source == null) return -13;   // MPV_ERROR_LOADING_FAILED
+        _source.Position = 0;
+        i->Read = &ReadSource; i->Seek = &SeekSource; i->Size = &SizeSource; i->Close = &CloseSource;
+        return 0;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    static long ReadSource(void* c, byte* to, ulong n)
+    {
+        try { return _source!.Read(new Span<byte>(to, (int)Math.Min(n, 1 << 20))); } catch { return -1; }
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    static long SeekSource(void* c, long at)
+    {
+        try { return _source!.Seek(at, SeekOrigin.Begin); } catch { return -1; }
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    static long SizeSource(void* c) => _source!.Length;
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    static void CloseSource(void* c) { }
 
     public (byte[] px, int w, int h, int fw, int fh, double dur)? Grab(string path, int minSide)
     {
@@ -207,7 +265,21 @@ public sealed unsafe class VideoThumbnailer : IDisposable
                 var px = new byte[w * h * 4];
                 for (var y = 0; y < h; y++) new ReadOnlySpan<byte>(buf + (nuint)y * stride, w * 4).CopyTo(px.AsSpan(y * w * 4));
                 for (var i = 3; i < px.Length; i += 4) px[i] = 255;
-                return (px, w, h, fw, fh, MpvApi.GetDouble(_h, "duration"));
+                var dur = MpvApi.GetDouble(_h, "duration");
+                // The software renderer leaves videos of a phone held upright lying on their side
+                var turn = (int)(MpvApi.GetInt(_h, "video-params/rotate") % 360);
+                if (turn is not (90 or 180 or 270)) return (px, w, h, fw, fh, dur);
+                var side = turn != 180;
+                int nw = side ? h : w, nh = side ? w : h;
+                var to = new byte[px.Length];
+                fixed (byte* a = px, b = to)
+                    for (var y = 0; y < h; y++)
+                        for (var x = 0; x < w; x++)
+                        {
+                            int nx = turn == 90 ? h - 1 - y : turn == 180 ? w - 1 - x : y, ny = turn == 90 ? x : turn == 180 ? h - 1 - y : w - 1 - x;
+                            ((int*)b)[ny * nw + nx] = ((int*)a)[y * w + x];
+                        }
+                return side ? (to, nw, nh, fh, fw, dur) : (to, nw, nh, fw, fh, dur);
             }
             finally { NativeMemory.AlignedFree(buf); }
         }

@@ -32,7 +32,7 @@ There is no installer. Everything the app writes (settings, thumbnail cache, tem
 There are two exceptions, both optional and both limited to registry entries of the current user:
 
 - **Settings → Open photos and videos in Safelight by default** adds Safelight to the Windows app list. The **Remove** button deletes the entries.
-- **Settings → Picture previews in Explorer** shows pictures that open in Safelight by default as pictures instead of the app icon, including the table view. Windows makes the thumbnails, and Safelight adds the formats Windows does not know (WebP, HEIC, PSD, SVG and others on LTSC). It uses `safelight-thumbs.dll` from the app folder and only the entries of Safelight itself. Turning the switch off deletes them.
+- **Settings → Picture previews in Explorer** shows pictures that open in Safelight by default as pictures instead of the app icon, including the table view. Windows makes the thumbnails, and Safelight adds the formats Windows does not know (WebP, HEIC, PSD, SVG and others on LTSC). The same goes for videos: HEVC and VP9 get a frame from the player of Safelight. It uses `safelight-thumbs.dll` from the app folder and only the entries of Safelight itself. Turning the switch off deletes them.
 
 Turn both off before deleting the app folder.
 

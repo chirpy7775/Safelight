@@ -23,6 +23,7 @@ public static class Program
     static int Main(string[] args)
     {
         if (args is ["--thumbnail", var from, var to, var size]) return Thumbnail(from, to, size);
+        if (args is ["--video-thumbnail", var ext, var length, var side]) return VideoThumbnail(ext, long.Parse(length), int.Parse(side));
         var path = args.FirstOrDefault(a => a.Length > 0);
         if (path != null) try { path = Path.GetFullPath(path); } catch { }
         _mutex = new Mutex(true, "Local\\" + Id, out var first);
@@ -62,6 +63,71 @@ public static class Program
             return 0;
         }
         catch { return 1; }
+    }
+
+    /// <summary>The same for a video that Windows has no decoder for. The file is not given, only its parts on request:
+    /// 12 bytes go out (offset, count), 4 bytes and the data come back. Offset -1 means that the picture follows.</summary>
+    static int VideoThumbnail(string ext, long length, int side)
+    {
+        // Explorer waits for the answer: a damaged file must not keep it waiting forever
+        using var limit = new Timer(_ => System.Diagnostics.Process.GetCurrentProcess().Kill(), null, 20000, Timeout.Infinite);
+        try
+        {
+            using var output = Console.OpenStandardOutput();
+            using var source = new RemoteFile(Console.OpenStandardInput(), output, length);
+            using var v = new VideoThumbnailer(exact: true);
+            side = Math.Clamp(side, 16, 2560);
+            if (v.Grab(source, ext, side) is not { } g) return 1;
+            var i = new DecodedImage(g.px, g.w, g.h, g.fw, g.fh);
+            var k = (double)side / Math.Max(i.Width, i.Height);
+            if (k < 1) i = ThumbService.Shrink(i, k);
+            source.Finish([.. BitConverter.GetBytes(i.Width), .. BitConverter.GetBytes(i.Height), .. i.Pixels]);
+            return 0;
+        }
+        catch { return 1; }
+    }
+
+    sealed class RemoteFile(Stream input, Stream output, long length) : Stream
+    {
+        readonly Lock _lock = new();
+        bool _done;
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => length;
+        public override long Position { get; set; }
+
+        void Ask(long offset, int count) { output.Write([.. BitConverter.GetBytes(offset), .. BitConverter.GetBytes(count)]); }
+
+        public override int Read(Span<byte> to)
+        {
+            lock (_lock)
+            {
+                if (_done || Position >= length || to.Length == 0) return 0;
+                Ask(Position, to.Length);
+                output.Flush();
+                Span<byte> head = stackalloc byte[4];
+                input.ReadExactly(head);
+                var n = BitConverter.ToInt32(head);
+                if (n < 0 || n > to.Length) throw new IOException();
+                input.ReadExactly(to[..n]);
+                Position += n;
+                return n;
+            }
+        }
+        public void Finish(byte[] picture)
+        {
+            lock (_lock) { _done = true; Ask(-1, picture.Length); output.Write(picture); output.Flush(); }
+        }
+        public override int Read(byte[] b, int o, int n) => Read(b.AsSpan(o, n));
+        public override long Seek(long at, SeekOrigin from)
+        {
+            Position = from switch { SeekOrigin.Begin => at, SeekOrigin.Current => Position + at, _ => length + at };
+            return Position;
+        }
+        public override void Flush() { }
+        public override void SetLength(long v) => throw new NotSupportedException();
+        public override void Write(byte[] b, int o, int n) => throw new NotSupportedException();
     }
 
     static bool Send(string path)

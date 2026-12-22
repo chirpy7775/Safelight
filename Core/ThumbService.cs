@@ -74,7 +74,7 @@ public static class ThumbService
         return new Thumb(ImageLoader.Encode(d.Pixels, d.Width, d.Height), d.FullWidth, d.FullHeight, 0);
     }
 
-    static DecodedImage Shrink(DecodedImage d, double k)
+    internal static DecodedImage Shrink(DecodedImage d, double k)
     {
         int w = Math.Max(1, (int)Math.Round(d.Width * k)), h = Math.Max(1, (int)Math.Round(d.Height * k));
         var s = d.Pixels; var r = new byte[w * h * 4];
