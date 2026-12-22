@@ -43,7 +43,9 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 The script downloads `libmpv-2.dll` on the first run, checks its SHA-256, restores the NuGet packages and publishes the app to `dist\Safelight` (about 370 MB). Run `dist\Safelight\Safelight.exe`, or copy the folder wherever you like.
 
-If the pinned libmpv release is no longer available, take `libmpv-2.dll` from any recent `mpv-dev-x86_64` archive at [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild/releases), put it into `native\` and run the script again. The build must support `d3d11-output-mode=composition`.
+If the pinned libmpv release is no longer available, take `libmpv-2.dll` from any recent `mpv-dev-lgpl-x86_64` archive at [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild/releases), put it into `native\` and run the script again. The build must support `d3d11-output-mode=composition`.
+
+To make a release archive, add `-Zip`. It creates `dist\Safelight-<version>-win-x64.zip` with the app and all the licenses but without the `Data` folder, and prints its SHA-256.
 
 ## Keyboard shortcuts
 
@@ -74,6 +76,12 @@ If the pinned libmpv release is no longer available, take `libmpv-2.dll` from an
 
 The interface is built with WinUI 3 and Win2D.
 
-## Third-party components
+## License
 
-[mpv](https://mpv.io) and FFmpeg (video), [Magick.NET](https://github.com/dlemstra/Magick.NET) (image formats), [MetadataExtractor](https://github.com/drewnoakes/metadata-extractor-dotnet) (EXIF), [Win2D](https://github.com/microsoft/Win2D), Windows App SDK and SQLite. Each has its own license. The libmpv build used here is GPL, which matters if you distribute the built app.
+Safelight is under the [GNU General Public License v3.0](LICENSE).
+
+Additional permission under section 7 of the GPL: if you modify Safelight, or any covered work, by linking or combining it with the Windows App SDK, WebView2 or .NET (or a modified version of them), containing parts covered by the terms of their licenses, the licensors of Safelight grant you additional permission to convey the resulting work.
+
+The built app also includes [mpv](https://mpv.io) with FFmpeg (video), [Magick.NET](https://github.com/dlemstra/Magick.NET) (image formats), [MetadataExtractor](https://github.com/drewnoakes/metadata-extractor-dotnet) (EXIF), [Win2D](https://github.com/microsoft/Win2D), Windows App SDK, .NET and SQLite, each under its own license. They are listed in [THIRD-PARTY.txt](THIRD-PARTY.txt), with links to the sources of mpv and FFmpeg.
+
+mpv is taken in its LGPL build. Do not replace it with the regular GPL build in a copy that you publish: its GPL conflicts with the license of the Windows App SDK, and the permission above does not cover mpv.

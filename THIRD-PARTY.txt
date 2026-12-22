@@ -1,0 +1,60 @@
+Safelight itself: Copyright (C) 2026 chirpy7775
+Under the GNU General Public License v3.0 (see LICENSE.txt).
+Additional permission under section 7 of the GPL: if you modify Safelight,
+or any covered work, by linking or combining it with the Windows App SDK,
+WebView2 or .NET (or a modified version of them), containing parts covered
+by the terms of their licenses, the licensors of Safelight grant you
+additional permission to convey the resulting work.
+
+The built app also contains the components below, each under its own license.
+The license texts are in the "licenses" folder.
+
+mpv / libmpv (libmpv-2.dll)
+  License:  LGPL 2.1 or later, statically linked with FFmpeg under LGPL 3
+            (LGPL-2.1.txt, LGPL-3.0.txt, GPL-3.0.txt; LGPL 3 is written as
+            an addition to GPL 3, so both texts are needed)
+  Binary:   mpv-dev-lgpl-x86_64-20261222-git-af4a2cd749.7z, unmodified, from
+            https://github.com/zhongfly/mpv-winbuild
+  Sources:  mpv     https://github.com/mpv-player/mpv/tree/af4a2cd74959d5f734f3d772dae7362c661cf740
+            FFmpeg  https://github.com/FFmpeg/FFmpeg/tree/43ba638651477b8ffe1eb200f3dad281453dda43
+            Build scripts and the list of the other libraries inside:
+            https://github.com/zhongfly/mpv-winbuild/tree/4b2acbd735cb8ed6501fdcd910e152a84221163f
+            https://github.com/shinchiro/mpv-winbuild-cmake
+  The DLL is a separate file and can be replaced with your own build.
+
+Magick.NET 15.1.2 (Magick.NET*.dll, Magick.Native-Q8-x64.dll)
+  Copyright Dirk Lemstra. License: Apache 2.0 (Apache-2.0.txt)
+  Includes ImageMagick and image libraries, some of them under the LGPL.
+  Their licenses and links to the exact sources: Magick.NET-notice.txt
+  https://github.com/dlemstra/Magick.NET
+
+MetadataExtractor 2.10.0
+  Copyright Drew Noakes. License: Apache 2.0 (Apache-2.0.txt)
+  https://github.com/drewnoakes/metadata-extractor-dotnet
+
+XmpCore 6.1.10.1
+  Based on the Adobe XMP Library for Java, BSD license:
+  https://www.adobe.com/devnet/xmp/library/eula-xmp-library-java.html
+  https://github.com/drewnoakes/xmp-core-dotnet
+
+SQLitePCLRaw 2.1.14
+  Copyright SourceGear, LLC. License: Apache 2.0 (Apache-2.0.txt)
+  Includes SQLite, which is in the public domain.
+  https://github.com/ericsink/SQLitePCL.raw
+
+.NET 10 and Microsoft.Data.Sqlite
+  Copyright .NET Foundation and Contributors. License: MIT
+  (dotnet-license.txt, dotnet-notice.txt)
+
+Windows App SDK and WinUI 3
+  Copyright Microsoft Corporation. Microsoft Software License Terms
+  (WindowsAppSDK-license.txt, WindowsAppSDK-notice.txt)
+
+WebView2 (installed as a dependency of WinUI, not used by Safelight)
+  Copyright Microsoft Corporation. License: BSD-style
+  (WebView2-license.txt, WebView2-notice.txt)
+
+Win2D 1.4.0
+  Copyright Microsoft Corporation.
+  https://github.com/microsoft/Win2D
+  Package terms: http://www.microsoft.com/web/webpi/eula/eula_win2d_10012014.htm
