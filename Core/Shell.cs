@@ -1,0 +1,153 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+
+namespace Safelight.Core;
+
+public static class Shell
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct SHFILEOPSTRUCT
+    {
+        public nint hwnd; public uint wFunc; public string pFrom; public string? pTo; public ushort fFlags;
+        [MarshalAs(UnmanagedType.Bool)] public bool aborted; public nint nameMappings; public string? title;
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperationW(ref SHFILEOPSTRUCT op);
+    [DllImport("shell32.dll")] static extern void SHChangeNotify(int ev, uint flags, nint a, nint b);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfoW(uint a, uint b, string c, uint d);
+
+    const uint MoveOp = 1, CopyOp = 2, DeleteOp = 3;
+    const ushort AllowUndo = 0x40, NoConfirm = 0x10, NukeWarning = 0x4000, RenameOnCollision = 8;
+
+    static Task<bool> Op(nint hwnd, uint func, IEnumerable<string> from, string? to, ushort flags)
+    {
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var t = new Thread(() =>
+        {
+            var op = new SHFILEOPSTRUCT { hwnd = hwnd, wFunc = func, pFrom = string.Join('\0', from) + "\0\0", pTo = to == null ? null : to + "\0\0", fFlags = flags };
+            var r = SHFileOperationW(ref op);
+            tcs.SetResult(r == 0 && !op.aborted);
+        }) { IsBackground = true };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        return tcs.Task;
+    }
+
+    /// <summary>To the recycle bin; Windows itself warns when the drive has none.</summary>
+    public static Task<bool> Recycle(nint hwnd, IEnumerable<string> p) => Op(hwnd, DeleteOp, p, null, AllowUndo | NoConfirm | NukeWarning);
+    public static Task<bool> CopyTo(nint hwnd, IEnumerable<string> p, string dir)
+    {
+        var l = p.ToList();
+        var same = l.All(x => string.Equals(Path.GetDirectoryName(x), dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+        return Op(hwnd, CopyOp, l, dir, (ushort)(AllowUndo | (same ? RenameOnCollision : 0)));
+    }
+    public static Task<bool> MoveTo(nint hwnd, IEnumerable<string> p, string dir) => Op(hwnd, MoveOp, p, dir, AllowUndo);
+
+    public static void Reveal(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"");
+    public static void OpenFolder(string path) => Process.Start("explorer.exe", $"\"{path}\"");
+    public static void OpenWith(string path) => Process.Start("rundll32.exe", $"shell32.dll,OpenAs_RunDLL {path}");
+    public static void OpenUri(string uri) { try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); } catch { } }
+    public static bool Verb(string path, string verb)
+    {
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = verb }); return true; } catch { return false; }
+    }
+    public static void SetWallpaper(string path) => SystemParametersInfoW(0x14, 0, path, 3);
+
+    /// <summary>Puts files on the clipboard so that they paste into Explorer, and a picture into editors.</summary>
+    public static async Task CopyToClipboard(IReadOnlyList<string> paths, bool cut = false)
+    {
+        var items = new List<IStorageItem>();
+        foreach (var p in paths)
+        {
+            try { items.Add(Directory.Exists(p) ? await StorageFolder.GetFolderFromPathAsync(p) : await StorageFile.GetFileFromPathAsync(p)); } catch { }
+        }
+        var d = new DataPackage { RequestedOperation = cut ? DataPackageOperation.Move : DataPackageOperation.Copy };
+        if (items.Count > 0) d.SetStorageItems(items);
+        if (paths.Count == 1 && !cut && Formats.IsImage(paths[0]))
+        {
+            try
+            {
+                var png = await Task.Run(() => { var i = ImageLoader.Load(paths[0]); return ImageLoader.Encode(i.Pixels, i.Width, i.Height); });
+                var ms = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                await ms.WriteAsync(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(png));
+                ms.Seek(0);
+                d.SetBitmap(Windows.Storage.Streams.RandomAccessStreamReference.CreateFromStream(ms));
+            }
+            catch { }
+        }
+        Clipboard.SetContent(d);
+        Clipboard.Flush();
+    }
+
+    public static async Task<bool> Paste(nint hwnd, string dir)
+    {
+        var v = Clipboard.GetContent();
+        if (!v.Contains(StandardDataFormats.StorageItems)) return false;
+        var items = (await v.GetStorageItemsAsync()).Select(i => i.Path).Where(p => p.Length > 0).ToList();
+        if (items.Count == 0) return false;
+        return v.RequestedOperation.HasFlag(DataPackageOperation.Move) && !v.RequestedOperation.HasFlag(DataPackageOperation.Copy)
+            ? await MoveTo(hwnd, items, dir) : await CopyTo(hwnd, items, dir);
+    }
+
+    // ---- file associations: optional, only on the user's button ----
+
+    const string Classes = @"Software\Classes\", App = @"Software\Safelight";
+
+    public static string? RegisteredExe
+    {
+        get
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(Classes + @"Safelight.Image\shell\open\command");
+            return (k?.GetValue(null) as string)?.Split('"').ElementAtOrDefault(1);
+        }
+    }
+
+    public static void Register()
+    {
+        var cmd = $"\"{Paths.Exe}\" \"%1\"";
+        void Prog(string id, string name)
+        {
+            using var k = Registry.CurrentUser.CreateSubKey(Classes + id);
+            k.SetValue(null, name);
+            using (var i = k.CreateSubKey("DefaultIcon")) i.SetValue(null, $"\"{Paths.Exe}\",0");
+            using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue(null, cmd);
+        }
+        Prog("Safelight.Image", "Image"); Prog("Safelight.Video", "Video");
+        using var a = Registry.CurrentUser.CreateSubKey(Classes + @"Applications\Safelight.exe");
+        a.SetValue("FriendlyAppName", "Safelight");
+        using (var c = a.CreateSubKey(@"shell\open\command")) c.SetValue(null, cmd);
+        using var cap = Registry.CurrentUser.CreateSubKey(App + @"\Capabilities");
+        cap.SetValue("ApplicationName", "Safelight"); cap.SetValue("ApplicationDescription", "Photo and video viewer");
+        using var types = a.CreateSubKey("SupportedTypes");
+        using var fa = cap.CreateSubKey("FileAssociations");
+        foreach (var (e, id) in Formats.ImageExtensions.Select(e => (e, "Safelight.Image")).Concat(Formats.VideoExtensions.Select(e => (e, "Safelight.Video"))))
+        {
+            types.SetValue(e, ""); fa.SetValue(e, id);
+            using var o = Registry.CurrentUser.CreateSubKey(Classes + e + @"\OpenWithProgids");
+            o.SetValue(id, Array.Empty<byte>(), RegistryValueKind.None);
+        }
+        using (var r = Registry.CurrentUser.CreateSubKey(@"Software\RegisteredApplications")) r.SetValue("Safelight", App + @"\Capabilities");
+        SHChangeNotify(0x08000000, 0, 0, 0);
+    }
+
+    public static void Unregister()
+    {
+        foreach (var k in new[] { Classes + "Safelight.Image", Classes + "Safelight.Video", Classes + @"Applications\Safelight.exe", App })
+            Registry.CurrentUser.DeleteSubKeyTree(k, false);
+        foreach (var e in Formats.ImageExtensions.Concat(Formats.VideoExtensions))
+        {
+            using var o = Registry.CurrentUser.OpenSubKey(Classes + e + @"\OpenWithProgids", true);
+            o?.DeleteValue("Safelight.Image", false); o?.DeleteValue("Safelight.Video", false);
+        }
+        using (var r = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", true)) r?.DeleteValue("Safelight", false);
+        SHChangeNotify(0x08000000, 0, 0, 0);
+    }
+
+    /// <summary>The folder has been moved: point the existing associations to the new place.</summary>
+    public static void FixRegistration()
+    {
+        try { if (RegisteredExe is { } r && !string.Equals(r, Paths.Exe, StringComparison.OrdinalIgnoreCase) && !File.Exists(r)) Register(); } catch { }
+    }
+}

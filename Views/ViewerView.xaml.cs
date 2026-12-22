@@ -1,0 +1,581 @@
+using Safelight.Core;
+using Microsoft.Graphics.Canvas;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.System;
+using Windows.UI.Core;
+using static Safelight.Core.Loc;
+
+namespace Safelight.Views;
+
+public sealed partial class ViewerView : UserControl
+{
+    sealed record Ready(CanvasBitmap Bmp, int W, int H, long Bytes);
+
+    readonly MainWindow _win;
+    List<MediaItem> _list = [];
+    int _i = -1, _show;
+    CancellationTokenSource _cts = new();
+    readonly LinkedList<(string key, Ready r)> _ready = [];
+    static readonly SemaphoreSlim Decoders = new(2);
+    VideoView? _video;
+    CancellationTokenSource? _anim;
+    readonly DispatcherTimer _idle = new() { Interval = TimeSpan.FromSeconds(2) }, _slides = new() { Interval = TimeSpan.FromSeconds(4) }, _toast = new() { Interval = TimeSpan.FromSeconds(2) };
+    bool _slider, _full;
+    Windows.Foundation.Point _at; // hiding the bars also raises "moved" without any movement
+    readonly string? _solo;
+
+    public event Action? BackRequested;
+    public event Action<IReadOnlyList<string>>? Deleted;
+    public MediaItem? Current => _i >= 0 && _i < _list.Count ? _list[_i] : null;
+    /// <summary>Opened from Explorer, not from the gallery.</summary>
+    public bool Standalone => _solo != null;
+
+    public ViewerView(MainWindow win, string? file)
+    {
+        InitializeComponent();
+        _win = win; _solo = file;
+        GalleryIcon.Glyph = file != null ? "\uE8B9" : "\uE72B";
+        ToolTipService.SetToolTip(GalleryBtn, file != null ? Tr("All photos") : Tr("Back (Esc)"));
+        Strip.ItemTemplate = new StripFactory(this);
+        Canvas.ZoomChanged += OnZoom;
+        Canvas.Swiped += d => Go(d);
+        Canvas.DeviceLost += () => { _ready.Clear(); if (_i >= 0) DispatcherQueue.TryEnqueue(() => _ = ShowAsync(_i, 1)); };
+        ZoomSlider.ValueChanged += (_, e) => { if (!_slider) Canvas.ZoomTo(Math.Pow(2, e.NewValue)); };
+        Stage.PointerWheelChanged += OnWheel;
+        Stage.PointerMoved += (_, e) => OnMove(e);
+        Root.PointerMoved += (_, e) => { var q = e.GetCurrentPoint(Root).Position; if (_full && (Math.Abs(q.X - _at.X) + Math.Abs(q.Y - _at.Y) > 2)) WakeBars(q.Y); _at = q; };
+        Stage.PointerExited += (_, _) => { PrevBtn.Opacity = NextBtn.Opacity = 0; };
+        Root.SizeChanged += (_, _) => { NameText.MaxWidth = Math.Max(60, (ActualWidth - 260) / 2 - 70); CenterStrip(false); };
+        PreviewKeyDown += OnKey;
+        PointerPressed += (_, e) =>
+        {
+            var p = e.GetCurrentPoint(this).Properties;
+            if (p.IsXButton1Pressed) { Go(-1); e.Handled = true; } else if (p.IsXButton2Pressed) { Go(1); e.Handled = true; }
+        };
+        MoreMenu.Opening += (_, _) => StripItemMenu.IsChecked = StripBtn.IsChecked == true;
+        Stage.RightTapped += (_, e) => { MoreMenu.ShowAt(Stage, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = e.GetPosition(Stage) }); e.Handled = true; };
+        _idle.Tick += (_, _) => { _idle.Stop(); if (_full) Bars(false, false); };
+        _slides.Tick += (_, _) => { if (Current?.IsVideo != true) Go(1, true); };
+        _toast.Tick += (_, _) => { _toast.Stop(); Toast.Opacity = 0; };
+        StripBtn.IsChecked = Settings.Current.ShowFilmstrip; InfoBtn.IsChecked = Settings.Current.ShowInfo;
+        Loaded += (_, _) => { Focus(FocusState.Programmatic); _win.Passthrough(GalleryBtn, Tools); };
+        Tools.SizeChanged += (_, _) => _win.Passthrough(GalleryBtn, Tools);
+    }
+
+    public UIElement TitleBar => Top;
+
+    // ---- what is shown ----
+
+    public void OpenFile(string path)
+    {
+        var m = MediaItem.FromFile(path);
+        if (m == null) { NameText.Text = Path.GetFileName(path); ErrorText.Text = Tr("File not found"); ErrorPanel.Visibility = Visibility.Visible; return; }
+        _list = [m];
+        _ = ShowAsync(0, 1);
+        _ = LoadFolder(m);
+    }
+
+    async Task LoadFolder(MediaItem m)
+    {
+        var dir = Path.GetDirectoryName(m.Path)!;
+        var list = await Task.Run(() =>
+        {
+            var order = ExplorerSort.For(dir) ?? (SortBy.Name, false);
+            var l = FileScan.Media(dir, false);
+            FileScan.Sort(l, order.Item1, order.Item2);
+            return l;
+        });
+        var cur = Current ?? m;
+        var i = list.FindIndex(x => string.Equals(x.Path, cur.Path, StringComparison.OrdinalIgnoreCase));
+        if (i < 0) { list.Insert(0, cur); i = 0; } else list[i] = cur;
+        _list = list; _i = i;
+        FillStrip();
+        Preload(1);
+    }
+
+    public void OpenList(List<MediaItem> list, int index)
+    {
+        _list = list;
+        _ = ShowAsync(index, 1);
+        FillStrip();
+    }
+
+    public void Go(int d, bool wrap = false)
+    {
+        if (_list.Count == 0) return;
+        var n = _i + d;
+        if (n < 0 || n >= _list.Count) { if (!wrap) return; n = (n + _list.Count) % _list.Count; }
+        if (n != _i) _ = ShowAsync(n, d);
+    }
+
+    async Task ShowAsync(int i, int dir)
+    {
+        var ticket = ++_show;
+        _cts.Cancel();
+        var ct = (_cts = new CancellationTokenSource()).Token;
+        _anim?.Cancel(); _anim = null;
+        _i = i;
+        var m = _list[i];
+        ErrorPanel.Visibility = Visibility.Collapsed;
+        Ring.IsActive = false;
+        NameText.Text = m.Name; _win.Title = m.Name;
+        FavIcon.Glyph = Settings.Current.Favorites.Contains(m.Path) ? "\uEB52" : "\uEB51";
+        UpdateArrows(); Status(); CenterStrip(true); MarkStrip();
+        if (_slides.IsEnabled) { _slides.Stop(); _slides.Start(); }
+
+        var player = m.IsVideo || await Task.Run(() => Animator.NeedsPlayer(m.Path));
+        if (ticket != _show) return;
+        ZoomTools.Visibility = player ? Visibility.Collapsed : Visibility.Visible;
+        RotLBtn.IsEnabled = RotRBtn.IsEnabled = !player;
+        WallItem.IsEnabled = PrintItem.IsEnabled = !player;
+        if (player)
+        {
+            Canvas.SetImage(null, 0, 0); Canvas.Visibility = Visibility.Collapsed;
+            if (_video == null)
+            {
+                _video = new VideoView();
+                _video.FullScreenRequested += () => _win.ToggleFullScreen();
+                VideoHost.Children.Add(_video);
+            }
+            VideoHost.Visibility = Visibility.Visible;
+            VideoHost.UpdateLayout();
+            _video.LiftBar(_full);
+            _video.Play(m.Path, !m.IsVideo);
+            _ = Info(m, ct);
+            return;
+        }
+        if (VideoHost.Visibility == Visibility.Visible) { _video?.Stop(); VideoHost.Visibility = Visibility.Collapsed; }
+        Canvas.Visibility = Visibility.Visible;
+
+        try
+        {
+            if (Find(m) is { } hit) { Canvas.SetImage(hit.Bmp, hit.W, hit.H); }
+            else
+            {
+                // The thumbnail appears instantly and is replaced by the full picture.
+                var full = Decode(m, ct);
+                var t = await Task.Run(() => Cache.GetThumb(Cache.Key(m)));
+                if (ticket != _show) return;
+                if (t != null && !full.IsCompleted)
+                {
+                    using var ms = new MemoryStream(t.Data);
+                    var small = await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(), ms.AsRandomAccessStream());
+                    if (ticket != _show) return;
+                    if (!full.IsCompleted) Canvas.SetImage(small, t.Width, t.Height);
+                }
+                _ = Task.Delay(350, ct).ContinueWith(_ => { if (ticket == _show && !full.IsCompleted) Ring.IsActive = true; }, ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.FromCurrentSynchronizationContext());
+                var r = await full;
+                if (ticket != _show) return;
+                Ring.IsActive = false;
+                Canvas.SetImage(r.Bmp, r.W, r.H, t != null);
+                m.Width = r.W; m.Height = r.H;
+            }
+            Status();
+            _ = Info(m, ct);
+            _ = Animate(m, ticket);
+            Preload(dir);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e)
+        {
+            if (ticket != _show) return;
+            Ring.IsActive = false;
+            Canvas.SetImage(null, 0, 0);
+            if (!File.Exists(m.Path)) ErrorText.Text = Tr("The file has been deleted or moved");
+            else { ErrorText.Text = Tr("Can’t open this file. It may be damaged, or the format is not supported."); Paths.LogError(m.Path, e); }
+            ErrorPanel.Visibility = Visibility.Visible;
+        }
+    }
+
+    static string Key(MediaItem m) => $"{m.Path}|{m.Modified.Ticks}";
+
+    Ready? Find(MediaItem m)
+    {
+        for (var n = _ready.First; n != null; n = n.Next)
+            if (n.Value.key == Key(m)) { _ready.Remove(n); _ready.AddFirst(n); return n.Value.r; }
+        return null;
+    }
+
+    async Task<Ready> Decode(MediaItem m, CancellationToken ct)
+    {
+        if (Find(m) is { } hit) return hit;
+        var key = Key(m);
+        var r = await Task.Run(async () =>
+        {
+            DecodedImage d;
+            if (Interlocked.Exchange(ref Program.Prefetch, null) is { } p && string.Equals(Program.PrefetchPath, m.Path, StringComparison.OrdinalIgnoreCase)) d = await p;
+            else
+            {
+                await Decoders.WaitAsync(ct);
+                try { d = ImageLoader.Load(m.Path, 0, ct); } finally { Decoders.Release(); }
+            }
+            ct.ThrowIfCancellationRequested();
+            var b = CanvasBitmap.CreateFromBytes(CanvasDevice.GetSharedDevice(), d.Pixels, d.Width, d.Height, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized);
+            return new Ready(b, d.FullWidth, d.FullHeight, (long)d.Width * d.Height * 4);
+        }, ct);
+        _ready.AddFirst((key, r));
+        // Neighbours stay decoded within 700 MB of video memory.
+        long sum = 0; var k = 0;
+        for (var n = _ready.First; n != null;)
+        {
+            var next = n.Next; sum += n.Value.r.Bytes;
+            if (++k > 2 && (sum > 700_000_000 || k > 8)) _ready.Remove(n);
+            n = next;
+        }
+        return r;
+    }
+
+    void Preload(int dir)
+    {
+        var ct = _cts.Token;
+        foreach (var d in new[] { dir, -dir })
+        {
+            var n = _i + d;
+            if (n < 0 || n >= _list.Count || _list[n].IsVideo || _list[n].Offline || Find(_list[n]) != null) continue;
+            _ = Decode(_list[n], ct).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+        }
+    }
+
+    async Task Animate(MediaItem m, int ticket)
+    {
+        var a = await Task.Run(() => Animator.TryOpen(m.Path));
+        if (a == null) return;
+        if (ticket != _show) { a.Dispose(); return; }
+        var cts = _anim = new CancellationTokenSource();
+        try
+        {
+            var first = true;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var due = 0.0;
+            while (!cts.IsCancellationRequested && ticket == _show)
+            {
+                var (px, delay) = await Task.Run(a.Next);
+                var wait = due - clock.Elapsed.TotalMilliseconds;
+                if (wait > 1) await Task.Delay((int)wait, cts.Token); else due = clock.Elapsed.TotalMilliseconds;
+                if (ticket != _show) break;
+                // A separate bitmap: the cached first frame must stay intact.
+                if (first) { Canvas.SetImage(CanvasBitmap.CreateFromBytes(CanvasDevice.GetSharedDevice(), px, a.Width, a.Height, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized), a.Width, a.Height, true); first = false; }
+                else Canvas.SetPixels(px);
+                due += delay.TotalMilliseconds;
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { Paths.LogError("animation", e); }
+        finally { a.Dispose(); }
+    }
+
+    void Status()
+    {
+        if (Current is not { } m) { StatusText.Text = ""; return; }
+        var s = new List<string>();
+        if (m.Width > 0) s.Add($"{m.Width} × {m.Height}");
+        s.Add(SizeText(m.Size));
+        if (_list.Count > 1) s.Add(Tr("{0} of {1}", _i + 1, _list.Count));
+        StatusText.Text = string.Join("   |   ", s);
+    }
+
+    public static string SizeText(long b) => b < 1024 ? $"{b} {Tr("B")}" : b < 1 << 20 ? $"{b / 1024.0:0} {Tr("KB")}" : b < 1L << 30 ? $"{b / 1048576.0:0.0} {Tr("MB")}" : $"{b / 1073741824.0:0.00} {Tr("GB")}";
+
+    async Task Info(MediaItem m, CancellationToken ct)
+    {
+        InfoPane.Visibility = InfoBtn.IsChecked == true && !_full ? Visibility.Visible : Visibility.Collapsed;
+        if (InfoPane.Visibility == Visibility.Collapsed) return;
+        var more = await Task.Run(() => { if (m.Taken == null && !m.Offline) MetaReader.Fill(m); return MetaReader.Details(m.Path); });
+        if (m.IsVideo) { await Task.Delay(400); if (_video?.Path == m.Path) more.InsertRange(0, _video.Details()); }
+        if (ct.IsCancellationRequested || Current != m) return;
+        InfoList.Children.Clear();
+        void Add(string label, string value, Action? click = null)
+        {
+            var p = new StackPanel { Spacing = 2 };
+            p.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+            if (click == null) p.Children.Add(new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+            else { var b = new HyperlinkButton { Content = new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap }, Padding = new(0) }; b.Click += (_, _) => click(); p.Children.Add(b); }
+            InfoList.Children.Add(p);
+        }
+        Add(Tr("File name"), m.Name);
+        Add(m.Taken != null ? Tr("Date taken") : Tr("Date modified"), m.Date.ToString("d MMMM yyyy, HH:mm", Culture));
+        if (m.Width > 0) Add(Tr("Size"), $"{m.Width} × {m.Height}  ·  {(double)m.Width * m.Height / 1e6:0.0} {Tr("MP")}  ·  {SizeText(m.Size)}"); else Add(Tr("Size"), SizeText(m.Size));
+        foreach (var (l, v) in more)
+            Add(l, v, l == Tr("Location") ? () => Shell.OpenUri("https://www.openstreetmap.org/?mlat=" + v.Replace(", ", "&mlon=") + "#map=15/" + v.Replace(", ", "/")) : null);
+        Add(Tr("Folder"), Path.GetDirectoryName(m.Path)!, () => Shell.Reveal(m.Path));
+        Status();
+    }
+
+    // ---- filmstrip ----
+
+    const double StripItem = 60;
+
+    void FillStrip()
+    {
+        Strip.ItemsSource = _list;
+        StripVisible();
+        UpdateArrows(); Status();
+        DispatcherQueue.TryEnqueue(() => CenterStrip(false));
+    }
+
+    void StripVisible() => StripRow.Visibility = StripBtn.IsChecked == true && _list.Count > 1 && !_full ? Visibility.Visible : Visibility.Collapsed;
+
+    void CenterStrip(bool animate)
+    {
+        if (StripRow.Visibility == Visibility.Collapsed || _i < 0) return;
+        var pad = Math.Max(0, StripScroll.ActualWidth / 2 - StripItem / 2);
+        if (Strip.Margin.Left != pad) { Strip.Margin = new(pad, 0, pad, 0); StripScroll.UpdateLayout(); }
+        StripScroll.ChangeView(_i * (StripItem + 4), null, null, !animate);
+    }
+
+    void MarkStrip()
+    {
+        for (var i = Math.Max(0, _i - 40); i < Math.Min(_list.Count, _i + 40); i++)
+            if (Strip.TryGetElement(i) is StripCell c) c.Mark(i == _i);
+    }
+
+    sealed partial class StripCell : UserControl
+    {
+        readonly Border _b = new() { CornerRadius = new(6), Width = StripItem, Height = StripItem };
+        readonly Image _img = new() { Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        readonly FontIcon _play = new() { Glyph = "\uF5B0", FontSize = 14, IsHitTestVisible = false, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) };
+        readonly Border _frame = new() { CornerRadius = new(6), IsHitTestVisible = false, BorderThickness = new(2) };
+        CancellationTokenSource? _cts;
+        public MediaItem? Item;
+        public StripCell()
+        {
+            IsTabStop = false;
+            _b.Child = _img; _b.Background = (Brush)Application.Current.Resources["ControlFillColorDefaultBrush"];
+            var g = new Grid(); g.Children.Add(_b); g.Children.Add(_play); g.Children.Add(_frame);
+            Content = g;
+        }
+        public void Mark(bool on) { _frame.BorderBrush = on ? (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"] : null; _b.Opacity = on ? 1 : 0.75; }
+        public async void Bind(MediaItem m, bool on)
+        {
+            Item = m; Mark(on);
+            _play.Visibility = m.IsVideo ? Visibility.Visible : Visibility.Collapsed;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, m.Name);
+            var cts = _cts = new CancellationTokenSource();
+            try { var i = await ThumbService.GetAsync(m, cts.Token); if (Item == m && !cts.IsCancellationRequested) _img.Source = i; }
+            catch (OperationCanceledException) { }
+            catch (Exception e) { Paths.LogError("strip", e); }
+        }
+        public void Unbind() { _cts?.Cancel(); _img.Source = null; Item = null; }
+    }
+
+    sealed partial class StripFactory(ViewerView v) : IElementFactory
+    {
+        readonly Stack<StripCell> _pool = new();
+        public UIElement GetElement(ElementFactoryGetArgs a)
+        {
+            StripCell c;
+            if (_pool.Count > 0) c = _pool.Pop();
+            else { c = new(); c.Tapped += (s, e) => { var i = v._list.IndexOf(((StripCell)s).Item!); if (i >= 0 && i != v._i) _ = v.ShowAsync(i, Math.Sign(i - v._i)); }; }
+            c.Bind((MediaItem)a.Data, v.Current == a.Data);
+            return c;
+        }
+        public void RecycleElement(ElementFactoryRecycleArgs a) { if (a.Element is StripCell c) { c.Unbind(); _pool.Push(c); } }
+    }
+
+    // ---- input ----
+
+    static bool Down(VirtualKey k) => InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(CoreVirtualKeyStates.Down);
+
+    void OnWheel(object s, PointerRoutedEventArgs e)
+    {
+        var p = e.GetCurrentPoint(Canvas);
+        var d = p.Properties.MouseWheelDelta;
+        e.Handled = true;
+        if (d == 0) return;
+        var video = VideoHost.Visibility == Visibility.Visible;
+        if (video && Settings.Current.WheelZooms) { _video?.VolumeBy(d > 0 ? 5 : -5); return; }
+        if (!video && Settings.Current.WheelZooms != Down(VirtualKey.Control)) Canvas.ZoomBy(Math.Pow(1.25, d / 120.0), p.Position);
+        else Go(d > 0 ? -1 : 1);
+    }
+
+    void OnMove(PointerRoutedEventArgs e)
+    {
+        var x = e.GetCurrentPoint(Stage).Position.X; var w = Stage.ActualWidth; var zone = Math.Min(180, w / 3);
+        PrevBtn.Opacity = x < zone && PrevBtn.IsEnabled ? 1 : 0; NextBtn.Opacity = x > w - zone && NextBtn.IsEnabled ? 1 : 0;
+    }
+
+    void UpdateArrows() { PrevBtn.IsEnabled = _i > 0; NextBtn.IsEnabled = _i < _list.Count - 1; if (!PrevBtn.IsEnabled) PrevBtn.Opacity = 0; if (!NextBtn.IsEnabled) NextBtn.Opacity = 0; }
+
+    void OnKey(object s, KeyRoutedEventArgs e)
+    {
+        bool ctrl = Down(VirtualKey.Control), shift = Down(VirtualKey.Shift), video = VideoHost.Visibility == Visibility.Visible;
+        if (Down(VirtualKey.Menu) && e.Key != VirtualKey.Enter) return;
+        e.Handled = true;
+        switch (e.Key)
+        {
+            case VirtualKey.Left when ctrl && video: _video?.SeekBy(-5); break;
+            case VirtualKey.Right when ctrl && video: _video?.SeekBy(5); break;
+            case VirtualKey.Left or VirtualKey.PageUp: Go(-1); break;
+            case VirtualKey.Right or VirtualKey.PageDown: Go(1); break;
+            case VirtualKey.Up when video: _video?.VolumeBy(5); break;
+            case VirtualKey.Down when video: _video?.VolumeBy(-5); break;
+            case VirtualKey.Up: Canvas.ZoomBy(1.25); break;
+            case VirtualKey.Down: Canvas.ZoomBy(0.8); break;
+            case VirtualKey.Home: if (_list.Count > 0) Go(-_i); break;
+            case VirtualKey.End: if (_list.Count > 0) Go(_list.Count - 1 - _i); break;
+            case VirtualKey.Space: if (video) _video?.TogglePlay(); else Go(1); break;
+            case VirtualKey.M when video: _video?.ToggleMute(); break;
+            case VirtualKey.Escape: if (_full) _win.ToggleFullScreen(); else BackRequested?.Invoke(); break;
+            case VirtualKey.F11: _win.ToggleFullScreen(); break;
+            case VirtualKey.Enter: _win.ToggleFullScreen(); break;
+            case VirtualKey.F5: SlideShow(); break;
+            case VirtualKey.Delete: _ = Delete(); break;
+            case VirtualKey.C when ctrl: Copy_Click(this, null!); break;
+            case VirtualKey.P when ctrl: Command("print"); break;
+            case VirtualKey.R when ctrl: Rotate(!shift); break;
+            case VirtualKey.Number0 or VirtualKey.NumberPad0 when ctrl: Canvas.Fit(); break;
+            case VirtualKey.Number1 or VirtualKey.NumberPad1 when ctrl: Canvas.ZoomTo(1); break;
+            case VirtualKey.Add or (VirtualKey)187: Canvas.ZoomBy(1.25); break;
+            case VirtualKey.Subtract or (VirtualKey)189: Canvas.ZoomBy(0.8); break;
+            case VirtualKey.F when !ctrl: StripBtn.IsChecked = StripBtn.IsChecked != true; Strip_Click(this, null!); break;
+            case VirtualKey.I: InfoBtn.IsChecked = InfoBtn.IsChecked != true; Info_Click(this, null!); break;
+            default: e.Handled = false; break;
+        }
+    }
+
+    // ---- commands ----
+
+    void OnZoom()
+    {
+        ZoomText.Text = $"{Canvas.Zoom * 100:0}%";
+        _slider = true; ZoomSlider.Value = Math.Log2(Math.Max(0.01, Canvas.Zoom)); _slider = false;
+    }
+
+    void Rotate(bool cw)
+    {
+        if (Current is not { } m || !Canvas.HasImage || !RotRBtn.IsEnabled) return;
+        Canvas.Rotate(cw);
+        var path = m.Path;
+        Task.Run(() =>
+        {
+            if (!JpegRotate.Rotate(path, cw)) return false;
+            return true;
+        }).ContinueWith(t =>
+        {
+            if (!t.Result) { Say(Tr("Rotated on screen only: this format can’t be saved without quality loss")); return; }
+            if (MediaItem.FromFile(path) is not { } f) return;
+            m.Size = f.Size; m.Modified = f.Modified; (m.Width, m.Height) = (m.Height, m.Width);
+            if (Current == m) Status();
+            var i = _list.IndexOf(m);
+            if (i >= 0 && Strip.TryGetElement(i) is StripCell c) c.Bind(m, i == _i);
+        }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    async Task Delete()
+    {
+        if (Current is not { } m) return;
+        if (Settings.Current.ConfirmDelete && !await _win.Confirm(Tr("Delete this file?"), Tr("“{0}” will be moved to the Recycle Bin.", m.Name), Tr("Delete"))) { Focus(FocusState.Programmatic); return; }
+        if (m.IsVideo) { _video?.Stop(); await Task.Delay(150); }
+        await Shell.Recycle(_win.Hwnd, [m.Path]);
+        Focus(FocusState.Programmatic);
+        if (File.Exists(m.Path)) return;
+        var i = _list.IndexOf(m);
+        _list = [.. _list]; _list.RemoveAt(i);
+        Deleted?.Invoke([m.Path]);
+        if (_list.Count == 0) { BackRequested?.Invoke(); return; }
+        FillStrip();
+        await ShowAsync(Math.Min(i, _list.Count - 1), 1);
+    }
+
+    public void Say(string s) { ToastText.Text = s; Toast.Opacity = 1; _toast.Stop(); _toast.Start(); }
+
+    void SlideShow()
+    {
+        if (_slides.IsEnabled) { _slides.Stop(); if (_full) _win.ToggleFullScreen(); return; }
+        if (!_full) _win.ToggleFullScreen();
+        _slides.Start();
+    }
+
+    async void Command(string c)
+    {
+        if (Current is not { } m) return;
+        switch (c)
+        {
+            case "openwith": Shell.OpenWith(m.Path); break;
+            case "reveal": Shell.Reveal(m.Path); break;
+            case "path": var d = new Windows.ApplicationModel.DataTransfer.DataPackage(); d.SetText(m.Path); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(d); Say(Tr("Path copied")); break;
+            case "slideshow": SlideShow(); break;
+            case "print": if (!Shell.Verb(m.Path, "print")) Say(Tr("Windows can’t print this format")); break;
+            case "properties": Shell.Verb(m.Path, "properties"); break;
+            case "wallpaper":
+                // Windows accepts only common formats, so others are saved as JPEG in our folder.
+                var ext = Path.GetExtension(m.Path).ToLowerInvariant();
+                var p = m.Path;
+                if (ext is not (".jpg" or ".jpeg" or ".png" or ".bmp"))
+                {
+                    p = Path.Combine(Paths.Data, "wallpaper.jpg");
+                    await Task.Run(() => { var i = ImageLoader.Load(m.Path); File.WriteAllBytes(p, ImageLoader.Encode(i.Pixels, i.Width, i.Height)); });
+                }
+                Shell.SetWallpaper(p); Say(Tr("Desktop background changed")); break;
+        }
+    }
+
+    void Menu_Click(object s, RoutedEventArgs e) => Command((string)((FrameworkElement)s).Tag);
+    void ZoomMenu_Click(object s, RoutedEventArgs e) { var z = double.Parse((string)((FrameworkElement)s).Tag, System.Globalization.CultureInfo.InvariantCulture); if (z == 0) Canvas.Fit(); else Canvas.ZoomTo(z); }
+    void Prev_Click(object s, RoutedEventArgs e) => Go(-1);
+    void Next_Click(object s, RoutedEventArgs e) => Go(1);
+    void RotateL_Click(object s, RoutedEventArgs e) => Rotate(false);
+    void RotateR_Click(object s, RoutedEventArgs e) => Rotate(true);
+    void Delete_Click(object s, RoutedEventArgs e) => _ = Delete();
+    void Fit_Click(object s, RoutedEventArgs e) => Canvas.Fit();
+    void ZoomIn_Click(object s, RoutedEventArgs e) => Canvas.ZoomBy(1.25);
+    void ZoomOut_Click(object s, RoutedEventArgs e) => Canvas.ZoomBy(0.8);
+    void Full_Click(object s, RoutedEventArgs e) => _win.ToggleFullScreen();
+    void HideStrip_Click(object s, RoutedEventArgs e) { StripBtn.IsChecked = false; Strip_Click(s, e); }
+    void StripMenu_Click(object s, RoutedEventArgs e) { StripBtn.IsChecked = StripItemMenu.IsChecked; Strip_Click(s, e); }
+    void Strip_Click(object s, RoutedEventArgs e) { Settings.Current.ShowFilmstrip = StripBtn.IsChecked == true; StripVisible(); DispatcherQueue.TryEnqueue(() => CenterStrip(false)); }
+    void Info_Click(object s, RoutedEventArgs e) { Settings.Current.ShowInfo = InfoBtn.IsChecked == true; if (Current is { } m) _ = Info(m, _cts.Token); }
+    void Gallery_Click(object s, RoutedEventArgs e) { if (Standalone) _win.ShowShell(); else BackRequested?.Invoke(); }
+    async void Copy_Click(object s, RoutedEventArgs e) { if (Current is { } m) { try { await Shell.CopyToClipboard([m.Path]); Say(Tr("Copied")); } catch { Say(Tr("The clipboard is in use by another app")); } } }
+    void Fav_Click(object s, RoutedEventArgs e)
+    {
+        if (Current is not { } m) return;
+        var f = Settings.Current.Favorites;
+        if (!f.Remove(m.Path)) f.Add(m.Path);
+        FavIcon.Glyph = f.Contains(m.Path) ? "\uEB52" : "\uEB51";
+        Settings.Current.Save();
+    }
+
+    // ---- full screen ----
+
+    public void SetFull(bool on)
+    {
+        _full = on;
+        FullIcon.Glyph = on ? "\uE73F" : "\uE740";
+        Grid.SetRow(Stage, on ? 0 : 1); Grid.SetRowSpan(Stage, on ? 4 : 1); Grid.SetColumnSpan(Stage, on ? 2 : 1);
+        Root.Background = new SolidColorBrush(on ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.Transparent);
+        RequestedTheme = on ? ElementTheme.Dark : ElementTheme.Default;
+        Brush? bar = on ? new SolidColorBrush(Windows.UI.Color.FromArgb(225, 32, 32, 32)) : null;
+        Top.Background = bar; Bottom.Background = bar;
+        StripVisible();
+        if (Current is { } m) _ = Info(m, _cts.Token);
+        _video?.LiftBar(on);
+        if (on) Bars(false, false); else { _idle.Stop(); _slides.Stop(); Bars(true, true); DispatcherQueue.TryEnqueue(() => CenterStrip(false)); }
+        Focus(FocusState.Programmatic);
+    }
+
+    void Bars(bool top, bool bottom)
+    {
+        Top.Visibility = top ? Visibility.Visible : Visibility.Collapsed;
+        Bottom.Visibility = bottom ? Visibility.Visible : Visibility.Collapsed;
+        if (!top && !bottom) PrevBtn.Opacity = NextBtn.Opacity = 0;
+    }
+
+    /// <summary>In full screen nothing covers the picture until the pointer comes to the top or bottom edge.</summary>
+    void WakeBars(double y)
+    {
+        bool top = y < 60, bottom = y > ActualHeight - 80;
+        Bars(top, bottom);
+        _idle.Stop(); _idle.Start();
+    }
+
+    public void Close()
+    {
+        _show++; _cts.Cancel(); _anim?.Cancel(); _idle.Stop(); _slides.Stop(); _toast.Stop();
+        _video?.Close(); _ready.Clear(); Strip.ItemsSource = null; Canvas.SetImage(null, 0, 0);
+    }
+}

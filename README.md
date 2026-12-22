@@ -1,0 +1,79 @@
+# Safelight
+
+A portable photo and video viewer for Windows with a native Windows 11 look.
+
+It covers three ways of looking at pictures in one app:
+
+- **Viewer.** Open a file, flip through the rest of the folder with the arrow keys, press Esc to close. If the folder is open in File Explorer, the order of files is the same as there.
+- **Folders.** A folder tree, thumbnails with file names and a preview pane, plus copy, move, rename and delete to the Recycle Bin.
+- **Gallery.** All photos and videos from the chosen folders and their subfolders in one timeline, sorted by the date they were taken, like the gallery on a phone.
+
+There is no editor: the only change Safelight makes to a picture is lossless rotation of JPEG files.
+
+## Formats
+
+| | |
+|---|---|
+| Photos | JPEG, PNG, GIF, BMP, TIFF, WebP, AVIF, HEIC, JPEG XL, JPEG 2000, SVG, PSD, EXR and others |
+| Camera RAW | DNG, CR2, CR3, NEF, ARW, RAF, ORF, RW2 and others |
+| Animation | GIF, WebP, APNG, AVIF, JPEG XL |
+| Video | AV1, HEVC, H.264, VP9 and whatever else mpv plays, with hardware decoding when the GPU supports it |
+
+All decoders are included, so no codecs from the Microsoft Store are needed. The full list of file extensions is in [Core/Formats.cs](Core/Formats.cs).
+
+## Requirements
+
+64-bit Windows 10 version 2004 or later, or Windows 11. So far it has been tested only on Windows 11 24H2.
+
+## Portable by design
+
+There is no installer. Everything the app writes (settings, thumbnail cache, temporary files) goes to the `Data` folder next to `Safelight.exe`, and the whole folder can be moved anywhere.
+
+The one exception is optional: **Settings → Open photos and videos in Safelight by default** adds registry entries for the current user. The **Remove** button deletes them.
+
+The interface is in English. Russian can be selected in Settings.
+
+## Building
+
+You need Windows, an internet connection and the [.NET SDK 10](https://dotnet.microsoft.com/download). Visual Studio is not required.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+The script downloads `libmpv-2.dll` on the first run, checks its SHA-256, restores the NuGet packages and publishes the app to `dist\Safelight` (about 370 MB). Run `dist\Safelight\Safelight.exe`, or copy the folder wherever you like.
+
+If the pinned libmpv release is no longer available, take `libmpv-2.dll` from any recent `mpv-dev-x86_64` archive at [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild/releases), put it into `native\` and run the script again. The build must support `d3d11-output-mode=composition`.
+
+## Keyboard shortcuts
+
+| Key | Viewer |
+|---|---|
+| ← / → | Previous / next file |
+| Esc | Leave full screen, then close or go back |
+| F11 or Enter | Full screen |
+| Ctrl+0 / Ctrl+1 | Fit to window / actual size |
+| + / − | Zoom |
+| Ctrl+R / Ctrl+Shift+R | Rotate right / left |
+| F | Show or hide the filmstrip |
+| I | File info |
+| F5 | Slideshow |
+| Del | Delete to the Recycle Bin |
+| Space | Play or pause a video; next file for photos |
+| Ctrl+← / Ctrl+→ | Seek 5 seconds in a video |
+| ↑ / ↓, M | Volume and mute in a video |
+
+## Source layout
+
+| Path | Contents |
+|---|---|
+| `Core/` | Formats, decoding, thumbnails and cache, gallery index, libmpv binding, Windows shell integration |
+| `Core/Loc.cs` | Translations. The English text in the code is the key |
+| `Views/` | Viewer, video player, thumbnail grid, gallery, folders and settings |
+| `Program.cs` | Entry point and single-instance handling |
+
+The interface is built with WinUI 3 and Win2D.
+
+## Third-party components
+
+[mpv](https://mpv.io) and FFmpeg (video), [Magick.NET](https://github.com/dlemstra/Magick.NET) (image formats), [MetadataExtractor](https://github.com/drewnoakes/metadata-extractor-dotnet) (EXIF), [Win2D](https://github.com/microsoft/Win2D), Windows App SDK and SQLite. Each has its own license. The libmpv build used here is GPL, which matters if you distribute the built app.

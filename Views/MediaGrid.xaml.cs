@@ -1,0 +1,394 @@
+using System.Globalization;
+using Safelight.Core;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.System;
+using Windows.UI.Core;
+using static Safelight.Core.Loc;
+
+namespace Safelight.Views;
+
+/// <summary>The thumbnail grid shared by the gallery and the folder view.</summary>
+public sealed partial class MediaGrid : UserControl
+{
+    static CultureInfo Lang => Culture;
+    readonly MediaLayout _layout = new();
+    readonly Dictionary<int, MediaCell> _live = [];
+    List<object> _items = [];
+    readonly HashSet<string> _sel = new(StringComparer.OrdinalIgnoreCase);
+    int _cur = -1, _anchor = -1;
+    double _tile = 168;
+
+    /// <summary>One click opens a photo (gallery) or only selects it (folders).</summary>
+    public bool ClickOpens { get; set; }
+    public bool ShowNames { get; set; }
+    public bool Mosaic { get; set; }
+    public bool Dated { get; set; }
+
+    public event Action<MediaItem>? Opened;
+    public event Action? SelectionChanged;
+    public event Action<MediaItem?>? CurrentChanged;
+    public event Action<double>? TileChanged;
+    /// <summary>Delete, copy, rename and the like, handled by the page.</summary>
+    public event Action<string>? Action;
+    public event Action<IReadOnlyList<string>, bool>? FilesDropped;
+
+    public MediaGrid()
+    {
+        InitializeComponent();
+        Rep.Layout = _layout;
+        Rep.ItemTemplate = new Factory(this);
+        Rep.ElementPrepared += (_, e) => { if (e.Element is MediaCell c) { c.Index = e.Index; _live[e.Index] = c; } };
+        Rep.ElementClearing += (_, e) => { if (e.Element is MediaCell c && _live.TryGetValue(c.Index, out var l) && l == c) _live.Remove(c.Index); };
+        Rep.ElementIndexChanged += (_, e) => { if (e.Element is MediaCell c) { _live.Remove(e.OldIndex); c.Index = e.NewIndex; _live[e.NewIndex] = c; } };
+        Root.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OnWheel), true);
+        Root.PreviewKeyDown += OnKey;
+        Root.Tapped += (_, e) => { if (e.OriginalSource is not FrameworkElement { DataContext: MediaItem }) { FocusGrid(); if (!Ctrl) ClearSelection(); } };
+        Root.DragOver += (_, e) =>
+        {
+            if (FilesDropped == null || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+            e.AcceptedOperation = Shift ? DataPackageOperation.Move : DataPackageOperation.Copy;
+        };
+        Root.Drop += async (_, e) =>
+        {
+            if (FilesDropped == null || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+            var move = Shift;
+            var files = (await e.DataView.GetStorageItemsAsync()).Select(i => i.Path).Where(p => p.Length > 0).ToList();
+            if (files.Count > 0) FilesDropped(files, move);
+        };
+        Dates.DetailLabelRequested += (_, e) =>
+        {
+            var i = _layout.IndexAt(e.ScrollOffset);
+            if (i >= 0 && i < _items.Count) e.Content = Month(_items[i] is DateHeader h ? h.Date : ((MediaItem)_items[i]).Date);
+        };
+        Scroll.Loaded += (_, _) => AttachDates();
+        SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(Labels);
+    }
+
+    static bool Down(VirtualKey k) => InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(CoreVirtualKeyStates.Down);
+    static bool Ctrl => Down(VirtualKey.Control);
+    static bool Shift => Down(VirtualKey.Shift);
+    static string Month(DateTime d) { var s = d.ToString("MMMM yyyy", Lang); return char.ToUpper(s[0], Lang) + s[1..]; }
+
+    // ---- data ----
+
+    public double Tile
+    {
+        get => _tile;
+        set { value = Math.Clamp(value, 72, 420); if (Math.Abs(value - _tile) < 0.5) return; _tile = value; Relayout(); }
+    }
+
+    IReadOnlyList<MediaItem> _source = [];
+    bool _byMonth;
+    public IEnumerable<MediaItem> Media => _items.OfType<MediaItem>().Where(m => !m.IsFolder);
+    public int Count => _source.Count;
+    public string EmptyMessage { set { EmptyText.Text = value; } }
+
+    public void SetItems(IReadOnlyList<MediaItem> source, bool resetScroll)
+    {
+        var cur = Current?.Path;
+        _source = source;
+        Rebuild();
+        if (resetScroll) { _sel.Clear(); _cur = _anchor = -1; Scroll.ScrollTo(0, 0, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled)); }
+        else
+        {
+            var there = source.Select(m => m.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            _sel.IntersectWith(there);
+            _cur = cur == null ? -1 : _items.FindIndex(o => o is MediaItem m && string.Equals(m.Path, cur, StringComparison.OrdinalIgnoreCase));
+        }
+        SelectionChanged?.Invoke();
+    }
+
+    void Rebuild()
+    {
+        // Small tiles are grouped by months, as in phone galleries.
+        _byMonth = _tile < 120;
+        var list = new List<object>(_source.Count + 256);
+        if (Dated)
+        {
+            DateTime last = default;
+            foreach (var m in _source)
+            {
+                var d = _byMonth ? new DateTime(m.Date.Year, m.Date.Month, 1) : m.Date.Date;
+                if (d != last) { list.Add(new DateHeader(_byMonth ? Month(d) : Day(d), d)); last = d; }
+                list.Add(m);
+            }
+        }
+        else list.AddRange(_source);
+        _items = list;
+        _layout.Set(_items, _tile, ShowNames ? 28 : 0, Mosaic);
+        _live.Clear();
+        Rep.ItemsSource = _items;
+        Empty.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Dates.Visibility = Dated && _items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AttachDates();
+        DispatcherQueue.TryEnqueue(Labels);
+    }
+
+    static string Day(DateTime d)
+    {
+        var now = DateTime.Today;
+        if (d == now) return Tr("Today");
+        if (d == now.AddDays(-1)) return Tr("Yesterday");
+        var s = d.ToString(d.Year == now.Year ? "dddd, d MMMM" : "d MMMM yyyy", Lang);
+        return char.ToUpper(s[0], Lang) + s[1..];
+    }
+
+    public void Relayout()
+    {
+        // Keep the photo at the top of the screen in place when the tile size changes.
+        var top = _layout.IndexAt(Scroll.VerticalOffset);
+        var keep = top >= 0 && top < _items.Count ? _items[top] as MediaItem ?? (top + 1 < _items.Count ? _items[top + 1] as MediaItem : null) : null;
+        if (Dated && _byMonth != _tile < 120) Rebuild();
+        else _layout.Set(_items, _tile, ShowNames ? 28 : 0, Mosaic);
+        if (keep != null && Scroll.VerticalOffset > 60)
+        {
+            var i = _items.IndexOf(keep);
+            DispatcherQueue.TryEnqueue(() => Scroll.ScrollTo(0, _layout.OffsetOf(i), new ScrollingScrollOptions(ScrollingAnimationMode.Disabled)));
+        }
+        DispatcherQueue.TryEnqueue(Labels);
+    }
+
+    Microsoft.UI.Xaml.Controls.Primitives.IScrollController? _plainBar;
+
+    /// <summary>The date scale replaces the scroll bar when the grid is grouped by dates.</summary>
+    void AttachDates()
+    {
+        if (Scroll.ScrollPresenter is not { } p) return;
+        _plainBar ??= p.VerticalScrollController;
+        var want = Dated ? Dates.ScrollController : _plainBar;
+        if (p.VerticalScrollController != want) p.VerticalScrollController = want;
+        Scroll.VerticalScrollBarVisibility = Dated ? ScrollingScrollBarVisibility.Hidden : ScrollingScrollBarVisibility.Auto;
+        Labels();
+    }
+
+    void Labels()
+    {
+        if (!Dated) return;
+        Dates.Labels.Clear();
+        var year = 0; double last = -1e9;
+        var step = Scroll.ExtentHeight / Math.Max(1, ActualHeight) * 28; // no overlapping labels
+        for (var i = 0; i < _items.Count; i++)
+        {
+            if (_items[i] is not DateHeader h || h.Date.Year == year) continue;
+            year = h.Date.Year;
+            var y = _layout.OffsetOf(i);
+            if (y - last < step) continue;
+            last = y;
+            Dates.Labels.Add(new AnnotatedScrollBarLabel(year.ToString(), y));
+        }
+    }
+
+    // ---- selection ----
+
+    public MediaItem? Current => _cur >= 0 && _cur < _items.Count ? _items[_cur] as MediaItem : null;
+    public List<MediaItem> Selected => _items.OfType<MediaItem>().Where(m => _sel.Contains(m.Path)).ToList();
+    /// <summary>What a command applies to: the selection, or the current tile.</summary>
+    public List<MediaItem> Targets => _sel.Count > 0 ? Selected : Current is { } c ? [c] : [];
+    public int SelectedCount => _sel.Count;
+
+    public void ClearSelection() { if (_sel.Count == 0) return; _sel.Clear(); Repaint(); }
+    public void SelectAll() { foreach (var m in _items.OfType<MediaItem>()) _sel.Add(m.Path); Repaint(); }
+
+    public void Repaint()
+    {
+        foreach (var (i, c) in _live) if (i < _items.Count && _items[i] is MediaItem m) c.Bind(m, ShowNames ? 28 : 0, _sel.Contains(m.Path), i == _cur);
+        SelectionChanged?.Invoke();
+    }
+
+    void Marks()
+    {
+        foreach (var (i, c) in _live) if (i < _items.Count && _items[i] is MediaItem m) c.Mark(_sel.Contains(m.Path), i == _cur);
+        SelectionChanged?.Invoke();
+    }
+
+    void SetCurrent(int i, bool scroll)
+    {
+        if (i < 0 || i >= _items.Count) return;
+        _cur = i;
+        if (scroll)
+        {
+            var r = _layout.RectOf(i); double top = Scroll.VerticalOffset, h = Scroll.ViewportHeight;
+            if (r.Y < top + 8) Scroll.ScrollTo(0, Math.Max(0, r.Y - (i <= 1 ? MediaLayout.HeaderHeight : 8)), new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
+            else if (r.Bottom + 8 > top + h) Scroll.ScrollTo(0, r.Bottom + 8 - h, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
+        }
+        CurrentChanged?.Invoke(Current);
+    }
+
+    /// <summary>After returning from the viewer: show the photo that was open last.</summary>
+    public void Reveal(string path)
+    {
+        var i = _items.FindIndex(o => o is MediaItem m && string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase));
+        if (i < 0) return;
+        SetCurrent(i, true);
+        if (!ClickOpens) { _sel.Clear(); _sel.Add(path); _anchor = i; }
+        Marks();
+        FocusGrid();
+    }
+
+    void Range(int a, int b) { for (int i = Math.Min(a, b), e = Math.Max(a, b); i <= e; i++) if (i >= 0 && _items[i] is MediaItem m) _sel.Add(m.Path); }
+
+    void OnTapped(MediaCell c)
+    {
+        if (c.Item is not { } m) return;
+        FocusGrid();
+        if (Shift) { if (!Ctrl) _sel.Clear(); Range(_anchor < 0 ? c.Index : _anchor, c.Index); SetCurrent(c.Index, false); Marks(); return; }
+        _anchor = c.Index;
+        if (Ctrl || (ClickOpens && _sel.Count > 0)) { if (!_sel.Remove(m.Path)) _sel.Add(m.Path); SetCurrent(c.Index, false); Marks(); return; }
+        SetCurrent(c.Index, false);
+        if (ClickOpens) { Marks(); Opened?.Invoke(m); return; }
+        _sel.Clear(); _sel.Add(m.Path);
+        Marks();
+    }
+
+    void OnRightTapped(MediaCell c, RightTappedRoutedEventArgs e)
+    {
+        if (c.Item is not { } m) return;
+        FocusGrid();
+        if (!_sel.Contains(m.Path)) { _sel.Clear(); if (!ClickOpens) _sel.Add(m.Path); }
+        SetCurrent(c.Index, false);
+        Marks();
+        Menu(m).ShowAt(c, e.GetPosition(c));
+        e.Handled = true;
+    }
+
+    MenuFlyout Menu(MediaItem m)
+    {
+        var f = new MenuFlyout();
+        void Add(string text, string glyph, string action, string? key = null)
+        {
+            var i = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph }, KeyboardAcceleratorTextOverride = key ?? "" };
+            i.Click += (_, _) => { if (action == "open") Opened?.Invoke(m); else Action?.Invoke(action); };
+            f.Items.Add(i);
+        }
+        Add(Tr("Open"), "\uE8E5", "open", "Enter");
+        if (!m.IsFolder)
+        {
+            Add(Tr("Open with…"), "\uE7AC", "openwith");
+            Add(Settings.Current.Favorites.Contains(m.Path) ? Tr("Remove from favorites") : Tr("Add to favorites"), "\uEB51", "favorite");
+        }
+        f.Items.Add(new MenuFlyoutSeparator());
+        Add(Tr("Copy"), "\uE8C8", "copy", "Ctrl+C");
+        Add(Tr("Cut"), "\uE8C6", "cut", "Ctrl+X");
+        Add(Tr("Copy to folder…"), "\uF413", "copyto");
+        Add(Tr("Move to folder…"), "\uE8DE", "moveto");
+        Add(Tr("Rename"), "\uE8AC", "rename", "F2");
+        Add(Tr("Delete"), "\uE74D", "delete", "Del");
+        f.Items.Add(new MenuFlyoutSeparator());
+        Add(Tr("Show in File Explorer"), "\uE8B7", "reveal");
+        Add(Tr("Properties"), "\uE946", "properties");
+        return f;
+    }
+
+    // ---- input ----
+
+    public void FocusGrid() => Scroll.Focus(FocusState.Programmatic);
+
+    void OnWheel(object s, PointerRoutedEventArgs e)
+    {
+        if (!Ctrl) return;
+        e.Handled = true;
+        Tile *= e.GetCurrentPoint(Root).Properties.MouseWheelDelta > 0 ? 1.15 : 1 / 1.15;
+        TileChanged?.Invoke(_tile);
+    }
+
+    void OnKey(object s, KeyRoutedEventArgs e)
+    {
+        int dx = 0, dy = 0;
+        var page = Math.Max(1, (int)(Scroll.ViewportHeight / (_tile + 4)) - 1);
+        switch (e.Key)
+        {
+            case VirtualKey.Left: dx = -1; break;
+            case VirtualKey.Right: dx = 1; break;
+            case VirtualKey.Up: dy = -1; break;
+            case VirtualKey.Down: dy = 1; break;
+            case VirtualKey.PageUp: dy = -page; break;
+            case VirtualKey.PageDown: dy = page; break;
+            case VirtualKey.Home or VirtualKey.End:
+                Go(e.Key == VirtualKey.Home ? _layout.Move(-1, 0, 1) : _items.Count - 1); e.Handled = true; return;
+            case VirtualKey.Enter: if (Current is { } c) { e.Handled = true; Opened?.Invoke(c); } return;
+            case VirtualKey.Space: if (Current is { } c2) { if (!_sel.Remove(c2.Path)) _sel.Add(c2.Path); Marks(); e.Handled = true; } return;
+            case VirtualKey.Escape: if (_sel.Count > 0) { ClearSelection(); e.Handled = true; } return;
+            case VirtualKey.A when Ctrl: SelectAll(); e.Handled = true; return;
+            case VirtualKey.C when Ctrl: Action?.Invoke("copy"); e.Handled = true; return;
+            case VirtualKey.X when Ctrl: Action?.Invoke("cut"); e.Handled = true; return;
+            case VirtualKey.V when Ctrl: Action?.Invoke("paste"); e.Handled = true; return;
+            case VirtualKey.Delete: Action?.Invoke("delete"); e.Handled = true; return;
+            case VirtualKey.F2: Action?.Invoke("rename"); e.Handled = true; return;
+            case VirtualKey.F5: Action?.Invoke("refresh"); e.Handled = true; return;
+            case VirtualKey.Back: Action?.Invoke("up"); e.Handled = true; return;
+            default: return;
+        }
+        if (Down(VirtualKey.Menu)) return;
+        e.Handled = true;
+        Go(_layout.Move(_cur, dx, dy));
+    }
+
+    void Go(int i)
+    {
+        if (i < 0 || i >= _items.Count) return;
+        SetCurrent(i, true);
+        if (Shift) { if (_anchor < 0) _anchor = i; _sel.Clear(); Range(_anchor, i); }
+        else if (!ClickOpens) { _sel.Clear(); _sel.Add(Current!.Path); _anchor = i; }
+        else _anchor = i;
+        Marks();
+    }
+
+    async void OnDragStarting(MediaCell c, DragStartingEventArgs e)
+    {
+        if (c.Item is not { } m) { e.Cancel = true; return; }
+        var paths = _sel.Contains(m.Path) ? Selected.Select(x => x.Path).ToList() : [m.Path];
+        var d = e.GetDeferral();
+        try
+        {
+            var items = new List<IStorageItem>();
+            foreach (var p in paths.Take(500))
+                items.Add(Directory.Exists(p) ? await StorageFolder.GetFolderFromPathAsync(p) : await StorageFile.GetFileFromPathAsync(p));
+            e.Data.SetStorageItems(items);
+            e.Data.RequestedOperation = DataPackageOperation.Copy | DataPackageOperation.Move;
+        }
+        catch { e.Cancel = true; }
+        finally { d.Complete(); }
+    }
+
+    sealed partial class Factory(MediaGrid g) : IElementFactory
+    {
+        readonly Stack<MediaCell> _cells = new();
+        readonly Stack<TextBlock> _heads = new();
+
+        public UIElement GetElement(ElementFactoryGetArgs a)
+        {
+            if (a.Data is DateHeader h)
+            {
+                var t = _heads.Count > 0 ? _heads.Pop() : new TextBlock
+                { FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Bottom, Margin = new(2, 0, 0, 10) };
+                t.Text = h.Text;
+                return t;
+            }
+            var m = (MediaItem)a.Data;
+            MediaCell c;
+            if (_cells.Count > 0) c = _cells.Pop();
+            else
+            {
+                c = new MediaCell { CanDrag = true };
+                c.Tapped += (s, e) => { g.OnTapped((MediaCell)s); e.Handled = true; };
+                c.DoubleTapped += (s, e) => { if (!g.ClickOpens && ((MediaCell)s).Item is { } i) { e.Handled = true; g.Opened?.Invoke(i); } };
+                c.RightTapped += (s, e) => g.OnRightTapped((MediaCell)s, e);
+                c.DragStarting += (s, e) => g.OnDragStarting((MediaCell)s, e);
+                c.Checked += (x, on) => { if (x.Item is not { } i) return; if (on) g._sel.Add(i.Path); else g._sel.Remove(i.Path); g._anchor = x.Index; g.SetCurrent(x.Index, false); g.Marks(); };
+            }
+            c.Bind(m, g.ShowNames ? 28 : 0, g._sel.Contains(m.Path), g.Current == m);
+            return c;
+        }
+
+        public void RecycleElement(ElementFactoryRecycleArgs a)
+        {
+            if (a.Element is MediaCell c) { c.Unbind(); _cells.Push(c); }
+            else if (a.Element is TextBlock t) _heads.Push(t);
+        }
+    }
+}

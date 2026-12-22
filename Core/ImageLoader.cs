@@ -1,0 +1,243 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+using ImageMagick;
+using ImageMagick.Formats;
+using Windows.Graphics.Imaging;
+using Windows.Storage;
+using Windows.Storage.Streams;
+
+namespace Safelight.Core;
+
+/// <summary>Premultiplied BGRA pixels, upright, in sRGB.</summary>
+public sealed record DecodedImage(byte[] Pixels, int Width, int Height, int FullWidth, int FullHeight);
+
+public static class ImageLoader
+{
+    public const int MaxTexture = 16384; // Direct3D 11 limit
+
+    static ImageLoader()
+    {
+        try { Paths.Ensure(); MagickNET.SetTempDirectory(Paths.Temp); } catch { }
+    }
+
+    /// <param name="box">Fit inside this square; 0 means full size.</param>
+    public static DecodedImage Load(string path, int box = 0, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (Formats.IsRaw(path)) return LoadRaw(path, box, ct);
+        var wicFirst = Formats.IsWic(path);
+        try { return wicFirst ? LoadWic(path, box, ct) : LoadMagick(path, box, ct); }
+        catch (OperationCanceledException) { throw; }
+        catch (FileNotFoundException) { throw; }
+        catch
+        {
+            // Wrong extension or a rare variant: the other decoder usually copes.
+            ct.ThrowIfCancellationRequested();
+            return wicFirst ? LoadMagick(path, box, ct) : LoadWic(path, box, ct);
+        }
+    }
+
+    public static T Wait<T>(Windows.Foundation.IAsyncOperation<T> op) => op.AsTask().GetAwaiter().GetResult();
+
+    static DecodedImage LoadWic(string path, int box, CancellationToken ct)
+    {
+        using var s = Wait(FileRandomAccessStream.OpenAsync(path, FileAccessMode.Read));
+        return DecodeWic(s, box, ct);
+    }
+
+    static DecodedImage DecodeWic(IRandomAccessStream s, int box, CancellationToken ct)
+    {
+        var dec = Wait(BitmapDecoder.CreateAsync(s));
+        BitmapFrame? frame = null;
+        if (dec.DecoderInformation?.CodecId == BitmapDecoder.IcoDecoderId)
+        {
+            // Icons hold several sizes, show the largest one.
+            for (uint i = 0; i < dec.FrameCount; i++)
+            {
+                var f = Wait(dec.GetFrameAsync(i));
+                if (frame == null || f.PixelWidth > frame.PixelWidth) frame = f;
+            }
+        }
+        frame ??= Wait(dec.GetFrameAsync(0));
+        int w = (int)frame.PixelWidth, h = (int)frame.PixelHeight;
+        var swap = frame.OrientedPixelWidth != frame.PixelWidth;
+        var limit = box > 0 ? box : MaxTexture;
+        var k = Math.Min(1.0, (double)limit / Math.Max(w, h));
+        var t = new BitmapTransform();
+        int sw = w, sh = h;
+        if (k < 1)
+        {
+            sw = Math.Max(1, (int)Math.Round(w * k)); sh = Math.Max(1, (int)Math.Round(h * k));
+            t.ScaledWidth = (uint)sw; t.ScaledHeight = (uint)sh; t.InterpolationMode = BitmapInterpolationMode.Fant;
+        }
+        ct.ThrowIfCancellationRequested();
+        var data = Wait(frame.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, t,
+            ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb)).DetachPixelData();
+        return swap ? new(data, sh, sw, h, w) : new(data, sw, sh, w, h);
+    }
+
+    static DecodedImage LoadMagick(string path, int box, CancellationToken ct)
+    {
+        var settings = new MagickReadSettings { FrameIndex = 0, FrameCount = 1 };
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext is ".svg" or ".svgz") { settings.BackgroundColor = MagickColors.Transparent; settings.Density = new Density(box is > 0 and < 1000 ? 96 : 288); }
+        using var img = new MagickImage();
+        img.Read(path, settings);
+        ct.ThrowIfCancellationRequested();
+        return FromMagick(img, box, ct, ext is ".avif" or ".heic" or ".heif" or ".hif" ? HdrStill.Detect(path) : HdrStill.Transfer.Sdr);
+    }
+
+    static DecodedImage FromMagick(MagickImage img, int box, CancellationToken ct, HdrStill.Transfer hdr = HdrStill.Transfer.Sdr)
+    {
+        img.AutoOrient();
+        int fw = (int)img.Width, fh = (int)img.Height;
+        if (box > 0 && Math.Max(fw, fh) > box) img.Thumbnail(new MagickGeometry((uint)box, (uint)box));
+        else if (Math.Max(fw, fh) > MaxTexture) img.Resize(MaxTexture, MaxTexture);
+        ct.ThrowIfCancellationRequested();
+        ToSrgb(img);
+        ct.ThrowIfCancellationRequested();
+        using var px = img.GetPixelsUnsafe();
+        var bytes = px.ToByteArray(PixelMapping.BGRA) ?? throw new InvalidDataException("no pixels");
+        if (hdr != HdrStill.Transfer.Sdr) HdrStill.ToneMap(bytes, hdr);
+        if (img.HasAlpha) Premultiply(bytes);
+        return new(bytes, (int)img.Width, (int)img.Height, fw, fh);
+    }
+
+    public static void ToSrgb(MagickImage img)
+    {
+        try
+        {
+            var p = img.GetColorProfile();
+            if (p != null)
+            {
+                if (p.Description?.Contains("sRGB", StringComparison.OrdinalIgnoreCase) != true) img.TransformColorSpace(ColorProfiles.SRGB);
+            }
+            else if (img.ColorSpace == ColorSpace.CMYK) img.TransformColorSpace(ColorProfiles.USWebCoatedSWOP, ColorProfiles.SRGB);
+            if (img.ColorSpace is not (ColorSpace.sRGB or ColorSpace.Gray)) img.ColorSpace = ColorSpace.sRGB;
+        }
+        catch (MagickException) { }
+    }
+
+    public static void Premultiply(byte[] b)
+    {
+        Parallel.For(0, (b.Length + 262143) / 262144, k =>
+        {
+            for (int i = k * 262144, e = Math.Min(b.Length, i + 262144); i < e; i += 4)
+            {
+                int a = b[i + 3];
+                if (a == 255) continue;
+                b[i] = (byte)(b[i] * a / 255); b[i + 1] = (byte)(b[i + 1] * a / 255); b[i + 2] = (byte)(b[i + 2] * a / 255);
+            }
+        });
+    }
+
+    /// <summary>Cameras embed a finished JPEG in the raw file: showing it takes milliseconds
+    /// instead of seconds of demosaicing, and matches what the camera screen showed.</summary>
+    static DecodedImage LoadRaw(string path, int box, CancellationToken ct)
+    {
+        try
+        {
+            using var ping = new MagickImage();
+            ping.Ping(path, new MagickReadSettings(new DngReadDefines { ReadThumbnail = true }));
+            var jpeg = ping.GetProfile("dng:thumbnail")?.ToByteArray();
+            if (jpeg is { Length: > 1000 } && jpeg[0] == 0xFF && jpeg[1] == 0xD8)
+            {
+                using var img = new MagickImage(jpeg);
+                if (img.Width >= (box > 0 ? Math.Min(box, 600) : 1500))
+                {
+                    if (img.Orientation is Orientation.Undefined or Orientation.TopLeft)
+                    {
+                        var o = MetaReader.Orientation(path);
+                        if (o > 1) img.Orientation = (Orientation)o;
+                    }
+                    ct.ThrowIfCancellationRequested();
+                    return FromMagick(img, box, ct);
+                }
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { }
+        return LoadMagick(path, box, ct);
+    }
+
+    /// <summary>JPEG, or PNG when there is transparency.</summary>
+    public static byte[] Encode(byte[] bgra, int w, int h)
+    {
+        var alpha = false;
+        for (var i = 3; i < bgra.Length; i += 4) if (bgra[i] != 255) { alpha = true; break; }
+        using var ms = new InMemoryRandomAccessStream();
+        BitmapEncoder enc;
+        if (alpha) enc = Wait(BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ms));
+        else
+        {
+            var props = new BitmapPropertySet { { "ImageQuality", new BitmapTypedValue(0.85, Windows.Foundation.PropertyType.Single) } };
+            enc = Wait(BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, ms, props));
+        }
+        enc.SetPixelData(BitmapPixelFormat.Bgra8, alpha ? BitmapAlphaMode.Premultiplied : BitmapAlphaMode.Ignore, (uint)w, (uint)h, 96, 96, bgra);
+        enc.FlushAsync().AsTask().GetAwaiter().GetResult();
+        var res = new byte[ms.Size];
+        ms.Seek(0);
+        ms.ReadAsync(res.AsBuffer(), (uint)res.Length, InputStreamOptions.None).AsTask().GetAwaiter().GetResult();
+        return res;
+    }
+}
+
+/// <summary>HDR stills (PQ/HLG, BT.2020) look grey and flat if shown as is: map them to SDR.</summary>
+public static class HdrStill
+{
+    public enum Transfer { Sdr, Pq, Hlg }
+
+    public static Transfer Detect(string path)
+    {
+        try
+        {
+            using var f = File.OpenRead(path);
+            var buf = new byte[(int)Math.Min(f.Length, 65536)];
+            f.ReadExactly(buf);
+            var at = buf.AsSpan().IndexOf("colrnclx"u8);
+            if (at < 0 || at + 12 > buf.Length) return Transfer.Sdr;
+            return (buf[at + 10] << 8 | buf[at + 11]) switch { 16 => Transfer.Pq, 18 => Transfer.Hlg, _ => Transfer.Sdr };
+        }
+        catch { return Transfer.Sdr; }
+    }
+
+    public static void ToneMap(byte[] b, Transfer t)
+    {
+        var lin = new float[256];
+        for (var i = 0; i < 256; i++)
+        {
+            double v = i / 255.0;
+            if (t == Transfer.Pq)
+            {
+                const double m1 = 2610.0 / 16384, m2 = 2523.0 / 32, c1 = 3424.0 / 4096, c2 = 2413.0 / 128, c3 = 2392.0 / 128;
+                var p = Math.Pow(v, 1 / m2);
+                lin[i] = (float)(Math.Pow(Math.Max(p - c1, 0) / (c2 - c3 * p), 1 / m1) * 10000 / 203);
+            }
+            else
+            {
+                const double a = 0.17883277, bb = 0.28466892, c = 0.55991073;
+                var s = v <= 0.5 ? v * v / 3 : (Math.Exp((v - c) / a) + bb) / 12;
+                lin[i] = (float)(Math.Pow(s, 1.2) * 1000 / 203);
+            }
+        }
+        var enc = new byte[4097];
+        for (var i = 0; i <= 4096; i++)
+        {
+            var x = i / 4096.0;
+            enc[i] = (byte)Math.Round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.Pow(x, 1 / 2.4) - 0.055));
+        }
+        const float white = 1000f / 203;
+        Parallel.For(0, (b.Length + 262143) / 262144, k =>
+        {
+            for (int i = k * 262144, e = Math.Min(b.Length, i + 262144); i < e; i += 4)
+            {
+                float bl = lin[b[i]], g = lin[b[i + 1]], r = lin[b[i + 2]];
+                float r2 = 1.6605f * r - 0.5876f * g - 0.0728f * bl, g2 = -0.1246f * r + 1.1329f * g - 0.0083f * bl, b2 = -0.0182f * r - 0.1006f * g + 1.1187f * bl;
+                // Extended Reinhard on the brightest channel keeps the hue.
+                var m = Math.Max(r2, Math.Max(g2, b2));
+                var s = m <= 0 ? 0 : (1 + m / (white * white)) / (1 + m) * 1.25f;
+                b[i] = enc[Q(b2 * s)]; b[i + 1] = enc[Q(g2 * s)]; b[i + 2] = enc[Q(r2 * s)];
+            }
+        });
+        static int Q(float v) => (int)(Math.Clamp(v, 0f, 1f) * 4096);
+    }
+}

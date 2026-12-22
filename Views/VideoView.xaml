@@ -1,0 +1,33 @@
+<UserControl x:Class="Safelight.Views.VideoView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="using:Safelight.Core">
+  <Grid x:Name="Root" Background="Transparent">
+    <SwapChainPanel x:Name="Panel" />
+    <TextBlock x:Name="ErrorText" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+    <Border x:Name="Bar" VerticalAlignment="Bottom" MaxWidth="860" Margin="24,0,24,16" Padding="12,4,12,8" CornerRadius="8"
+            Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1">
+      <Border.OpacityTransition><ScalarTransition Duration="0:0:0.18" /></Border.OpacityTransition>
+      <Grid RowDefinitions="Auto,Auto">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+          <TextBlock x:Name="PosText" Text="0:00" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" />
+          <Slider x:Name="Seek" Grid.Column="1" Minimum="0" Maximum="1" StepFrequency="0.01" IsThumbToolTipEnabled="False" AllowFocusOnInteraction="False" IsTabStop="False" AutomationProperties.Name="{c:T S='Seek'}" />
+          <TextBlock x:Name="DurText" Grid.Column="2" Text="0:00" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" />
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*">
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="MuteBtn" Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Mute (M)'}" Click="Mute_Click"><FontIcon x:Name="MuteIcon" Glyph="&#xE767;" FontSize="16" /></Button>
+            <Slider x:Name="Vol" Width="96" Minimum="0" Maximum="100" VerticalAlignment="Center" AllowFocusOnInteraction="False" IsTabStop="False" AutomationProperties.Name="{c:T S='Volume'}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+            <Button Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Back 10 seconds'}" Click="Back10_Click"><FontIcon Glyph="&#xED3C;" FontSize="16" /></Button>
+            <Button x:Name="PlayBtn" Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Play / pause (Space)'}" Click="Play_Click"><FontIcon x:Name="PlayIcon" Glyph="&#xF8AE;" FontSize="18" /></Button>
+            <Button Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Forward 30 seconds'}" Click="Fwd30_Click"><FontIcon Glyph="&#xED3D;" FontSize="16" /></Button>
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="TracksBtn" Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Tracks and subtitles'}" Click="Tracks_Click"><FontIcon Glyph="&#xE7F0;" FontSize="16" /></Button>
+            <ToggleButton x:Name="LoopBtn" Style="{StaticResource IconToggle}" ToolTipService.ToolTip="{c:T S='Repeat'}" Click="Loop_Click"><FontIcon Glyph="&#xE8EE;" FontSize="16" /></ToggleButton>
+            <Button x:Name="SpeedBtn" Style="{StaticResource IconButton}" Width="48" ToolTipService.ToolTip="{c:T S='Speed'}" Click="Speed_Click"><TextBlock x:Name="SpeedText" Text="1×" /></Button>
+          </StackPanel>
+        </Grid>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

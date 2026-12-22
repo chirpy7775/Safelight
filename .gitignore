@@ -1,0 +1,8 @@
+bin/
+obj/
+dist/
+.dl/
+.vs/
+*.user
+# Downloaded by build.ps1, too large for git
+native/

@@ -1,0 +1,180 @@
+using System.Numerics;
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.UI.Xaml;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
+
+namespace Safelight.Views;
+
+/// <summary>Shows one picture with smooth zoom, pan and rotation.</summary>
+public sealed partial class ZoomCanvas : UserControl
+{
+    readonly CanvasControl _c = new() { ClearColor = Microsoft.UI.Colors.Transparent, UseSharedDevice = true };
+    CanvasBitmap? _bmp;
+    double _iw, _ih;                 // full picture size in pixels
+    double _z = 1, _tz = 1;          // current and target zoom: DIPs per picture pixel
+    Vector2 _o, _to;                 // offset of the picture centre from the view centre
+    double _a, _ta;                  // rotation, degrees
+    bool _fit = true, _animating;
+    long _last;
+
+    public event Action? ZoomChanged;
+    /// <summary>A swipe: +1 is the next picture.</summary>
+    public event Action<int>? Swiped;
+    public event Action? DeviceLost;
+
+    public ZoomCanvas()
+    {
+        Content = _c;
+        IsTabStop = false;
+        Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        _c.Draw += OnDraw;
+        _c.CreateResources += (_, e) => { if (e.Reason == Microsoft.Graphics.Canvas.UI.CanvasCreateResourcesReason.NewDevice) { _bmp = null; DeviceLost?.Invoke(); } };
+        SizeChanged += (_, _) => { if (_fit) Fit(false); else { Clamp(); Snap(); } };
+        ManipulationMode = ManipulationModes.TranslateX | ManipulationModes.TranslateY | ManipulationModes.Scale | ManipulationModes.TranslateInertia;
+        ManipulationDelta += OnManipulation;
+        ManipulationCompleted += (_, e) =>
+        {
+            if (_fit && e.PointerDeviceType == PointerDeviceType.Touch && Math.Abs(e.Cumulative.Translation.X) > 60 && Math.Abs(e.Cumulative.Scale - 1) < 0.05)
+                Swiped?.Invoke(e.Cumulative.Translation.X < 0 ? 1 : -1);
+        };
+        DoubleTapped += (_, e) => { ToggleFit(e.GetPosition(this)); e.Handled = true; };
+        Unloaded += (_, _) => StopAnimation();
+    }
+
+    double Raster => XamlRoot?.RasterizationScale ?? 1;
+    bool Sideways => ((int)Math.Round(_ta / 90) & 1) != 0;
+    double ViewW => Sideways ? _ih : _iw;
+    double ViewH => Sideways ? _iw : _ih;
+    double FitZoom => _iw == 0 || ActualWidth == 0 ? 1 : Math.Min(1 / Raster, Math.Min(ActualWidth / ViewW, ActualHeight / ViewH));
+    double MinZoom => Math.Min(FitZoom, 0.1 / Raster);
+    double MaxZoom => Math.Max(16 / Raster, FitZoom * 4);
+
+    public bool HasImage => _bmp != null;
+    public bool IsFit => _fit;
+    /// <summary>1 means one picture pixel per screen pixel.</summary>
+    public double Zoom => _tz * Raster;
+
+    /// <param name="keepView">The same picture in better quality: do not reset zoom.</param>
+    public void SetImage(CanvasBitmap? bmp, int fullW, int fullH, bool keepView = false)
+    {
+        _bmp = bmp;
+        if (!keepView || fullW != (int)_iw || fullH != (int)_ih)
+        {
+            _iw = fullW; _ih = fullH;
+            if (!keepView) _a = _ta = 0;
+            Fit(false);
+        }
+        _c.Invalidate();
+    }
+
+    public void SetPixels(byte[] px) { if (_bmp != null) { _bmp.SetPixelBytes(px); _c.Invalidate(); } }
+
+    public void Fit(bool animate = true)
+    {
+        _fit = true; _tz = FitZoom; _to = default;
+        if (animate) Animate(); else Snap();
+        ZoomChanged?.Invoke();
+    }
+
+    public void ZoomTo(double zoom, Point? at = null)
+    {
+        var z = Math.Clamp(zoom / Raster, MinZoom, MaxZoom);
+        var p = at is { } q ? new Vector2((float)(q.X - ActualWidth / 2), (float)(q.Y - ActualHeight / 2)) : default;
+        _to = p - (p - _to) * (float)(z / _tz);
+        _tz = z;
+        _fit = Math.Abs(z - FitZoom) < 1e-4;
+        Clamp();
+        Animate();
+        ZoomChanged?.Invoke();
+    }
+
+    public void ZoomBy(double k, Point? at = null)
+    {
+        double from = _tz, to = _tz * k, fit = FitZoom;
+        // Stop at "fit" when passing it, like the stock app.
+        if ((from < fit * 0.999 && to > fit) || (from > fit * 1.001 && to < fit)) to = fit;
+        ZoomTo(to * Raster, at);
+    }
+
+    public void ToggleFit(Point? at = null)
+    {
+        if (_fit) ZoomTo(FitZoom * Raster > 0.95 ? 2 : 1, at); else Fit();
+    }
+
+    public void Rotate(bool cw)
+    {
+        _ta += cw ? 90 : -90;
+        Fit();
+    }
+
+    void Clamp()
+    {
+        var mx = (float)Math.Max(0, (ViewW * _tz - ActualWidth) / 2);
+        var my = (float)Math.Max(0, (ViewH * _tz - ActualHeight) / 2);
+        _to = new(Math.Clamp(_to.X, -mx, mx), Math.Clamp(_to.Y, -my, my));
+    }
+
+    void OnManipulation(object s, ManipulationDeltaRoutedEventArgs e)
+    {
+        if (e.Delta.Scale != 1) { ZoomTo(_tz * e.Delta.Scale * Raster, e.Position); _z = _tz; _o = _to; }
+        if (!_fit)
+        {
+            _to += new Vector2((float)e.Delta.Translation.X, (float)e.Delta.Translation.Y);
+            Clamp();
+            _o = _to;
+        }
+        else if (e.IsInertial) e.Complete();
+        _c.Invalidate();
+    }
+
+    protected override void OnPointerMoved(PointerRoutedEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        ProtectedCursor = InputSystemCursor.Create(!_fit && (ViewW * _tz > ActualWidth + 1 || ViewH * _tz > ActualHeight + 1) ? InputSystemCursorShape.SizeAll : InputSystemCursorShape.Arrow);
+    }
+
+    void Snap() { _z = _tz; _o = _to; _a = _ta; StopAnimation(); _c.Invalidate(); }
+    void StopAnimation() { if (_animating) { _animating = false; CompositionTarget.Rendering -= Tick; } }
+    void Animate()
+    {
+        if (_animating) return;
+        _animating = true; _last = Environment.TickCount64;
+        CompositionTarget.Rendering += Tick;
+    }
+
+    void Tick(object? s, object e)
+    {
+        var now = Environment.TickCount64;
+        var k = 1 - Math.Exp(-Math.Clamp(now - _last, 1, 50) / 45.0);
+        _last = now;
+        _z *= Math.Pow(_tz / _z, k); _o += (_to - _o) * (float)k; _a += (_ta - _a) * k;
+        if (Math.Abs(_tz / _z - 1) < 0.001 && (_to - _o).Length() < 0.3 && Math.Abs(_ta - _a) < 0.1) { Snap(); return; }
+        _c.Invalidate();
+    }
+
+    void OnDraw(CanvasControl s, CanvasDrawEventArgs e)
+    {
+        if (_bmp == null) return;
+        try
+        {
+            var b = _bmp.SizeInPixels;
+            var centre = new Vector2((float)ActualWidth / 2, (float)ActualHeight / 2) + _o;
+            if (!_animating)
+            {
+                // Pixel-exact position at 100 %, otherwise the picture is slightly blurred.
+                double r = Raster, w = ViewW * _z, h = ViewH * _z;
+                centre = new((float)(Math.Round((centre.X - w / 2) * r) / r + w / 2), (float)(Math.Round((centre.Y - h / 2) * r) / r + h / 2));
+            }
+            e.DrawingSession.Transform = Matrix3x2.CreateScale((float)(_z * _iw / b.Width), (float)(_z * _ih / b.Height))
+                * Matrix3x2.CreateRotation((float)(_a * Math.PI / 180)) * Matrix3x2.CreateTranslation(centre);
+            e.DrawingSession.DrawImage(_bmp, new Rect(-b.Width / 2.0, -b.Height / 2.0, b.Width, b.Height), new Rect(0, 0, b.Width, b.Height), 1,
+                _animating ? CanvasImageInterpolation.MultiSampleLinear : CanvasImageInterpolation.HighQualityCubic);
+        }
+        catch (Exception x) when (x is ObjectDisposedException || _c.Device.IsDeviceLost(x.HResult)) { _bmp = null; }
+    }
+}
