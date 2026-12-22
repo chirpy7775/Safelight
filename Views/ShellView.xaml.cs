@@ -55,8 +55,8 @@ public sealed partial class ShellView : UserControl
         FolderGrid.FilesDropped += async (files, move) =>
         {
             if (_folder == null) return;
+            if (files.All(f => string.Equals(Path.GetDirectoryName(f), _folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return; // dropped where it was
             if (move) await Shell.MoveTo(_win.Hwnd, files, _folder);
-            else if (files.All(f => string.Equals(Path.GetDirectoryName(f), _folder, StringComparison.OrdinalIgnoreCase))) return; // dropped where it was
             else await Shell.CopyTo(_win.Hwnd, files, _folder);
             await LoadFolder(false);
         };
@@ -76,6 +76,8 @@ public sealed partial class ShellView : UserControl
             if (alt && e.Key == VirtualKey.Left) { Back(); e.Handled = true; }
             else if (alt && e.Key == VirtualKey.Up) { Up(); e.Handled = true; }
             else if (ctrl && e.Key == VirtualKey.F) { Search.Focus(FocusState.Keyboard); e.Handled = true; }
+            // Also when the folder has just been picked in the tree and the focus is still there.
+            else if (ctrl && e.Key == VirtualKey.V && _page == "Folders" && FocusManager.GetFocusedElement(XamlRoot) is not TextBox) { _ = Do("paste"); e.Handled = true; }
         };
         BuildRoots();
         _lib.Open(S.EffectiveSources);
@@ -277,6 +279,7 @@ public sealed partial class ShellView : UserControl
                 if (cameFrom != null && string.Equals(Path.GetDirectoryName(cameFrom), dir, StringComparison.OrdinalIgnoreCase)) FolderGrid.Reveal(cameFrom);
                 Preview.Visibility = S.FolderPreview ? Visibility.Visible : Visibility.Collapsed;
             }
+            else if (FolderGrid.Current == null) PreviewText.Text = list.Any(m => !m.IsFolder) ? Count(list) : Tr("Select a photo");
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { Paths.LogError("folder", e); }
@@ -386,7 +389,7 @@ public sealed partial class ShellView : UserControl
                     break;
                 case "delete":
                     if (S.ConfirmDelete && !await _win.Confirm(paths.Count == 1 ? Tr("Delete “{0}”?", t[0].Name) : Tr("Delete selected items ({0})?", paths.Count), Tr("The files will be moved to the Recycle Bin."), Tr("Delete"))) return;
-                    await Shell.Recycle(_win.Hwnd, paths);
+                    await _win.DeleteFiles(paths);
                     OnFilesGone([.. paths.Where(p => !File.Exists(p) && !Directory.Exists(p))]);
                     g.FocusGrid();
                     break;
@@ -402,7 +405,12 @@ public sealed partial class ShellView : UserControl
                     break;
                 case "copyto" or "moveto":
                     if (await _win.PickFolder() is not { } dir) return;
-                    if (a == "copyto") await Shell.CopyTo(_win.Hwnd, paths, dir); else { await Shell.MoveTo(_win.Hwnd, paths, dir); OnFilesGone([.. paths.Where(p => !File.Exists(p) && !Directory.Exists(p))]); }
+                    if (a == "copyto") await Shell.CopyTo(_win.Hwnd, paths, dir); else
+                    {
+                        await Shell.MoveTo(_win.Hwnd, paths, dir);
+                        foreach (var p in paths.Where(p => S.Favorites.Contains(p) && !File.Exists(p) && File.Exists(Path.Combine(dir, Path.GetFileName(p))))) S.Favorites.Add(Path.Combine(dir, Path.GetFileName(p)));
+                        OnFilesGone([.. paths.Where(p => !File.Exists(p) && !Directory.Exists(p))]);
+                    }
                     Say(Tr("Done")); break;
             }
         }
@@ -523,7 +531,7 @@ public sealed partial class ShellView : UserControl
         Card(Tr("Mouse wheel"), Tr("Hold Ctrl for the other action"), wheel);
         Switch(Tr("Show filmstrip"), Tr("Thumbnails of the other files at the bottom of the viewer. Press F to toggle"), S.ShowFilmstrip, v => S.ShowFilmstrip = v);
         Switch(Tr("Play videos automatically"), null, S.AutoplayVideo, v => S.AutoplayVideo = v);
-        Switch(Tr("Ask before deleting"), Tr("Deleted files always go to the Recycle Bin"), S.ConfirmDelete, v => S.ConfirmDelete = v);
+        Switch(Tr("Ask before deleting"), Tr("Files go to the Recycle Bin. Where there is none, Safelight always asks first"), S.ConfirmDelete, v => S.ConfirmDelete = v);
 
         Head("Windows");
         var reg = Shell.RegisteredExe != null;

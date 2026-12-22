@@ -40,8 +40,22 @@ public static class ImageLoader
 
     static DecodedImage LoadWic(string path, int box, CancellationToken ct)
     {
-        using var s = Wait(FileRandomAccessStream.OpenAsync(path, FileAccessMode.Read));
+        using var s = Open(path);
         return DecodeWic(s, box, ct);
+    }
+
+    /// <summary>WIC keeps its own reference to a file until garbage collection, and other apps could not save or delete
+    /// the picture meanwhile. So it gets a copy in memory, and only huge files are read from the disk.</summary>
+    public static IRandomAccessStream Open(string path)
+    {
+        var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
+        if (f.Length > 256 << 20) return f.AsRandomAccessStream();
+        using (f)
+        {
+            var b = new byte[f.Length];
+            f.ReadExactly(b);
+            return new MemoryStream(b, false).AsRandomAccessStream();
+        }
     }
 
     static DecodedImage DecodeWic(IRandomAccessStream s, int box, CancellationToken ct)

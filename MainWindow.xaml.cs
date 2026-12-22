@@ -179,9 +179,19 @@ public sealed partial class MainWindow : Window
 
     // ---- dialogs ----
 
-    public async Task<bool> Confirm(string title, string text, string ok)
+    /// <summary>To the Recycle Bin; where there is none, asks before deleting for good.</summary>
+    public async Task DeleteFiles(IReadOnlyList<string> paths)
     {
-        var d = new ContentDialog { XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme, Title = title, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, PrimaryButtonText = ok, CloseButtonText = Tr("Cancel"), DefaultButton = ContentDialogButton.Primary };
+        var stuck = await Shell.Recycle(Hwnd, paths);
+        if (stuck.Count == 0) return;
+        var title = stuck.Count == 1 ? Tr("Delete “{0}” permanently?", Path.GetFileName(stuck[0])) : Tr("Delete permanently ({0})?", stuck.Count);
+        if (await Confirm(title, Tr("There is no Recycle Bin for this location, or it is too small. You will not be able to restore the files."), Tr("Delete permanently"), false))
+            await Shell.DeleteForever(Hwnd, stuck);
+    }
+
+    public async Task<bool> Confirm(string title, string text, string ok, bool enter = true)
+    {
+        var d = new ContentDialog { XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme, Title = title, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, PrimaryButtonText = ok, CloseButtonText = Tr("Cancel"), DefaultButton = enter ? ContentDialogButton.Primary : ContentDialogButton.Close };
         return await d.ShowAsync() == ContentDialogResult.Primary;
     }
 

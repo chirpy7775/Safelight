@@ -90,7 +90,7 @@ public sealed partial class MediaGrid : UserControl
 
     public void SetItems(IReadOnlyList<MediaItem> source, bool resetScroll)
     {
-        var cur = Current?.Path;
+        var cur = Current?.Path; var was = _cur;
         _source = source;
         Rebuild();
         if (resetScroll) { _sel.Clear(); _cur = _anchor = -1; Scroll.ScrollTo(0, 0, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled)); }
@@ -99,6 +99,10 @@ public sealed partial class MediaGrid : UserControl
             var there = source.Select(m => m.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
             _sel.IntersectWith(there);
             _cur = cur == null ? -1 : _items.FindIndex(o => o is MediaItem m && string.Equals(m.Path, cur, StringComparison.OrdinalIgnoreCase));
+            // The current photo is gone (deleted): the arrow keys go on from its neighbour, not from the start.
+            if (cur != null && _cur < 0) for (_cur = Math.Min(was, _items.Count - 1); _cur > 0 && _items[_cur] is not MediaItem;) _cur--;
+            if (_cur >= 0 && _items[_cur] is not MediaItem) _cur = -1;
+            _anchor = _cur;
         }
         SelectionChanged?.Invoke();
     }
@@ -230,7 +234,7 @@ public sealed partial class MediaGrid : UserControl
         FocusGrid();
     }
 
-    void Range(int a, int b) { for (int i = Math.Min(a, b), e = Math.Max(a, b); i <= e; i++) if (i >= 0 && _items[i] is MediaItem m) _sel.Add(m.Path); }
+    void Range(int a, int b) { for (int i = Math.Min(a, b), e = Math.Max(a, b); i <= e; i++) if (i >= 0 && i < _items.Count && _items[i] is MediaItem m) _sel.Add(m.Path); }
 
     void OnTapped(MediaCell c)
     {

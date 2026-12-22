@@ -6,7 +6,12 @@ public static class JpegRotate
     // index = current orientation, value = the same turned 90 degrees clockwise
     static readonly int[] Cw = [6, 6, 7, 8, 5, 2, 3, 4, 1];
 
-    public static bool Rotate(string path, bool clockwise)
+    static readonly object Lock = new();
+
+    /// <summary>One at a time: two quick turns must add up, not overwrite each other.</summary>
+    public static bool Rotate(string path, bool clockwise) { lock (Lock) return Turn(path, clockwise); }
+
+    static bool Turn(string path, bool clockwise)
     {
         if (Path.GetExtension(path).ToLowerInvariant() is not (".jpg" or ".jpeg" or ".jpe" or ".jfif")) return false;
         try

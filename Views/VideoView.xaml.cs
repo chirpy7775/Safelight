@@ -12,13 +12,15 @@ public sealed partial class VideoView : UserControl
 {
     MpvPlayer? _p;
     nint _chain;
-    bool _updating, _paused, _ended, _plain;
+    bool _updating, _paused, _pausedBefore, _ended, _plain;
     double _duration;
     long _seekHold;
     Windows.Foundation.Point _at;
     readonly DispatcherTimer _hide = new() { Interval = TimeSpan.FromSeconds(2.5) };
 
     public event Action? FullScreenRequested;
+    public event Action? Ended;
+    public bool Failed { get; private set; }
     /// <summary>Leaves room for the viewer's own bar, which lies over the video in full screen.</summary>
     public void LiftBar(bool on) => Bar.Margin = new(24, 0, 24, on ? 64 : 16);
     public string? Path { get; private set; }
@@ -29,8 +31,9 @@ public sealed partial class VideoView : UserControl
         _hide.Tick += (_, _) => { _hide.Stop(); if (!_paused && _p != null) { Bar.Opacity = 0; Bar.IsHitTestVisible = false; } };
         Root.PointerMoved += (_, e) => { var q = e.GetCurrentPoint(Root).Position; if (Math.Abs(q.X - _at.X) + Math.Abs(q.Y - _at.Y) > 2) Wake(); _at = q; };
         Root.PointerExited += (_, _) => { if (!_paused) { _hide.Stop(); _hide.Start(); } };
-        Panel.Tapped += (_, _) => TogglePlay();
-        Panel.DoubleTapped += (_, _) => { FullScreenRequested?.Invoke(); };
+        Panel.Tapped += (_, _) => { _pausedBefore = _paused; TogglePlay(); };
+        // The first click of the two has already paused or resumed the video: undo that.
+        Panel.DoubleTapped += (_, _) => { if (!_plain) _p?.Set("pause", _pausedBefore); FullScreenRequested?.Invoke(); };
         Panel.SizeChanged += (_, _) => Resize();
         Panel.CompositionScaleChanged += (_, _) => Resize();
         Seek.ValueChanged += (_, e) => { if (!_updating) { _seekHold = Environment.TickCount64; SeekTo(e.NewValue); } };
@@ -45,9 +48,10 @@ public sealed partial class VideoView : UserControl
     void Resize() { _p?.Resize(PxW, PxH); ApplyScale(); }
 
     /// <param name="plain">An animated picture: loops silently without controls.</param>
-    public void Play(string path, bool plain)
+    /// <param name="once">Slide show: play at once and do not repeat.</param>
+    public void Play(string path, bool plain, bool once = false)
     {
-        Path = path; _plain = plain; _ended = false; _duration = 0;
+        Path = path; _plain = plain; _ended = Failed = false; _duration = 0;
         ErrorText.Visibility = Visibility.Collapsed;
         Bar.Visibility = plain ? Visibility.Collapsed : Visibility.Visible;
         if (_p == null)
@@ -64,10 +68,18 @@ public sealed partial class VideoView : UserControl
         _p.Set("video-unscaled", plain ? "downscale-big" : "no");
         _p.Set("background-color", !plain ? "#000000" : ActualTheme == ElementTheme.Dark ? "#202020" : "#F3F3F3");
         _p.Set("speed", 1.0); SpeedText.Text = "1×";
-        _p.Set("loop-file", plain || Settings.Current.LoopVideo ? "inf" : "no");
-        _p.Set("pause", !(plain || Settings.Current.AutoplayVideo));
+        _p.Set("loop-file", plain || Settings.Current.LoopVideo && !once ? "inf" : "no");
+        _p.Set("pause", !(plain || once || Settings.Current.AutoplayVideo));
         _p.Play(path);
         Wake();
+    }
+
+    /// <summary>The slide show has started on this video.</summary>
+    public void PlayOnce()
+    {
+        _p?.Set("loop-file", "no");
+        if (_ended) SeekTo(0);
+        _p?.Set("pause", false);
     }
 
     public void Stop()
@@ -87,7 +99,7 @@ public sealed partial class VideoView : UserControl
         _p = null; Path = null;
     }
 
-    void Fail(string s) { ErrorText.Text = s; ErrorText.Visibility = Visibility.Visible; }
+    void Fail(string s) { Failed = true; ErrorText.Text = s; ErrorText.Visibility = Visibility.Visible; }
 
     void OnProperty(string n, object? v)
     {
@@ -102,7 +114,7 @@ public sealed partial class VideoView : UserControl
                 _updating = true; Seek.Maximum = Math.Max(0.1, d); Seek.StepFrequency = Math.Max(0.01, d / 2000); _updating = false;
                 break;
             case "pause" when v is bool b: _paused = b; Icon(); Wake(); break;
-            case "eof-reached": _ended = v is true; Icon(); if (_ended) Wake(); break;
+            case "eof-reached": _ended = v is true; Icon(); if (_ended) { Wake(); Ended?.Invoke(); } break;
             case "track-list/count": TracksBtn.Visibility = v is long and > 2 ? Visibility.Visible : Visibility.Collapsed; break;
         }
     }

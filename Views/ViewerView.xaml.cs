@@ -56,10 +56,15 @@ public sealed partial class ViewerView : UserControl
             var p = e.GetCurrentPoint(this).Properties;
             if (p.IsXButton1Pressed) { Go(-1); e.Handled = true; } else if (p.IsXButton2Pressed) { Go(1); e.Handled = true; }
         };
+        // A click on the picture or a closed menu leaves nothing focused, and then no key reaches the viewer.
+        AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => KeepFocus()), true);
+        LostFocus += (_, _) => KeepFocus();
+        MoreMenu.Closed += (_, _) => KeepFocus();
         MoreMenu.Opening += (_, _) => StripItemMenu.IsChecked = StripBtn.IsChecked == true;
         Stage.RightTapped += (_, e) => { MoreMenu.ShowAt(Stage, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = e.GetPosition(Stage) }); e.Handled = true; };
         _idle.Tick += (_, _) => { _idle.Stop(); if (_full) Bars(false, false); };
-        _slides.Tick += (_, _) => { if (Current?.IsVideo != true) Go(1, true); };
+        // A video is shown to its end, one that can't be played is skipped.
+        _slides.Tick += (_, _) => { if (Current?.IsVideo != true || _video?.Failed == true) Go(1, true); };
         _toast.Tick += (_, _) => { _toast.Stop(); Toast.Opacity = 0; };
         StripBtn.IsChecked = Settings.Current.ShowFilmstrip; InfoBtn.IsChecked = Settings.Current.ShowInfo;
         Loaded += (_, _) => { Focus(FocusState.Programmatic); _win.Passthrough(GalleryBtn, Tools); };
@@ -67,6 +72,13 @@ public sealed partial class ViewerView : UserControl
     }
 
     public UIElement TitleBar => Top;
+
+    void KeepFocus() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+    {
+        if (!IsLoaded || XamlRoot == null || VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(p => p.Child is not ToolTip)) return;
+        for (var e = FocusManager.GetFocusedElement(XamlRoot) as DependencyObject; e != null; e = VisualTreeHelper.GetParent(e)) if (e == this) return;
+        Focus(FocusState.Programmatic);
+    });
 
     // ---- what is shown ----
 
@@ -139,12 +151,13 @@ public sealed partial class ViewerView : UserControl
             {
                 _video = new VideoView();
                 _video.FullScreenRequested += () => _win.ToggleFullScreen();
+                _video.Ended += () => { if (_slides.IsEnabled) Go(1, true); };
                 VideoHost.Children.Add(_video);
             }
             VideoHost.Visibility = Visibility.Visible;
             VideoHost.UpdateLayout();
             _video.LiftBar(_full);
-            _video.Play(m.Path, !m.IsVideo);
+            _video.Play(m.Path, !m.IsVideo, _slides.IsEnabled);
             _ = Info(m, ct);
             return;
         }
@@ -218,12 +231,12 @@ public sealed partial class ViewerView : UserControl
             return new Ready(b, d.FullWidth, d.FullHeight, (long)d.Width * d.Height * 4);
         }, ct);
         _ready.AddFirst((key, r));
-        // Neighbours stay decoded within 700 MB of video memory.
+        // Neighbours stay decoded within 400 MB of video memory.
         long sum = 0; var k = 0;
         for (var n = _ready.First; n != null;)
         {
             var next = n.Next; sum += n.Value.r.Bytes;
-            if (++k > 2 && (sum > 700_000_000 || k > 8)) _ready.Remove(n);
+            if (++k > 2 && (sum > 400_000_000 || k > 8)) _ready.Remove(n);
             n = next;
         }
         return r;
@@ -387,9 +400,9 @@ public sealed partial class ViewerView : UserControl
         e.Handled = true;
         if (d == 0) return;
         var video = VideoHost.Visibility == Visibility.Visible;
-        if (video && Settings.Current.WheelZooms) { _video?.VolumeBy(d > 0 ? 5 : -5); return; }
-        if (!video && Settings.Current.WheelZooms != Down(VirtualKey.Control)) Canvas.ZoomBy(Math.Pow(1.25, d / 120.0), p.Position);
-        else Go(d > 0 ? -1 : 1);
+        if (Settings.Current.WheelZooms == Down(VirtualKey.Control)) Go(d > 0 ? -1 : 1);
+        else if (video) _video?.VolumeBy(d > 0 ? 5 : -5);
+        else Canvas.ZoomBy(Math.Pow(1.25, d / 120.0), p.Position);
     }
 
     void OnMove(PointerRoutedEventArgs e)
@@ -469,11 +482,19 @@ public sealed partial class ViewerView : UserControl
     {
         if (Current is not { } m) return;
         if (Settings.Current.ConfirmDelete && !await _win.Confirm(Tr("Delete this file?"), Tr("“{0}” will be moved to the Recycle Bin.", m.Name), Tr("Delete"))) { Focus(FocusState.Programmatic); return; }
-        if (m.IsVideo) { _video?.Stop(); await Task.Delay(150); }
-        await Shell.Recycle(_win.Hwnd, [m.Path]);
+        var playing = VideoHost.Visibility == Visibility.Visible;
+        if (playing) { _video?.Stop(); await Task.Delay(150); }
+        try { await _win.DeleteFiles([m.Path]); } catch (Exception e) { Paths.LogError("delete", e); }
         Focus(FocusState.Programmatic);
-        if (File.Exists(m.Path)) return;
-        var i = _list.IndexOf(m);
+        // The folder may have been read again meanwhile, so look for the path, not for the object.
+        var i = _list.FindIndex(x => string.Equals(x.Path, m.Path, StringComparison.OrdinalIgnoreCase));
+        if (File.Exists(m.Path))
+        {
+            Say(Tr("The file was not deleted"));
+            if (playing && Current == m) await ShowAsync(_i, 1);
+            return;
+        }
+        if (i < 0) return;
         _list = [.. _list]; _list.RemoveAt(i);
         Deleted?.Invoke([m.Path]);
         if (_list.Count == 0) { BackRequested?.Invoke(); return; }
@@ -488,6 +509,7 @@ public sealed partial class ViewerView : UserControl
         if (_slides.IsEnabled) { _slides.Stop(); if (_full) _win.ToggleFullScreen(); return; }
         if (!_full) _win.ToggleFullScreen();
         _slides.Start();
+        if (Current?.IsVideo == true) _video?.PlayOnce();
     }
 
     async void Command(string c)

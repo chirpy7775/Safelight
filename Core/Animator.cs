@@ -73,7 +73,7 @@ sealed class GifAnimator : Animator
 
     public GifAnimator(string path)
     {
-        _s = ImageLoader.Wait(FileRandomAccessStream.OpenAsync(path, FileAccessMode.Read));
+        _s = ImageLoader.Open(path);
         _d = ImageLoader.Wait(BitmapDecoder.CreateAsync(_s));
         Count = (int)_d.FrameCount;
         var p = ImageLoader.Wait(_d.BitmapContainerProperties.GetPropertiesAsync(["/logscrdesc/Width", "/logscrdesc/Height"]));

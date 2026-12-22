@@ -19,24 +19,28 @@ public static class Shell
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfoW(uint a, uint b, string c, uint d);
 
     const uint MoveOp = 1, CopyOp = 2, DeleteOp = 3;
-    const ushort AllowUndo = 0x40, NoConfirm = 0x10, NukeWarning = 0x4000, RenameOnCollision = 8;
+    const ushort AllowUndo = 0x40, NoConfirm = 0x10, RenameOnCollision = 8;
 
-    static Task<bool> Op(nint hwnd, uint func, IEnumerable<string> from, string? to, ushort flags)
+    static Task<bool> Op(nint hwnd, uint func, IEnumerable<string> from, string? to, ushort flags) => Sta(() =>
     {
-        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var t = new Thread(() =>
-        {
-            var op = new SHFILEOPSTRUCT { hwnd = hwnd, wFunc = func, pFrom = string.Join('\0', from) + "\0\0", pTo = to == null ? null : to + "\0\0", fFlags = flags };
-            var r = SHFileOperationW(ref op);
-            tcs.SetResult(r == 0 && !op.aborted);
-        }) { IsBackground = true };
+        var op = new SHFILEOPSTRUCT { hwnd = hwnd, wFunc = func, pFrom = string.Join('\0', from) + "\0\0", pTo = to == null ? null : to + "\0\0", fFlags = flags };
+        var r = SHFileOperationW(ref op);
+        return r == 0 && !op.aborted;
+    });
+
+    static Task<T> Sta<T>(Func<T> f)
+    {
+        var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var t = new Thread(() => { try { tcs.SetResult(f()); } catch (Exception e) { tcs.SetException(e); } }) { IsBackground = true };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
         return tcs.Task;
     }
 
-    /// <summary>To the recycle bin; Windows itself warns when the drive has none.</summary>
-    public static Task<bool> Recycle(nint hwnd, IEnumerable<string> p) => Op(hwnd, DeleteOp, p, null, AllowUndo | NoConfirm | NukeWarning);
+    /// <summary>To the Recycle Bin. Returns the files that have no bin to go to: they are still in place.</summary>
+    public static Task<List<string>> Recycle(nint hwnd, IEnumerable<string> p) => Sta(() => RecycleBin.Delete(hwnd, p));
+    /// <summary>Past the Recycle Bin: only after the user has agreed to exactly that.</summary>
+    public static Task<bool> DeleteForever(nint hwnd, IEnumerable<string> p) => Op(hwnd, DeleteOp, p, null, NoConfirm);
     public static Task<bool> CopyTo(nint hwnd, IEnumerable<string> p, string dir)
     {
         var l = p.ToList();
@@ -138,11 +142,21 @@ public static class Shell
             Registry.CurrentUser.DeleteSubKeyTree(k, false);
         foreach (var e in Formats.ImageExtensions.Concat(Formats.VideoExtensions))
         {
-            using var o = Registry.CurrentUser.OpenSubKey(Classes + e + @"\OpenWithProgids", true);
-            o?.DeleteValue("Safelight.Image", false); o?.DeleteValue("Safelight.Video", false);
+            using (var o = Registry.CurrentUser.OpenSubKey(Classes + e + @"\OpenWithProgids", true))
+            {
+                if (o == null) continue;
+                o.DeleteValue("Safelight.Image", false); o.DeleteValue("Safelight.Video", false);
+            }
+            DropIfEmpty(Classes + e + @"\OpenWithProgids"); DropIfEmpty(Classes + e);
         }
         using (var r = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", true)) r?.DeleteValue("Safelight", false);
         SHChangeNotify(0x08000000, 0, 0, 0);
+    }
+
+    static void DropIfEmpty(string key)
+    {
+        using (var k = Registry.CurrentUser.OpenSubKey(key)) if (k == null || k.ValueCount > 0 || k.SubKeyCount > 0) return;
+        Registry.CurrentUser.DeleteSubKey(key, false);
     }
 
     /// <summary>The folder has been moved: point the existing associations to the new place.</summary>
