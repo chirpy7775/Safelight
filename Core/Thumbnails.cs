@@ -32,7 +32,8 @@ public static class Thumbnails
     }
 
     public static bool Available => File.Exists(Dll);
-    public static bool Enabled => Read(Classes + @"CLSID\" + Thumb + @"\InprocServer32") != null;
+    public static string? RegisteredDll => Read(Classes + @"CLSID\" + Thumb + @"\InprocServer32");
+    public static bool Enabled => string.Equals(RegisteredDll, Dll, StringComparison.OrdinalIgnoreCase);
 
     public static void Set(bool on)
     {
@@ -72,11 +73,5 @@ public static class Thumbnails
         }
         Shell.DropIfEmpty(App);
         foreach (var id in new[] { Thumb, Icon }) Registry.CurrentUser.DeleteSubKeyTree(Classes + @"CLSID\" + id, false);
-    }
-
-    /// <summary>The folder has been moved: point the entries to the new place.</summary>
-    public static void FixRegistration()
-    {
-        try { if (Enabled && Available && !File.Exists(Read(Classes + @"CLSID\" + Thumb + @"\InprocServer32"))) Set(true); } catch { }
     }
 }

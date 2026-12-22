@@ -108,6 +108,9 @@ public static class Shell
         }
     }
 
+    /// <summary>False after the folder has been moved: the entries still point to the old place until the user presses the button.</summary>
+    public static bool Registered => string.Equals(RegisteredExe, Paths.Exe, StringComparison.OrdinalIgnoreCase);
+
     public static void Register()
     {
         var cmd = $"\"{Paths.Exe}\" \"%1\"";
@@ -133,7 +136,7 @@ public static class Shell
             o.SetValue(id, Array.Empty<byte>(), RegistryValueKind.None);
         }
         using (var r = Registry.CurrentUser.CreateSubKey(@"Software\RegisteredApplications")) r.SetValue("Safelight", App + @"\Capabilities");
-        if (Thumbnails.Enabled) Thumbnails.Set(true);   // the entries above have just reset the icons
+        if (Thumbnails.Available && Thumbnails.RegisteredDll != null) Thumbnails.Set(true);   // the entries above have just reset the icons
         SHChangeNotify(0x08000000, 0, 0, 0);
     }
 
@@ -159,11 +162,5 @@ public static class Shell
     {
         using (var k = Registry.CurrentUser.OpenSubKey(key)) if (k == null || k.ValueCount > 0 || k.SubKeyCount > 0) return;
         Registry.CurrentUser.DeleteSubKey(key, false);
-    }
-
-    /// <summary>The folder has been moved: point the existing associations to the new place.</summary>
-    public static void FixRegistration()
-    {
-        try { if (RegisteredExe is { } r && !string.Equals(r, Paths.Exe, StringComparison.OrdinalIgnoreCase) && !File.Exists(r)) Register(); } catch { }
     }
 }

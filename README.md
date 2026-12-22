@@ -34,7 +34,9 @@ There are two exceptions, both optional and both limited to registry entries of 
 - **Settings → Open photos and videos in Safelight by default** adds Safelight to the Windows app list. The **Remove** button deletes the entries.
 - **Settings → Picture previews in Explorer** shows pictures that open in Safelight by default as pictures instead of the app icon, including the table view. Windows makes the thumbnails, and Safelight adds the formats Windows does not know (WebP, HEIC, PSD, SVG and others on LTSC). The same goes for videos: HEVC and VP9 get a frame from the player of Safelight. It uses `safelight-thumbs.dll` from the app folder and only the entries of Safelight itself. Turning the switch off deletes them.
 
-Turn both off before deleting the app folder.
+Safelight changes these entries only when you press a button in Settings, never on its own. After moving the folder, press **Turn on…** there again: the entries, including the one Windows makes for **Open with → Always**, will point to the new place.
+
+Turn both off before deleting the app folder. While the previews are on, Explorer keeps `safelight-thumbs.dll` open: if Windows says that the file is in use when you update or delete the app, restart Explorer in Task Manager and try again.
 
 The interface is in English. Russian can be selected in Settings.
 
