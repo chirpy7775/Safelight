@@ -13,13 +13,15 @@ public abstract class Animator : IDisposable
     public abstract (byte[] pixels, TimeSpan delay) Next();
     public virtual void Dispose() { }
 
+    public static bool MayNeedPlayer(string path) => Path.GetExtension(path).ToLowerInvariant() is ".png" or ".apng" or ".avif" or ".avifs";
+
     /// <summary>Animated PNG and AVIF sequences are played by mpv.</summary>
     public static bool NeedsPlayer(string path)
     {
         try
         {
             var ext = Path.GetExtension(path).ToLowerInvariant();
-            if (ext is not (".png" or ".apng" or ".avif" or ".avifs")) return false;
+            if (!MayNeedPlayer(path)) return false;
             var head = Head(path, ext is ".png" or ".apng" ? 65536 : 64);
             if (ext is ".png" or ".apng")
             {
@@ -46,6 +48,7 @@ public abstract class Animator : IDisposable
                     var h = Head(path, 32);
                     return h.Length > 20 && h.AsSpan(12, 4).SequenceEqual("VP8X"u8) && (h[20] & 2) != 0 ? new MagickAnimator(path) : null;
                 case ".jxl":
+                    ImageLoader.NeedMagick();
                     return MagickImageInfo.ReadCollection(path).Take(2).Count() > 1 ? new MagickAnimator(path) : null;
             }
         }
@@ -128,6 +131,7 @@ sealed class MagickAnimator : Animator
 
     public MagickAnimator(string path)
     {
+        ImageLoader.NeedMagick();
         using var c = new MagickImageCollection(path);
         c.Coalesce();
         // Decoded frames are kept in memory: shrink very long or large animations to about 1 GB.

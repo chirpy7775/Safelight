@@ -31,18 +31,17 @@ public static class ThumbService
         if (_started) return;
         _started = true;
         for (var i = 0; i < Math.Clamp(Environment.ProcessorCount / 2, 2, 8); i++) Run(() => Work(Images, null), "thumb");
-        Run(() =>
+        // The player library is large: it is loaded only when there is a video
+        Run(() => Work(Videos, new(() =>
         {
-            VideoThumbnailer? v = null;
-            try { v = new VideoThumbnailer(); } catch (Exception e) { Paths.LogError("mpv", e); }
-            Work(Videos, v);
-        }, "video thumb");
+            try { return new(); } catch (Exception e) { Paths.LogError("mpv", e); return null; }
+        })), "video thumb");
     }
 
     static void Run(ThreadStart a, string name) =>
         new Thread(a) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = name }.Start();
 
-    static void Work(Lifo q, VideoThumbnailer? video)
+    static void Work(Lifo q, Lazy<VideoThumbnailer?>? video)
     {
         while (true)
         {
@@ -67,35 +66,16 @@ public static class ThumbService
 
     static Thumb? MakeImage(MediaItem m)
     {
-        var d = ImageLoader.Load(m.Path, MaxSide);
-        // Fill a square cell sharply without storing more than needed.
-        var k = Math.Min(1.0, (double)Side / Math.Min(d.Width, d.Height));
-        if (k < 0.8) d = Shrink(d, k);
-        return new Thumb(ImageLoader.Encode(d.Pixels, d.Width, d.Height), d.FullWidth, d.FullHeight, 0);
+        // Fills a square cell sharply without storing more than needed.
+        var d = ImageLoader.Load(m.Path, MaxSide, default, Side);
+        var t = new Thumb(ImageLoader.Encode(d.Pixels, d.Width, d.Height), d.FullWidth, d.FullHeight, 0);
+        Pixels.Done(d.Pixels);
+        return t;
     }
 
-    internal static DecodedImage Shrink(DecodedImage d, double k)
+    static Thumb? MakeVideo(MediaItem m, Lazy<VideoThumbnailer?>? v)
     {
-        int w = Math.Max(1, (int)Math.Round(d.Width * k)), h = Math.Max(1, (int)Math.Round(d.Height * k));
-        var s = d.Pixels; var r = new byte[w * h * 4];
-        for (var y = 0; y < h; y++)
-        {
-            int y0 = y * d.Height / h, y1 = Math.Max(y0 + 1, (y + 1) * d.Height / h);
-            for (var x = 0; x < w; x++)
-            {
-                int x0 = x * d.Width / w, x1 = Math.Max(x0 + 1, (x + 1) * d.Width / w), a = 0, b = 0, c = 0, e = 0, n = (y1 - y0) * (x1 - x0);
-                for (var yy = y0; yy < y1; yy++)
-                    for (var i = (yy * d.Width + x0) * 4; i < (yy * d.Width + x1) * 4; i += 4) { a += s[i]; b += s[i + 1]; c += s[i + 2]; e += s[i + 3]; }
-                var o = (y * w + x) * 4;
-                r[o] = (byte)(a / n); r[o + 1] = (byte)(b / n); r[o + 2] = (byte)(c / n); r[o + 3] = (byte)(e / n);
-            }
-        }
-        return d with { Pixels = r, Width = w, Height = h };
-    }
-
-    static Thumb? MakeVideo(MediaItem m, VideoThumbnailer? v)
-    {
-        if (v?.Grab(m.Path, Side) is not { } g) return null;
+        if (v?.Value?.Grab(m.Path, Side) is not { } g) return null;
         return new Thumb(ImageLoader.Encode(g.px, g.w, g.h), g.fw, g.fh, g.dur);
     }
 

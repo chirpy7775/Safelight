@@ -31,7 +31,6 @@ public sealed partial class MainWindow : Window
         try { AppWindow.SetIcon(Path.Combine(Paths.App, "Assets", "Safelight.ico")); } catch { }
         Root.ActualThemeChanged += (_, _) => ApplyTheme();
         Root.Loaded += (_, _) => ApplyTheme();
-        ApplyTheme();
         Restore();
         Root.SizeChanged += (_, _) => UpdatePassthrough();
         Closed += (_, _) => { SavePlacement(); _viewer?.Close(); _shell?.Close(); };

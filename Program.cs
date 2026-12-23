@@ -2,6 +2,7 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
 using Safelight.Core;
+using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -15,9 +16,24 @@ public static class Program
 
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
 
-    /// <summary>The first picture starts decoding before the interface exists.</summary>
-    public static Task<DecodedImage>? Prefetch;
+    /// <summary>The first picture is decoded and sent to the graphics card while the interface is still being built.</summary>
+    public static Task<(CanvasBitmap Bmp, DecodedImage Image)>? Prefetch;
     public static string? PrefetchPath;
+
+    /// <summary>The same for a video: a player that is opening it already.</summary>
+    static Task<MpvPlayer>? _player;
+    public static MpvPlayer? TakePlayer(string path)
+    {
+        if (Interlocked.Exchange(ref _player, null) is not { } t) return null;
+        try
+        {
+            var p = t.GetAwaiter().GetResult();
+            if (string.Equals(PrefetchPath, path, StringComparison.OrdinalIgnoreCase)) return p;
+            p.Dispose();
+        }
+        catch (Exception e) { Paths.LogError("mpv", e); }
+        return null;
+    }
 
     [STAThread]
     static int Main(string[] args)
@@ -29,12 +45,24 @@ public static class Program
         _mutex = new Mutex(true, "Local\\" + Id, out var first);
         if (!first && Send(path ?? "")) return 0;
 
+        new Thread(ReadAhead) { IsBackground = true }.Start();
         Paths.Ensure();
         if (path != null && Formats.IsImage(path) && File.Exists(path))
         {
             PrefetchPath = path;
-            Prefetch = Task.Run(() => ImageLoader.Load(path));
+            var device = Task.Run(CanvasDevice.GetSharedDevice);
+            Prefetch = Task.Run(() =>
+            {
+                var i = ImageLoader.Load(path);
+                return (ImageLoader.Upload(i, device.Result), i with { Pixels = [] });
+            });
         }
+        else if (path != null && Formats.IsVideo(path) && File.Exists(path))
+        {
+            PrefetchPath = path;
+            _player = Task.Run(() => new MpvPlayer(1280, 720, path));
+        }
+        Task.Run(() => Settings.Current);
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Application.Start(_ =>
         {
@@ -42,6 +70,26 @@ public static class Program
             new App(path == null ? [] : [path]);
         });
         return 0;
+    }
+
+    /// <summary>After a restart of Windows the libraries are not in memory yet. Reading them whole is much faster
+    /// than the small pieces in which Windows would fetch them.</summary>
+    static void ReadAhead()
+    {
+        var b = new byte[1 << 20];
+        foreach (var n in new[]
+        {
+            "Microsoft.UI.Xaml.dll", "Microsoft.UI.Xaml.Controls.dll", "dwmcorei.dll", "dcompi.dll", "Microsoft.WindowsAppRuntime.dll",
+            "Microsoft.Graphics.Canvas.dll", "WinUIEdit.dll", "CoreMessagingXP.dll", "Microsoft.UI.Input.dll", "e_sqlite3.dll",
+            "coreclr.dll", "System.Private.CoreLib.dll", "Microsoft.WinUI.dll", "WinRT.Runtime.dll", "Microsoft.InteractiveExperiences.Projection.dll",
+            "Microsoft.Graphics.Canvas.Interop.dll", "Safelight.dll", "System.Text.Json.dll", "Microsoft.Windows.SDK.NET.dll"
+        })
+            try
+            {
+                using var f = new FileStream(Path.Combine(Paths.App, n), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
+                while (f.Read(b) > 0) { }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>Decodes one picture for Explorer and exits without a window. Started by safelight-thumbs.dll.</summary>
@@ -80,7 +128,8 @@ public static class Program
             if (v.Grab(source, ext, side) is not { } g) return 1;
             var i = new DecodedImage(g.px, g.w, g.h, g.fw, g.fh);
             var k = (double)side / Math.Max(i.Width, i.Height);
-            if (k < 1) i = ThumbService.Shrink(i, k);
+            int w = Math.Max(1, (int)Math.Round(i.Width * k)), h = Math.Max(1, (int)Math.Round(i.Height * k));
+            if (k < 1) i = i with { Pixels = Pixels.Resize(i.Pixels, i.Width, i.Height, w, h), Width = w, Height = h };
             source.Finish([.. BitConverter.GetBytes(i.Width), .. BitConverter.GetBytes(i.Height), .. i.Pixels]);
             return 0;
         }

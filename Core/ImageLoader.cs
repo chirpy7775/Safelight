@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using ImageMagick;
 using ImageMagick.Formats;
+using Microsoft.Graphics.Canvas;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Streams;
@@ -14,15 +15,56 @@ public static class ImageLoader
 {
     public const int MaxTexture = 16384; // Direct3D 11 limit
 
-    static ImageLoader()
+    /// <summary>Has to be called before ImageMagick is used. It is large, and for most pictures it is not even loaded.</summary>
+    public static void NeedMagick() => _ = MagickReady.Value;
+    static readonly Lazy<bool> MagickReady = new(() =>
     {
-        try { Paths.Ensure(); MagickNET.SetTempDirectory(Paths.Temp); } catch { }
-    }
+        try { Paths.Ensure(); MagickNET.SetTempDirectory(Paths.Temp); return true; } catch { return false; }
+    });
 
     /// <param name="box">Fit inside this square; 0 means full size.</param>
-    public static DecodedImage Load(string path, int box = 0, CancellationToken ct = default)
+    /// <param name="cover">For a tile: the smaller side need not be larger than this.</param>
+    public static DecodedImage Load(string path, int box = 0, CancellationToken ct = default, int cover = 0)
     {
         ct.ThrowIfCancellationRequested();
+        double Fit(int w, int h)
+        {
+            var k = Math.Min(1.0, (double)(box > 0 ? box : MaxTexture) / Math.Max(w, h));
+            return cover > 0 ? Math.Min(k, (double)cover / Math.Min(w, h)) : k;
+        }
+        if (LoadFast(path, Fit, ct) is { } fast) return fast;
+        var d = LoadAny(path, box, ct);
+        var k = Fit(d.Width, d.Height);
+        if (cover == 0 || k > 0.9) return d;
+        int w = Math.Max(1, (int)Math.Round(d.Width * k)), h = Math.Max(1, (int)Math.Round(d.Height * k));
+        return d with { Pixels = Pixels.Resize(d.Pixels, d.Width, d.Height, w, h), Width = w, Height = h };
+    }
+
+    static DecodedImage? LoadFast(string path, Func<int, int, double> fit, CancellationToken ct)
+    {
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        var webp = ext == ".webp";
+        if (!webp && (!Formats.IsWic(path) || ext == ".ico")) return null;
+        byte[]? file = null;
+        try
+        {
+            int length;
+            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan))
+            {
+                if (f.Length is 0 or > 256 << 20) return null;
+                length = (int)f.Length;
+                file = System.Buffers.ArrayPool<byte>.Shared.Rent(length);
+                f.ReadExactly(file, 0, length);
+            }
+            ct.ThrowIfCancellationRequested();
+            return webp ? Webp.Load(file.AsSpan(0, length), fit, ct) : Wic.Load(file.AsSpan(0, length), fit, ct);
+        }
+        catch (Exception e) when (e is not (OperationCanceledException or FileNotFoundException or DirectoryNotFoundException)) { return null; }
+        finally { if (file != null) System.Buffers.ArrayPool<byte>.Shared.Return(file); }
+    }
+
+    static DecodedImage LoadAny(string path, int box, CancellationToken ct)
+    {
         if (Formats.IsRaw(path)) return LoadRaw(path, box, ct);
         var wicFirst = Formats.IsWic(path);
         try { return wicFirst ? LoadWic(path, box, ct) : LoadMagick(path, box, ct); }
@@ -34,6 +76,14 @@ public static class ImageLoader
             ct.ThrowIfCancellationRequested();
             return wicFirst ? LoadMagick(path, box, ct) : LoadWic(path, box, ct);
         }
+    }
+
+    /// <summary>To video memory. The pixels themselves are not needed after that.</summary>
+    public static CanvasBitmap Upload(DecodedImage i, CanvasDevice? device = null)
+    {
+        var b = CanvasBitmap.CreateFromBytes(device ?? CanvasDevice.GetSharedDevice(), i.Pixels, i.Width, i.Height, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized);
+        Pixels.Done(i.Pixels);
+        return b;
     }
 
     public static T Wait<T>(Windows.Foundation.IAsyncOperation<T> op) => op.AsTask().GetAwaiter().GetResult();
@@ -91,6 +141,7 @@ public static class ImageLoader
 
     static DecodedImage LoadMagick(string path, int box, CancellationToken ct)
     {
+        NeedMagick();
         var settings = new MagickReadSettings { FrameIndex = 0, FrameCount = 1 };
         var ext = Path.GetExtension(path).ToLowerInvariant();
         if (ext is ".svg" or ".svgz") { settings.BackgroundColor = MagickColors.Transparent; settings.Density = new Density(box is > 0 and < 1000 ? 96 : 288); }
@@ -102,6 +153,7 @@ public static class ImageLoader
 
     static DecodedImage FromMagick(MagickImage img, int box, CancellationToken ct, HdrStill.Transfer hdr = HdrStill.Transfer.Sdr)
     {
+        if (hdr == HdrStill.Transfer.Sdr && Direct(img, box, ct) is { } d) return d;
         img.AutoOrient();
         int fw = (int)img.Width, fh = (int)img.Height;
         if (box > 0 && Math.Max(fw, fh) > box) img.Thumbnail(new MagickGeometry((uint)box, (uint)box));
@@ -114,6 +166,34 @@ public static class ImageLoader
         if (hdr != HdrStill.Transfer.Sdr) HdrStill.ToneMap(bytes, hdr);
         if (img.HasAlpha) Premultiply(bytes);
         return new(bytes, (int)img.Width, (int)img.Height, fw, fh);
+    }
+
+    /// <summary>The same for ordinary RGB pictures, without the slow ways of ImageMagick to turn, resize, convert and copy them.</summary>
+    static unsafe DecodedImage? Direct(MagickImage img, int box, CancellationToken ct)
+    {
+        int w = (int)img.Width, h = (int)img.Height, n = (int)img.ChannelCount;
+        if (img.ColorSpace != ColorSpace.sRGB || n != (img.HasAlpha ? 4 : 3) || (long)w * h > 100_000_000 || Math.Max(w, h) > MaxTexture) return null;
+        ColourProfile? colours = null;
+        if (img.GetColorProfile() is { } p)
+        {
+            colours = ColourProfile.Parse(p.ToByteArray(), out var ok);
+            if (!ok) return null;
+        }
+        var turn = (int)img.Orientation;
+        var px = Pixels.New(w * h * 4);
+        using (var all = img.GetPixelsUnsafe())
+        {
+            var s = (byte*)all.GetAreaPointer(0, 0, (uint)w, (uint)h);
+            if (s == null) return null;
+            fixed (byte* d = px) Pixels.FromRgb(s, d, (long)w * h, n);
+        }
+        ct.ThrowIfCancellationRequested();
+        var k = box > 0 ? Math.Min(1.0, (double)box / Math.Max(w, h)) : 1;
+        int tw = Math.Max(1, (int)Math.Round(w * k)), th = Math.Max(1, (int)Math.Round(h * k));
+        if (n == 4) { colours?.Apply(px); Premultiply(px); }
+        if (k < 1) px = Pixels.Resize(px, w, h, tw, th);
+        if (n == 3) colours?.Apply(px);
+        return Pixels.Turn(new(px, tw, th, w, h), turn);
     }
 
     public static void ToSrgb(MagickImage img)
@@ -148,6 +228,7 @@ public static class ImageLoader
     /// instead of seconds of demosaicing, and matches what the camera screen showed.</summary>
     static DecodedImage LoadRaw(string path, int box, CancellationToken ct)
     {
+        NeedMagick();
         try
         {
             using var ping = new MagickImage();

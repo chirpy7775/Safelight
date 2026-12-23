@@ -92,7 +92,15 @@ public sealed partial class MediaGrid : UserControl
     {
         var cur = Current?.Path; var was = _cur;
         _source = source;
-        Rebuild();
+        var items = Group();
+        if (!resetScroll && items.SequenceEqual(_items))
+        {
+            if (Mosaic) _layout.Set(_items, _tile, ShowNames ? 28 : 0, Mosaic);   // the sizes may have become known
+            Empty.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            SelectionChanged?.Invoke();
+            return;
+        }
+        Show(items);
         if (resetScroll) { _sel.Clear(); _cur = _anchor = -1; Scroll.ScrollTo(0, 0, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled)); }
         else
         {
@@ -107,7 +115,9 @@ public sealed partial class MediaGrid : UserControl
         SelectionChanged?.Invoke();
     }
 
-    void Rebuild()
+    void Rebuild() => Show(Group());
+
+    List<object> Group()
     {
         // Small tiles are grouped by months, as in phone galleries.
         _byMonth = _tile < 120;
@@ -123,6 +133,11 @@ public sealed partial class MediaGrid : UserControl
             }
         }
         else list.AddRange(_source);
+        return list;
+    }
+
+    void Show(List<object> list)
+    {
         _items = list;
         _layout.Set(_items, _tile, ShowNames ? 28 : 0, Mosaic);
         _live.Clear();
@@ -289,6 +304,9 @@ public sealed partial class MediaGrid : UserControl
     }
 
     // ---- input ----
+
+    /// <summary>The window is closing: the tiles need no pictures any more.</summary>
+    public void Stop() { foreach (var c in _live.Values) c.Unbind(); }
 
     public void FocusGrid() => Scroll.Focus(FocusState.Programmatic);
 

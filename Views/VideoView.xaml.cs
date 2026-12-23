@@ -56,12 +56,14 @@ public sealed partial class VideoView : UserControl
         Bar.Visibility = plain ? Visibility.Collapsed : Visibility.Visible;
         if (_p == null)
         {
-            try { _p = new MpvPlayer(PxW, PxH); }
+            try { _p = Program.TakePlayer(path) ?? new MpvPlayer(PxW, PxH); }
             catch (Exception e) { Paths.LogError("mpv", e); Fail(Tr("Can’t start the video player")); return; }
             var p = _p;
             p.SwapChain += c => DispatcherQueue.TryEnqueue(() => { if (_p == p) { SetChain(c); Resize(); } });
             p.Property += (n, v) => DispatcherQueue.TryEnqueue(() => { if (_p == p) OnProperty(n, v); });
             p.Failed += e => DispatcherQueue.TryEnqueue(() => { if (_p == p) Fail(Tr("Can’t play this file")); });
+            p.Listen();
+            Resize();
         }
         ApplyVolume();
         // Animated pictures look like the other pictures: not enlarged, on the window background.
@@ -69,8 +71,9 @@ public sealed partial class VideoView : UserControl
         _p.Set("background-color", !plain ? "#000000" : ActualTheme == ElementTheme.Dark ? "#202020" : "#F3F3F3");
         _p.Set("speed", 1.0); SpeedText.Text = "1×";
         _p.Set("loop-file", plain || Settings.Current.LoopVideo && !once ? "inf" : "no");
+        if (_p.Opened != path) _p.Play(path);
+        _p.Opened = null;
         _p.Set("pause", !(plain || once || Settings.Current.AutoplayVideo));
-        _p.Play(path);
         Wake();
     }
 

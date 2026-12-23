@@ -34,7 +34,7 @@ public static partial class MetaReader
         var (w, h) = SizeOf(dirs);
         if (w == 0 && !m.IsVideo)
         {
-            try { var i = new ImageMagick.MagickImageInfo(m.Path); (w, h) = ((int)i.Width, (int)i.Height); } catch { }
+            try { ImageLoader.NeedMagick(); var i = new ImageMagick.MagickImageInfo(m.Path); (w, h) = ((int)i.Width, (int)i.Height); } catch { }
         }
         if (w > 0 && h > 0) { m.Width = w; m.Height = h; }
     }

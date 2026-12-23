@@ -20,7 +20,8 @@ public sealed partial class ViewerView : UserControl
     int _i = -1, _show;
     CancellationTokenSource _cts = new();
     readonly LinkedList<(string key, Ready r)> _ready = [];
-    static readonly SemaphoreSlim Decoders = new(2);
+    readonly Dictionary<string, (Task<Ready> Task, CancellationTokenSource Stop)> _work = [];
+    static readonly SemaphoreSlim Decoders = new(3);
     VideoView? _video;
     CancellationTokenSource? _anim;
     readonly DispatcherTimer _idle = new() { Interval = TimeSpan.FromSeconds(2) }, _slides = new() { Interval = TimeSpan.FromSeconds(4) }, _toast = new() { Interval = TimeSpan.FromSeconds(2) };
@@ -93,6 +94,8 @@ public sealed partial class ViewerView : UserControl
 
     async Task LoadFolder(MediaItem m)
     {
+        // The neighbours do not slow down the first picture
+        await Task.WhenAny(Canvas.Drawn, Task.Delay(m.IsVideo ? 100 : 700));
         var dir = Path.GetDirectoryName(m.Path)!;
         var list = await Task.Run(() =>
         {
@@ -131,6 +134,7 @@ public sealed partial class ViewerView : UserControl
         var ct = (_cts = new CancellationTokenSource()).Token;
         _anim?.Cancel(); _anim = null;
         _i = i;
+        DropWork();
         var m = _list[i];
         ErrorPanel.Visibility = Visibility.Collapsed;
         Ring.IsActive = false;
@@ -139,7 +143,7 @@ public sealed partial class ViewerView : UserControl
         UpdateArrows(); Status(); CenterStrip(true); MarkStrip();
         if (_slides.IsEnabled) { _slides.Stop(); _slides.Start(); }
 
-        var player = m.IsVideo || await Task.Run(() => Animator.NeedsPlayer(m.Path));
+        var player = m.IsVideo || Animator.MayNeedPlayer(m.Path) && await Task.Run(() => Animator.NeedsPlayer(m.Path));
         if (ticket != _show) return;
         ZoomTools.Visibility = player ? Visibility.Collapsed : Visibility.Visible;
         RotLBtn.IsEnabled = RotRBtn.IsEnabled = !player;
@@ -170,16 +174,22 @@ public sealed partial class ViewerView : UserControl
             else
             {
                 // The thumbnail appears instantly and is replaced by the full picture.
-                var full = Decode(m, ct);
-                var t = await Task.Run(() => Cache.GetThumb(Cache.Key(m)));
+                var full = Decode(m);
+                Thumb? t = null;
+                if (!full.IsCompleted)
+                {
+                    var saved = Task.Run(() => Cache.GetThumb(Cache.Key(m)));
+                    if (await Task.WhenAny(full, saved) == saved) t = await saved;
+                }
                 if (ticket != _show) return;
                 if (t != null && !full.IsCompleted)
                 {
                     using var ms = new MemoryStream(t.Data);
                     var small = await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(), ms.AsRandomAccessStream());
                     if (ticket != _show) return;
-                    if (!full.IsCompleted) Canvas.SetImage(small, t.Width, t.Height);
+                    if (!full.IsCompleted) Canvas.SetImage(small, t.Width, t.Height); else t = null;
                 }
+                else t = null;
                 _ = Task.Delay(350, ct).ContinueWith(_ => { if (ticket == _show && !full.IsCompleted) Ring.IsActive = true; }, ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.FromCurrentSynchronizationContext());
                 var r = await full;
                 if (ticket != _show) return;
@@ -213,44 +223,86 @@ public sealed partial class ViewerView : UserControl
         return null;
     }
 
-    async Task<Ready> Decode(MediaItem m, CancellationToken ct)
+    /// <summary>A picture that is being decoded already, as a neighbour of the last one, is not started again.</summary>
+    Task<Ready> Decode(MediaItem m)
     {
-        if (Find(m) is { } hit) return hit;
+        if (Find(m) is { } hit) return Task.FromResult(hit);
         var key = Key(m);
-        var r = await Task.Run(async () =>
+        if (_work.TryGetValue(key, out var w)) return w.Task;
+        var stop = new CancellationTokenSource();
+        var t = Decode(m, key, stop.Token);
+        if (!t.IsCompleted) _work[key] = (t, stop);
+        return t;
+    }
+
+    async Task<Ready> Decode(MediaItem m, string key, CancellationToken ct)
+    {
+        try
         {
-            DecodedImage d;
-            if (Interlocked.Exchange(ref Program.Prefetch, null) is { } p && string.Equals(Program.PrefetchPath, m.Path, StringComparison.OrdinalIgnoreCase)) d = await p;
-            else
+            Ready r;
+            if (Interlocked.Exchange(ref Program.Prefetch, null) is { } p && string.Equals(Program.PrefetchPath, m.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                var (b, d) = await p;
+                r = new Ready(b, d.FullWidth, d.FullHeight, (long)d.Width * d.Height * 4);
+            }
+            else r = await Task.Run(async () =>
             {
                 await Decoders.WaitAsync(ct);
-                try { d = ImageLoader.Load(m.Path, 0, ct); } finally { Decoders.Release(); }
+                try
+                {
+                    var d = ImageLoader.Load(m.Path, 0, ct);
+                    ct.ThrowIfCancellationRequested();
+                    return new Ready(ImageLoader.Upload(d), d.FullWidth, d.FullHeight, (long)d.Width * d.Height * 4);
+                }
+                finally { Decoders.Release(); }
+            }, ct);
+            _ready.AddFirst((key, r));
+            // The current picture and two neighbours on each side, within 300 MB of video memory.
+            long sum = 0; var k = 0;
+            for (var n = _ready.First; n != null;)
+            {
+                var next = n.Next; sum += n.Value.r.Bytes;
+                if (++k > 2 && (sum > 300_000_000 || k > 5))
+                {
+                    _ready.Remove(n);
+                    // Without this the driver keeps the memory of closed pictures, up to gigabytes of it
+                    if (n.Value.r.Bmp != Canvas.Image && (Current is not { } c || n.Value.key != Key(c))) { n.Value.r.Bmp.Dispose(); if (++_closed % 4 == 0) _ = Task.Run(Trim); }
+                }
+                n = next;
             }
-            ct.ThrowIfCancellationRequested();
-            var b = CanvasBitmap.CreateFromBytes(CanvasDevice.GetSharedDevice(), d.Pixels, d.Width, d.Height, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized);
-            return new Ready(b, d.FullWidth, d.FullHeight, (long)d.Width * d.Height * 4);
-        }, ct);
-        _ready.AddFirst((key, r));
-        // Neighbours stay decoded within 400 MB of video memory.
-        long sum = 0; var k = 0;
-        for (var n = _ready.First; n != null;)
-        {
-            var next = n.Next; sum += n.Value.r.Bytes;
-            if (++k > 2 && (sum > 400_000_000 || k > 8)) _ready.Remove(n);
-            n = next;
+            return r;
         }
-        return r;
+        finally
+        {
+            if (_work.TryGetValue(key, out var w) && w.Stop.Token == ct) _work.Remove(key);
+            if (_work.Count == 0) _ = Tidy();
+        }
+    }
+
+    int _closed;
+    static void Trim() { try { CanvasDevice.GetSharedDevice().Trim(); } catch { } }
+
+    /// <summary>When everything around is ready and nobody is flipping, the memory used for decoding goes back to Windows.</summary>
+    async Task Tidy()
+    {
+        var ticket = _show;
+        await Task.Delay(1500);
+        if (ticket == _show && _work.Count == 0) await Task.Run(() => { GC.Collect(2, GCCollectionMode.Aggressive, true, true); Trim(); });
     }
 
     void Preload(int dir)
     {
-        var ct = _cts.Token;
-        foreach (var d in new[] { dir, -dir })
-        {
-            var n = _i + d;
-            if (n < 0 || n >= _list.Count || _list[n].IsVideo || _list[n].Offline || Find(_list[n]) != null) continue;
-            _ = Decode(_list[n], ct).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
-        }
+        // Two ahead, one back. Of huge pictures only the nearest ones.
+        var near = new[] { dir, -dir, 2 * dir }.Select(d => _i + d).Where(n => n >= 0 && n < _list.Count && !_list[n].IsVideo && !_list[n].Offline).Select(n => _list[n]);
+        if (Current is { } c && _ready.FirstOrDefault(x => x.key == Key(c)).r is { Bytes: > 80_000_000 }) near = near.Take(2);
+        foreach (var m in near) if (Find(m) == null) _ = Decode(m).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+    }
+
+    /// <summary>Stops decoding what is no longer next to the current picture.</summary>
+    void DropWork()
+    {
+        var keep = Enumerable.Range(_i - 2, 5).Where(n => n >= 0 && n < _list.Count).Select(n => Key(_list[n])).ToHashSet();
+        foreach (var (key, w) in _work.ToList()) if (!keep.Contains(key)) { _work.Remove(key); w.Stop.Cancel(); }
     }
 
     async Task Animate(MediaItem m, int ticket)
@@ -598,6 +650,10 @@ public sealed partial class ViewerView : UserControl
     public void Close()
     {
         _show++; _cts.Cancel(); _anim?.Cancel(); _idle.Stop(); _slides.Stop(); _toast.Stop();
-        _video?.Close(); _ready.Clear(); Strip.ItemsSource = null; Canvas.SetImage(null, 0, 0);
+        foreach (var w in _work.Values.ToList()) w.Stop.Cancel();
+        for (var i = 0; i < _list.Count; i++) if (Strip.TryGetElement(i) is StripCell c) c.Unbind();
+        _work.Clear(); _video?.Close(); Strip.ItemsSource = null; Canvas.SetImage(null, 0, 0);
+        foreach (var (_, r) in _ready) r.Bmp.Dispose();
+        _ready.Clear();
     }
 }

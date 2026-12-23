@@ -26,6 +26,9 @@ public sealed partial class ZoomCanvas : UserControl
     /// <summary>A swipe: +1 is the next picture.</summary>
     public event Action<int>? Swiped;
     public event Action? DeviceLost;
+    readonly TaskCompletionSource _drawn = new();
+    /// <summary>The first picture is on the screen.</summary>
+    public Task Drawn => _drawn.Task;
 
     public ZoomCanvas()
     {
@@ -55,6 +58,7 @@ public sealed partial class ZoomCanvas : UserControl
     double MaxZoom => Math.Max(16 / Raster, FitZoom * 4);
 
     public bool HasImage => _bmp != null;
+    public CanvasBitmap? Image => _bmp;
     public bool IsFit => _fit;
     /// <summary>1 means one picture pixel per screen pixel.</summary>
     public double Zoom => _tz * Raster;
@@ -174,6 +178,7 @@ public sealed partial class ZoomCanvas : UserControl
                 * Matrix3x2.CreateRotation((float)(_a * Math.PI / 180)) * Matrix3x2.CreateTranslation(centre);
             e.DrawingSession.DrawImage(_bmp, new Rect(-b.Width / 2.0, -b.Height / 2.0, b.Width, b.Height), new Rect(0, 0, b.Width, b.Height), 1,
                 _animating ? CanvasImageInterpolation.MultiSampleLinear : CanvasImageInterpolation.HighQualityCubic);
+            _drawn.TrySetResult();
         }
         catch (Exception x) when (x is ObjectDisposedException || _c.Device.IsDeviceLost(x.HResult)) { _bmp = null; }
     }

@@ -136,6 +136,42 @@ static HRESULT DecodeWebp(const uint8_t *data, size_t size, UINT cx, HBITMAP *bm
     return S_OK;
 }
 
+// How the camera was held, 1 to 8 as in EXIF
+static int Orientation(const uint8_t *e, size_t size)
+{
+    if (size > 6 && !memcmp(e, "Exif\0\0", 6)) { e += 6; size -= 6; }
+    if (size < 14) return 1;
+    BOOL little = e[0] == 'I';
+#define SHORT_AT(p) (little ? e[p] | e[(p) + 1] << 8 : e[p] << 8 | e[(p) + 1])
+    size_t dir = little ? (size_t)SHORT_AT(6) << 16 | SHORT_AT(4) : (size_t)SHORT_AT(4) << 16 | SHORT_AT(6);
+    if (dir + 2 > size) return 1;
+    for (size_t at = dir + 2, n = SHORT_AT(dir); n && at + 12 <= size; n--, at += 12)
+        if (SHORT_AT(at) == 274) return SHORT_AT(at + 8);
+#undef SHORT_AT
+    return 1;
+}
+
+// Replaces the picture with an upright one
+static void Turn(HBITMAP *bmp, int turn)
+{
+    BITMAP from;
+    if (turn < 2 || turn > 8 || !GetObjectW(*bmp, sizeof from, &from) || !from.bmBits) return;
+    int w = from.bmWidth, h = from.bmHeight, nw = turn > 4 ? h : w, nh = turn > 4 ? w : h;
+    BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), nw, -nh, 1, 32, BI_RGB } };
+    void *bits = NULL;
+    HBITMAP b = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    if (!b) return;
+    for (int y = 0; y < nh; y++)
+        for (int x = 0; x < nw; x++) {
+            int sx = turn > 4 ? y : x, sy = turn > 4 ? x : y;
+            if (turn == 2 || turn == 3 || turn == 7 || turn == 8) sx = w - 1 - sx;
+            if (turn == 3 || turn == 4 || turn == 6 || turn == 7) sy = h - 1 - sy;
+            ((DWORD *)bits)[y * nw + x] = ((const DWORD *)from.bmBits)[sy * w + sx];
+        }
+    DeleteObject(*bmp);
+    *bmp = b;
+}
+
 static BOOL WriteAll(const WCHAR *path, const uint8_t *data, size_t size)
 {
     HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, NULL);
@@ -585,6 +621,11 @@ static HRESULT STDMETHODCALLTYPE GetThumbnail(IThumbnailProvider *self, UINT cx,
             WebPDemuxReleaseIterator(&it);
         }
         else hr = DecodeWebp(data, size, cx, bmp, alpha);
+        WebPChunkIterator exif;
+        if (SUCCEEDED(hr) && d && WebPDemuxGetChunk(d, "EXIF", 1, &exif)) {
+            Turn(bmp, Orientation(exif.chunk.bytes, exif.chunk.size));
+            WebPDemuxReleaseChunkIterator(&exif);
+        }
         WebPDemuxDelete(d);
     }
     else hr = DecodeInApp(data, size, ext, cx, bmp, alpha);
@@ -865,6 +906,31 @@ static HRESULT STDMETHODCALLTYPE LockServer(IClassFactory *self, BOOL lock)
 }
 static IClassFactoryVtbl FactoryVtbl = { FactoryQuery, FactoryRef, FactoryRef, CreateInstance, LockServer };
 static Maker ThumbMaker = { { &FactoryVtbl }, NewProvider }, IconMaker = { { &FactoryVtbl }, NewIcon };
+
+// The same decoder for Safelight itself (Core/Webp.cs): BGRA with straight alpha, made smaller if asked
+__declspec(dllexport) int SafelightWebpSize(const uint8_t *data, size_t size, int *w, int *h, int *alpha)
+{
+    WebPBitstreamFeatures f;
+    if (WebPGetFeatures(data, size, &f) != VP8_STATUS_OK || f.has_animation || f.width <= 0 || f.height <= 0) return 0;
+    *w = f.width; *h = f.height; *alpha = f.has_alpha;
+    return 1;
+}
+
+__declspec(dllexport) int SafelightWebp(const uint8_t *data, size_t size, uint8_t *to, int w, int h)
+{
+    WebPDecoderConfig c;
+    if (!WebPInitDecoderConfig(&c) || WebPGetFeatures(data, size, &c.input) != VP8_STATUS_OK) return 0;
+    if (w != c.input.width || h != c.input.height) { c.options.use_scaling = 1; c.options.scaled_width = w; c.options.scaled_height = h; }
+    c.options.use_threads = 1;
+    c.output.colorspace = MODE_BGRA;
+    c.output.is_external_memory = 1;
+    c.output.u.RGBA.rgba = to;
+    c.output.u.RGBA.stride = w * 4;
+    c.output.u.RGBA.size = (size_t)w * h * 4;
+    VP8StatusCode r = WebPDecode(data, size, &c);
+    WebPFreeDecBuffer(&c.output);
+    return r == VP8_STATUS_OK;
+}
 
 __declspec(dllexport) HRESULT STDMETHODCALLTYPE DllGetClassObject(REFCLSID cls, REFIID id, void **out)
 {

@@ -13,6 +13,7 @@ public static unsafe partial class MpvApi
     [LibraryImport(Lib)] public static partial void mpv_terminate_destroy(nint h);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int mpv_set_option_string(nint h, string name, string value);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int mpv_set_property_string(nint h, string name, string value);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int mpv_set_property_async(nint h, ulong id, string name, int format, void* data);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial nint mpv_get_property_string(nint h, string name);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int mpv_get_property(nint h, string name, int format, void* data);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int mpv_observe_property(nint h, ulong id, string name, int format);
@@ -90,13 +91,17 @@ public sealed unsafe class MpvPlayer : IDisposable
     public event Action? Loaded;
     public event Action<int>? Failed;
 
-    public MpvPlayer(int width, int height)
+    /// <summary>The file that is being opened already.</summary>
+    public string? Opened { get; set; }
+
+    /// <param name="open">Start opening this file at once, paused.</param>
+    public MpvPlayer(int width, int height, string? open = null)
     {
         _h = MpvApi.mpv_create();
         if (_h == 0) throw new InvalidOperationException("mpv_create");
         MpvApi.CommonOptions(_h);
         O("vo", "gpu-next"); O("gpu-api", "d3d11"); O("gpu-context", "d3d11");
-        O("d3d11-output-mode", "composition"); Resize(width, height);
+        O("d3d11-output-mode", "composition"); O("d3d11-composition-size", $"{Math.Max(8, width)}x{Math.Max(8, height)}");
         O("hwdec", "auto-safe"); O("keep-open", "yes"); O("target-colorspace-hint", "no");
         O("background", "color"); O("background-color", "#000000"); O("force-window", "no");
         O("volume-max", "100"); O("sub-auto", "fuzzy"); O("autoload-files", "yes"); O("cover-art-auto", "no"); O("audio-file-auto", "no");
@@ -106,13 +111,22 @@ public sealed unsafe class MpvPlayer : IDisposable
                      ("pause", MpvApi.FmtFlag), ("eof-reached", MpvApi.FmtFlag), ("track-list/count", MpvApi.FmtInt64) })
             MpvApi.mpv_observe_property(_h, 1, n, f);
         _thread = new Thread(Loop) { IsBackground = true, Name = "mpv events" };
-        _thread.Start();
+        if (open != null) { Set("pause", true); Play(open); Opened = open; }
     }
+
+    /// <summary>To be called after subscribing to the events.</summary>
+    public void Listen() => _thread.Start();
 
     void O(string n, string v) => MpvApi.mpv_set_option_string(_h, n, v);
 
     public void Resize(int w, int h) => Set("d3d11-composition-size", $"{Math.Max(8, w)}x{Math.Max(8, h)}");
-    public void Set(string n, string v) { if (!_closing) MpvApi.mpv_set_property_string(_h, n, v); }
+    /// <summary>Does not wait: the player may be busy opening a file for a second, and the window would hang meanwhile.</summary>
+    public void Set(string n, string v)
+    {
+        if (_closing) return;
+        var s = (byte*)Marshal.StringToCoTaskMemUTF8(v);
+        try { MpvApi.mpv_set_property_async(_h, 0, n, MpvApi.FmtString, &s); } finally { Marshal.FreeCoTaskMem((nint)s); }
+    }
     public void Set(string n, double v) => Set(n, v.ToString(CultureInfo.InvariantCulture));
     public void Set(string n, bool v) => Set(n, v ? "yes" : "no");
     public string? Get(string n) => _closing ? null : MpvApi.GetString(_h, n);
@@ -155,7 +169,7 @@ public sealed unsafe class MpvPlayer : IDisposable
         _closing = true;
         MpvApi.mpv_wakeup(_h);
         // Closing the decoder can take a moment, do not hold the interface.
-        Task.Run(() => { _thread.Join(2000); MpvApi.mpv_terminate_destroy(_h); });
+        Task.Run(() => { if (_thread.IsAlive) _thread.Join(2000); MpvApi.mpv_terminate_destroy(_h); });
     }
 }
 

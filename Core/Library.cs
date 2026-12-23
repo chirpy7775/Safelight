@@ -76,7 +76,9 @@ public sealed class Library : IDisposable
         // Newest first: the top of the gallery settles at once.
         Parallel.ForEach(fresh.OrderByDescending(m => m.Modified), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, m =>
         {
-            MetaReader.Fill(m);
+            var t = Thread.CurrentThread;
+            t.Priority = ThreadPriority.BelowNormal;   // scrolling comes first
+            try { MetaReader.Fill(m); } finally { t.Priority = ThreadPriority.Normal; }
             lock (batch)
             {
                 batch.Add(m);

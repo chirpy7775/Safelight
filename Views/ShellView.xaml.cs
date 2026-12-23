@@ -547,7 +547,7 @@ public sealed partial class ShellView : UserControl
         Card("Safelight 1.0", Tr("Portable: settings and cache are kept in the Data folder next to the app"), Btn(Tr("Open folder"), () => Shell.OpenFolder(Paths.App)));
     }
 
-    public void Close() { _load.Cancel(); _prev.Cancel(); _watch?.Dispose(); _lib.Dispose(); }
+    public void Close() { _load.Cancel(); _prev.Cancel(); Gallery.Stop(); FolderGrid.Stop(); _watch?.Dispose(); _lib.Dispose(); }
 }
 
 static class Ext { public static void Apply<T>(this T t, Action<T> a) => a(t); }

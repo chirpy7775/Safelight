@@ -38,8 +38,7 @@ public sealed class Settings
         { Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), Environment.GetFolderPath(Environment.SpecialFolder.MyVideos) }
         .Where(p => p.Length > 0).ToList();
 
-    static readonly JsonSerializerOptions Options = new()
-    { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    static readonly SettingsJson Writer = new(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
     static Settings Load()
     {
@@ -47,7 +46,7 @@ public sealed class Settings
         {
             if (File.Exists(Paths.Settings))
             {
-                var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(Paths.Settings));
+                var s = JsonSerializer.Deserialize(File.ReadAllText(Paths.Settings), SettingsJson.Default.Settings);
                 if (s != null) { s.Favorites = new(s.Favorites, StringComparer.OrdinalIgnoreCase); return s; }
             }
         }
@@ -61,9 +60,13 @@ public sealed class Settings
         {
             Paths.Ensure();
             var tmp = Paths.Settings + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Options));
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Writer.Settings));
             File.Move(tmp, Paths.Settings, true);
         }
         catch (Exception e) { Paths.LogError("settings", e); }
     }
 }
+
+/// <summary>Generated at build time: reading the settings does not slow down the start.</summary>
+[JsonSerializable(typeof(Settings))]
+sealed partial class SettingsJson : JsonSerializerContext;
