@@ -1,4 +1,4 @@
-# Starts the built app like a user does, presses keys and buttons and looks at the windows.
+﻿# Starts the built app like a user does, presses keys and buttons and looks at the windows.
 # Pictures of the windows are left in tests\out. Usage: tests\ui.ps1 [-App folder] [-Only name]
 param([string]$App, [string]$Only = '*')
 $ErrorActionPreference = 'Stop'
@@ -23,6 +23,45 @@ public static class Win {
   public static List<IntPtr> Of(int pid) { var l = new List<IntPtr>(); EnumWindows((h, p) => { int q; GetWindowThreadProcessId(h, out q); var c = new StringBuilder(80); GetClassNameW(h, c, 80); if (q == pid && IsWindowVisible(h) && c.ToString() == "WinUIDesktopWin32WindowClass") l.Add(h); return true; }, IntPtr.Zero); return l; }
   public static string Title(IntPtr h) { var s = new StringBuilder(300); GetWindowTextW(h, s, 300); return s.ToString(); }
   public static RECT Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
+  // A picture that Windows cannot open itself: four coloured quarters, not compressed
+  public static void Tga(string path, int w, int h) {
+    var b = new byte[18 + w * h * 3]; b[2] = 2; b[12] = (byte)w; b[13] = (byte)(w >> 8); b[14] = (byte)h; b[15] = (byte)(h >> 8); b[16] = 24; b[17] = 32;
+    for (int y = 0, i = 18; y < h; y++) for (int x = 0; x < w; x++, i += 3) { bool r = x >= w / 2, d = y >= h / 2; b[i] = (byte)(d ? 255 : 0); b[i + 1] = (byte)(r ? 255 : 0); b[i + 2] = (byte)(r == d ? 255 : 0); }
+    System.IO.File.WriteAllBytes(path, b);
+  }
+  [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IShellItemImageFactory { [PreserveSig] int GetImage(long size, int flags, out IntPtr bitmap); }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void SHCreateItemFromParsingName(string path, IntPtr ctx, [In] ref Guid id, out IShellItemImageFactory f);
+  [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+  // The thumbnail the way Explorer gets it. Null when there is only an icon
+  public static Bitmap Thumbnail(string path, int side) {
+    var id = typeof(IShellItemImageFactory).GUID; IShellItemImageFactory f; IntPtr h;
+    SHCreateItemFromParsingName(path, IntPtr.Zero, ref id, out f);
+    int hr = f.GetImage((long)side << 32 | (uint)side, 8, out h);
+    if (hr < 0) { Console.WriteLine("GetImage 0x" + hr.ToString("x8")); return null; }
+    var b = Image.FromHbitmap(h); DeleteObject(h); return b;
+  }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Device { public int Size; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Text; public int Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Key; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevicesW(string name, int i, ref Device d, int flags);
+  [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool InstallColorProfileW(string machine, string path);
+  [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WcsSetUsePerUserProfiles(string device, uint cls, bool on);
+  [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WcsAssociateColorProfileWithDevice(int scope, string profile, string device);
+  [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WcsSetDefaultColorProfile(int scope, string device, int type, int subtype, int id, string profile);
+  // Gives the monitor a colour profile, like the control panel does. The answer tells what went wrong
+  public static string Profile(string icc) {
+    var a = new Device(); a.Size = Marshal.SizeOf(a);
+    for (int i = 0; EnumDisplayDevicesW(null, i, ref a, 0); i++) {
+      if ((a.Flags & 4) == 0) continue;
+      var m = new Device(); m.Size = Marshal.SizeOf(m);
+      if (!EnumDisplayDevicesW(a.Name, 0, ref m, 0)) return "no monitor on " + a.Text;
+      string file = System.IO.Path.GetFileName(icc);
+      if (!InstallColorProfileW(null, icc)) return "install " + Marshal.GetLastWin32Error();
+      if (!WcsSetUsePerUserProfiles(m.Key, 0x6d6e7472, true)) return "per user " + Marshal.GetLastWin32Error();
+      if (!WcsAssociateColorProfileWithDevice(1, file, m.Key)) return "associate " + Marshal.GetLastWin32Error();
+      return WcsSetDefaultColorProfile(1, m.Key, 0, 4, 0, file) ? "" : "default " + Marshal.GetLastWin32Error();
+    }
+    return "no display";
+  }
   public static Bitmap Shot(IntPtr h) { var r = Rect(h); var b = new Bitmap(r.R - r.L, r.B - r.T); using (var g = Graphics.FromImage(b)) g.CopyFromScreen(r.L, r.T, 0, 0, b.Size); return b; }
 }
 '@
@@ -39,8 +78,13 @@ New-Item -ItemType Directory $pics | Out-Null
 
 $failed = 0
 function Wait([scriptblock]$What, [int]$Seconds = 20) {
-    $end = [DateTime]::Now.AddSeconds($Seconds)
-    do { $r = & $What; if ($r) { return $r }; Start-Sleep -Milliseconds 100 } while ([DateTime]::Now -lt $end)
+    $start = [DateTime]::Now
+    do {
+        $r = & $What
+        $took = ([DateTime]::Now - $start).TotalSeconds
+        if ($r) { if ($took -gt 4) { Write-Host ("      {0:0.0} s: {1}" -f $took, "$What".Trim()) }; return $r }
+        Start-Sleep -Milliseconds 100
+    } while ($took -lt $Seconds)
     $null
 }
 function Check($Ok, [string]$Text) { if (-not $Ok) { throw $Text } }
@@ -53,7 +97,15 @@ function Find($h, [string]$Name, [int]$Seconds = 15) {
     $c = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $Name)
     Wait { [Windows.Automation.AutomationElement]::FromHandle($h).FindFirst('Descendants', $c) } $Seconds
 }
-function Press($e) { $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+# The name may belong to a text inside of the thing: go up to what can be used
+function As($e, $Pattern) {
+    $p = $null
+    while ($e) {
+        if ($e.TryGetCurrentPattern($Pattern::Pattern, [ref]$p)) { return $p }
+        $e = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($e)
+    }
+    throw "nothing to use as $Pattern"
+}
 function Quit {
     foreach ($h in @(Windows)) { [void][Win]::PostMessageW($h, 0x10, 0, 0) }
     if (-not (Wait { (Procs).Count -eq 0 } 10)) { Procs | Stop-Process -Force; throw 'the app did not close' }
@@ -62,7 +114,7 @@ function Test([string]$Name, [scriptblock]$Do) {
     if ($Name -notlike $Only) { return }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $log = "$copy\Data\error.log"
-    Remove-Item $log -ErrorAction SilentlyContinue
+    if (Test-Path "$copy\Data") { Remove-Item "$copy\Data" -Recurse -Force }
     try {
         & $Do
         Quit
@@ -78,6 +130,11 @@ function Test([string]$Name, [scriptblock]$Do) {
         Start-Sleep 1
     }
 }
+function Given([hashtable]$Settings) {
+    New-Item -ItemType Directory -Force "$copy\Data" | Out-Null
+    $Settings | ConvertTo-Json | Set-Content "$copy\Data\settings.json" -Encoding UTF8
+}
+function Hearts { @((Get-Content "$copy\Data\settings.json" -Raw -Encoding UTF8 | ConvertFrom-Json).Favorites) }
 function Picture([string]$Path, [string]$Colour, [int]$W = 1600, [int]$H = 1000) {
     $b = New-Object Drawing.Bitmap $W, $H
     $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::FromName($Colour)); $g.Dispose()
@@ -109,13 +166,170 @@ Test 'video' {
     [void](Shot $h 'video')
 }
 Test 'gallery' {
-    New-Item -ItemType Directory -Force "$copy\Data" | Out-Null
-    @{ Sources = @($pics); StartPage = 'Gallery' } | ConvertTo-Json | Set-Content "$copy\Data\settings.json" -Encoding UTF8
+    Given @{ Sources = @($pics); StartPage = 'Gallery' }
     Start-Process $exe
     $h = Titled 'Safelight'; Check $h 'no window'
     Check (Find $h '01 Red.jpg') 'no tile'
     Start-Sleep 3
     [void](Shot $h 'gallery')
+}
+
+Test 'several at once' {
+    # Nothing is running and nothing is in the cache: all of them race for the first place
+    $names = '01 Red.jpg', '02 Blue.jpg', '03 Yellow.jpg', '04 Purple.jpg', '05 Orange.jpg'
+    foreach ($n in $names) { Start-Process $exe "`"$pics\$n`"" }
+    foreach ($n in $names) { Check (Titled $n) "no window for $n" }
+    Check (Wait { (Procs).Count -eq 1 }) "$((Procs).Count) processes"
+}
+Test 'animation' {
+    Copy-Item "$PSScriptRoot\samples\anim.webp" "$work\anim.webp"
+    Start-Process $exe "`"$work\anim.webp`""
+    $h = Titled 'anim.webp'; Check $h 'no window'
+    foreach ($c in 'Red', 'Blue', 'Red', 'Blue') { Check (Looks $h $c) "it does not come to $c" }
+}
+Test 'folders' {
+    $dir = "$work\folders"
+    New-Item -ItemType Directory "$dir\alpha", "$dir\beta" | Out-Null
+    Copy-Item "$pics\01 Red.jpg" "$dir\alpha\inside.jpg"
+    Copy-Item "$pics\02 Blue.jpg" "$dir\blue.jpg"
+    Copy-Item "$pics\03 Yellow.jpg" "$dir\yellow.jpg"
+    Given @{ StartPage = 'Folders'; LastFolder = $dir; Favorites = @("$dir\alpha\inside.jpg", "$dir\blue.jpg") }
+    Start-Process $exe
+    $h = Titled 'Safelight'; Check $h 'no window'
+    Check (Find $h 'yellow.jpg') 'no tile'
+    Start-Sleep 2
+    [void](Shot $h 'folders')
+
+    # The heart of a file goes along when its folder is renamed
+    Keys $h '{HOME}'; Keys $h '{F2}'
+    Start-Sleep 1
+    Keys $h '^a'; Keys $h 'renamed{ENTER}'
+    Check (Wait { Test-Path "$dir\renamed\inside.jpg" }) 'the folder is not renamed'
+    Check (Wait { (Hearts) -contains "$dir\renamed\inside.jpg" } 5) "hearts: $(Hearts)"
+    Check (Find $h 'renamed') 'the new name is not shown'
+
+    # Cut and paste into another folder: beta, renamed, blue, yellow
+    Start-Sleep 1
+    Keys $h '{HOME}'; Keys $h '{RIGHT}'; Keys $h '{RIGHT}'; Keys $h '^x'
+    Check (Find $h 'Cut: 1') 'nothing is cut'
+    Keys $h '{HOME}'; Keys $h '{ENTER}'
+    Check (Wait { -not (Find $h 'yellow.jpg' 0) }) 'the folder did not open'
+    Start-Sleep 1
+    Keys $h '^v'
+    Check (Wait { (Test-Path "$dir\beta\blue.jpg") -and -not (Test-Path "$dir\blue.jpg") }) 'the file is not moved'
+    Check (Wait { (Hearts) -contains "$dir\beta\blue.jpg" } 5) "hearts: $(Hearts)"
+    Check (Find $h 'blue.jpg') 'the moved file is not shown'
+
+    # A file from another program appears by itself
+    Copy-Item "$pics\04 Purple.jpg" "$dir\beta\purple.jpg"
+    Check (Find $h 'purple.jpg') 'the new file did not appear'
+    [void](Shot $h 'folders moved')
+}
+Test 'gallery follows' {
+    $dir = "$work\follows"
+    New-Item -ItemType Directory $dir | Out-Null
+    foreach ($n in 1..60) { Copy-Item "$pics\01 Red.jpg" "$dir\$n.jpg" }
+    Given @{ Sources = @($dir); StartPage = 'Gallery'; GalleryTile = 420 }
+    Start-Process $exe
+    $h = Titled 'Safelight'; Check $h 'no window'
+    Check (Find $h '60 photos') 'not all of them are there'
+    Picture "$dir\new.jpg" 'Green'
+    Check (Find $h '61 photos') 'the new file did not appear'
+    Remove-Item "$dir\1.jpg", "$dir\2.jpg"
+    Check (Find $h '59 photos') 'the deleted files are still there'
+}
+Test 'large tiles' {
+    $dir = "$work\large"
+    New-Item -ItemType Directory $dir | Out-Null
+    # Stripes 4 pixels wide at this size: on a small thumbnail stretched to the tile they melt into grey
+    $b = New-Object Drawing.Bitmap 420, 420
+    $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::White)
+    for ($x = 0; $x -lt 420; $x += 4) { $g.FillRectangle([Drawing.Brushes]::Black, $x, 0, 2, 420) }
+    $g.Dispose(); $b.Save("$dir\stripes.png", [Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
+    Given @{ Sources = @($dir); StartPage = 'Gallery'; GalleryTile = 420; Mosaic = $true }
+    Start-Process $exe
+    $h = Titled 'Safelight'; Check $h 'no window'
+    $tile = Find $h 'stripes.png'; Check $tile 'no tile'
+    Start-Sleep 3
+    $r = $tile.Current.BoundingRectangle; $w = [Win]::Rect($h)
+    $b = Shot $h 'large tiles'
+    $light = 0; $dark = 255
+    foreach ($i in 0..40) { $v = $b.GetPixel($r.X - $w.L + $r.Width / 2 + $i, $r.Y - $w.T + $r.Height / 2).R; $light = [Math]::Max($light, $v); $dark = [Math]::Min($dark, $v) }
+    $b.Dispose()
+    Check ($light - $dark -gt 150) "blurred: from $dark to $light, the tile is $($r.Width) wide"
+}
+Test 'closing while busy' {
+    $dir = "$work\many"
+    New-Item -ItemType Directory $dir | Out-Null
+    foreach ($n in 1..150) { Copy-Item "$pics\01 Red.jpg" "$dir\$n.jpg" }
+    foreach ($round in 1..4) {
+        Given @{ Sources = @($dir); StartPage = 'Gallery' }
+        if ($round % 2) { Start-Process $exe } else { Start-Process $exe "`"$dir\1.jpg`"" }
+        $h = Wait { Windows | Select-Object -First 1 }; Check $h 'no window'
+        Start-Sleep -Milliseconds ($round * 150)
+        Quit
+    }
+}
+
+# These change settings of Windows itself, so never on somebody's computer
+if ($env:GITHUB_ACTIONS) {
+    Test 'monitor profile' {
+        $trouble = [Win]::Profile("$PSScriptRoot\samples\wide.icc")
+        if ($trouble) { Write-Host "      skipped, this machine has no monitor to set up: $trouble"; return }
+        Start-Process $exe "`"$pics\01 Red.jpg`""
+        $h = Titled '01 Red.jpg'; Check $h 'no window'
+        Check (Wait { $c = Middle $h; [Math]::Abs($c.R - 219) -le 4 -and $c.G -le 4 }) "the colour is $(Middle $h), not 219, 0, 0"
+        [void](Shot $h 'monitor profile')
+    }
+    Test 'previews in Explorer' {
+        $dir = "$work\previews"
+        # The title of the card has the same name as the switch in it
+        function TheSwitch {
+            $c = New-Object Windows.Automation.AndCondition(
+                (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Picture previews in Explorer')),
+                (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::IsTogglePatternAvailableProperty, $true)))
+            Wait { [Windows.Automation.AutomationElement]::FromHandle($h).FindFirst('Descendants', $c) }
+        }
+        New-Item -ItemType Directory $dir | Out-Null
+        foreach ($n in 1..6) { [Win]::Tga("$dir\$n.tga", 900, 600) }
+        Check (-not [Win]::Thumbnail("$dir\1.tga", 256)) 'Windows can do it itself'
+        Start-Process $exe
+        $h = Titled 'Safelight'; Check $h 'no window'
+        $e = Find $h 'Settings'; Check $e 'no settings'
+        (As $e ([Windows.Automation.SelectionItemPattern])).Select()
+        $e = Find $h 'Turn on…'; Check $e 'no button to turn it on'
+        (As $e ([Windows.Automation.InvokePattern])).Invoke()
+        Start-Sleep 3
+        $e = TheSwitch; Check $e 'no switch'
+        (As $e ([Windows.Automation.TogglePattern])).Toggle()
+        [void](Shot $h 'settings')
+        # This machine works as an administrator, and Windows does not use classes of a single user there
+        foreach ($id in '{6B0F2C1E-93D4-4C57-A81D-5E27C4903BF6}', '{2D7A95B3-41FE-4E08-9C62-B10A7F58D324}') {
+            Check (Wait { Test-Path "HKCU:\Software\Classes\CLSID\$id\InprocServer32" } 5) 'the switch has not registered the handlers'
+            Copy-Item "HKCU:\Software\Classes\CLSID\$id" 'HKLM:\Software\Classes\CLSID' -Recurse -Force
+        }
+        # Nearly the same as the choice that a user makes in Windows Settings: that one cannot be made by a program,
+        # and unlike it this does not work for the formats that have a handler of Windows, such as WebP
+        [void](New-Item -Force 'HKCU:\Software\Classes\.tga' -Value 'Safelight.Image')
+        Start-Sleep 2
+        foreach ($n in 1..6) {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $b = [Win]::Thumbnail("$dir\$n.tga", 256)
+            Check $b "no thumbnail for $n.tga"
+            Write-Host "      $n.tga $($clock.ElapsedMilliseconds) ms, $($b.Width) x $($b.Height)"
+            $c = $b.GetPixel($b.Width / 4, $b.Height / 4)
+            Check ($c.R -gt 200 -and $c.G -lt 60) "wrong colours: $c"
+        }
+        Start-Process explorer.exe $dir
+        Start-Sleep 5
+        $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $b = New-Object Drawing.Bitmap $s.Width, $s.Height
+        $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $g.Dispose(); $b.Save("$out\explorer.png"); $b.Dispose()
+        Check (-not (Get-ChildItem "$copy\Data\temp" -ErrorAction SilentlyContinue)) 'files are left in the temporary folder'
+        # Everything is taken back
+        (As (TheSwitch) ([Windows.Automation.TogglePattern])).Toggle()
+        Check (Wait { -not (Test-Path 'HKCU:\Software\Classes\CLSID\{6B0F2C1E-93D4-4C57-A81D-5E27C4903BF6}') }) 'the registry entry is still there'
+    }
 }
 
 Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue

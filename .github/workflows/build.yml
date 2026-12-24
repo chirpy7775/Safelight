@@ -32,9 +32,24 @@ jobs:
             obj/thumbs/*.tar.gz
           key: deps-${{ hashFiles('Safelight.csproj', 'tests/*.csproj', 'build.ps1', 'thumbnails/build.ps1') }}
           restore-keys: deps-
+      # Compiled again only when its source changes
+      - uses: actions/cache/restore@v6
+        id: thumbs
+        with:
+          path: native/safelight-thumbs.dll
+          key: thumbs-${{ hashFiles('thumbnails/*') }}
+      - name: Mark the compiled library as new
+        if: steps.thumbs.outputs.cache-hit == 'true'
+        shell: powershell
+        run: (Get-Item native\safelight-thumbs.dll).LastWriteTime = Get-Date
       - name: Build
         shell: powershell
         run: .\build.ps1 -Zip
+      - uses: actions/cache/save@v6
+        if: steps.thumbs.outputs.cache-hit != 'true'
+        with:
+          path: native/safelight-thumbs.dll
+          key: ${{ steps.thumbs.outputs.cache-primary-key }}
       - name: Unit tests
         run: dotnet run --project tests -c Release
       - name: Tests in the real app

@@ -25,6 +25,8 @@ All decoders are included, so no codecs from the Microsoft Store are needed. The
 
 64-bit Windows 10 version 2004 or later, or Windows 11. So far it has been tested only on Windows 11 24H2.
 
+Photos are shown in the colours of the monitor when it has a colour profile, for example a calibrated or a wide-gamut one. Videos and thumbnails are not converted.
+
 ## Portable by design
 
 There is no installer. Everything the app writes (settings, thumbnail cache, temporary files) goes to the `Data` folder next to `Safelight.exe`, and the whole folder can be moved anywhere.
@@ -32,7 +34,7 @@ There is no installer. Everything the app writes (settings, thumbnail cache, tem
 There are two exceptions, both optional and both limited to registry entries of the current user:
 
 - **Settings → Open photos and videos in Safelight by default** adds Safelight to the Windows app list. The **Remove** button deletes the entries.
-- **Settings → Picture previews in Explorer** shows pictures that open in Safelight by default as pictures instead of the app icon, including the table view. Windows makes the thumbnails, and Safelight adds the formats Windows does not know (WebP, HEIC, PSD, SVG and others on LTSC). The same goes for videos: HEVC and VP9 get a frame from the player of Safelight. It uses `safelight-thumbs.dll` from the app folder and only the entries of Safelight itself. Turning the switch off deletes them.
+- **Settings → Picture previews in Explorer** shows pictures that open in Safelight by default as pictures instead of the app icon, including the table view. Windows makes the thumbnails, and Safelight adds the formats Windows does not know (WebP, HEIC, PSD, SVG and others on LTSC). The same goes for videos: HEVC and VP9 get a frame from the player of Safelight. While Explorer asks for such previews, `Safelight.exe` runs in the background without a window and closes a few seconds after the last one. The switch uses `safelight-thumbs.dll` from the app folder and only the entries of Safelight itself. Turning the switch off deletes them.
 
 Safelight changes these entries only when you press a button in Settings, never on its own. After moving the folder, press **Turn on…** there again: the entries, including the one Windows makes for **Open with → Always**, will point to the new place.
 
@@ -53,6 +55,15 @@ The script downloads `libmpv-2.dll`, the libwebp sources and the Zig compiler on
 If the pinned libmpv release is no longer available, take `libmpv-2.dll` from any recent `mpv-dev-lgpl-x86_64` archive at [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild/releases), put it into `native\` and run the script again. The build must support `d3d11-output-mode=composition`.
 
 To make a release archive, add `-Zip`. It creates `dist\Safelight-<version>-win-x64.zip` with the app and all the licenses but without the `Data` folder, and prints its SHA-256.
+
+## Tests
+
+```powershell
+dotnet run --project tests -c Release   # decoding, colours, settings, gallery index, Explorer previews
+powershell -ExecutionPolicy Bypass -File tests\ui.ps1   # the built app: windows, keys, folders
+```
+
+Build the app first. The second script presses keys in real windows, so leave the mouse and the keyboard alone for a minute; it works on a copy of the app and leaves pictures of the windows in `tests\out`. GitHub runs both on every push, together with two more tests that change settings of Windows (a monitor profile and the previews in Explorer) and therefore never run on your computer.
 
 ## Keyboard shortcuts
 
@@ -80,6 +91,7 @@ To make a release archive, add `-Zip`. It creates `dist\Safelight-<version>-win-
 | `Core/Loc.cs` | Translations. The English text in the code is the key |
 | `thumbnails/` | Thumbnail and icon handlers for Explorer, in C |
 | `Views/` | Viewer, video player, thumbnail grid, gallery, folders and settings |
+| `tests/` | Tests |
 | `Program.cs` | Entry point and single-instance handling |
 
 The interface is built with WinUI 3 and Win2D.

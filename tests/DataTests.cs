@@ -49,7 +49,7 @@ public class SettingsTests : Files
     {
         Saved("a");
         var held = new FileStream(File_, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        _ = Task.Run(async () => { await Task.Delay(120); held.Dispose(); });
+        new Thread(() => { Thread.Sleep(300); held.Dispose(); }).Start();
         var s = await Task.Run(() => Settings.Load(File_));
         Assert.Contains(Heart("a"), s.Favorites);
     }
@@ -179,7 +179,7 @@ public class LibraryTests : Files
     {
         Put("a.jpg"); Put(@"sub\b.jpg"); Put("sub2.jpg");
         _lib.Open([Dir]);
-        await Becomes("a.jpg", @"sub\b.jpg", "sub2.jpg");
+        await Becomes("a.jpg", "sub2.jpg", @"sub\b.jpg");
         _lib.Remove([At("sub")]);
         Assert.Equal(["a.jpg", "sub2.jpg"], Names);
     }

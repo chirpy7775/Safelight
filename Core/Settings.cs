@@ -67,7 +67,7 @@ public sealed class Settings
                 s.Favorites = new(s.Favorites ?? [], StringComparer.OrdinalIgnoreCase);
                 return s;
             }
-            catch (IOException) when (attempt < 5) { Thread.Sleep(50); }   // an antivirus or a backup program is reading it
+            catch (IOException) when (attempt < 40) { Thread.Sleep(50); }   // an antivirus or a backup program is reading it
             catch (Exception e) { Paths.LogError("settings", e); return null; }
     }
 

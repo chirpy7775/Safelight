@@ -94,10 +94,19 @@ public class PreviewTests(ITestOutputHelper output) : Files
     }
 
     [Fact]
+    public void AnimatedWebp()
+    {
+        Assert.SkipWhen(App == null, "The app is not built");
+        var d = Preview(Path.Combine(AppContext.BaseDirectory, @"samples\anim.webp"), 256);
+        Assert.NotNull(d);
+        Assert.Equal((256, 160, "red"), (d.Width, d.Height, Colour(d, .5, .5)));
+    }
+
+    [Fact]
     public void Video()
     {
         Assert.SkipWhen(App == null, "The app is not built");
-        var d = Preview(Path.Combine(AppContext.BaseDirectory, "clip.mp4"), 128);
+        var d = Preview(Path.Combine(AppContext.BaseDirectory, @"samples\clip.mp4"), 128);
         Assert.NotNull(d);
         Assert.Equal(128, Math.Max(d.Width, d.Height));
     }
