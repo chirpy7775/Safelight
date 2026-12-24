@@ -553,13 +553,19 @@ public sealed partial class ViewerView : UserControl
         if (Current is not { } m || !Canvas.HasImage || !RotRBtn.IsEnabled) return;
         Canvas.Rotate(cw);
         var path = m.Path;
-        Task.Run(() =>
+        Task.Run(() => JpegRotate.Rotate(path, cw)).ContinueWith(t =>
         {
-            if (!JpegRotate.Rotate(path, cw)) return false;
-            return true;
-        }).ContinueWith(t =>
-        {
-            if (!t.Result) { Say(Tr("Rotated on screen only: this format can’t be saved without quality loss")); return; }
+            if (t.Result != Turned.Saved)
+            {
+                Say(t.Result switch
+                {
+                    Turned.Format => Tr("Rotated on screen only: this format can’t be saved without quality loss"),
+                    Turned.ReadOnly => Tr("Rotated on screen only: the file is read-only"),
+                    Turned.NoPlace => Tr("Rotated on screen only: the rotation tag can’t be written into this file"),
+                    _ => Tr("Rotated on screen only: the file could not be written")
+                });
+                return;
+            }
             if (MediaItem.FromFile(path) is not { } f) return;
             m.Size = f.Size; m.Modified = f.Modified; (m.Width, m.Height) = (m.Height, m.Width);
             if (Current == m) Status();

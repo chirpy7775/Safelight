@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using ImageMagick;
+using MetadataExtractor.Formats.Exif;
 using Microsoft.Graphics.Canvas;
 using Safelight.Core;
 using Xunit;
@@ -103,13 +104,92 @@ public class PictureTests : Files
     {
         using (var i = Quarters(400, 200)) i.Write(At("a.jpg"));
         var start = ImageLoader.Load(At("a.jpg")).Pixels.ToArray();
-        Assert.True(JpegRotate.Rotate(At("a.jpg"), true));
+        Assert.Equal(Turned.Saved, JpegRotate.Rotate(At("a.jpg"), true));
         Assert.Equal("blue red white green", Corners(ImageLoader.Load(At("a.jpg"))));
-        Assert.True(JpegRotate.Rotate(At("a.jpg"), false));
-        Assert.True(JpegRotate.Rotate(At("a.jpg"), false));
+        Assert.Equal(Turned.Saved, JpegRotate.Rotate(At("a.jpg"), false));
+        Assert.Equal(Turned.Saved, JpegRotate.Rotate(At("a.jpg"), false));
         Assert.Equal("green white red blue", Corners(ImageLoader.Load(At("a.jpg"))));
-        Assert.True(JpegRotate.Rotate(At("a.jpg"), true));
+        Assert.Equal(Turned.Saved, JpegRotate.Rotate(At("a.jpg"), true));
         Assert.True(start.AsSpan().SequenceEqual(ImageLoader.Load(At("a.jpg")).Pixels));
+    }
+
+    /// <summary>A JPEG with camera, date and a preview entry in its EXIF data, but without the orientation. The data has an odd length.</summary>
+    byte[] WithExif(string name, bool le, int more = 0)
+    {
+        byte[] N(int v, int size) { var r = new byte[size]; for (var i = 0; i < size; i++) r[le ? i : size - 1 - i] = (byte)(v >> 8 * i); return r; }
+        byte[] Tag(int id, int type, int count, int value) => [.. N(id, 2), .. N(type, 2), .. N(count, 4), .. type == 3 ? (byte[])[.. N(value, 2), 0, 0] : N(value, 4)];
+        // header 8, main list 8..50, details 50..68, list of the preview 68..86, texts from 86
+        byte[] tiff = [.. le ? "II"u8 : "MM"u8, .. N(42, 2), .. N(8, 4),
+            .. N(3, 2), .. Tag(0x10F, 2, 10, 86), .. Tag(0x131, 2, 10, 96), .. Tag(0x8769, 4, 1, 50), .. N(68, 4),
+            .. N(1, 2), .. Tag(0x9003, 2, 20, 106), .. N(0, 4),
+            .. N(1, 2), .. Tag(0x103, 3, 1, 6), .. N(0, 4),
+            .. "Testmaker\0"u8, .. "Programme\0"u8, .. "2020:05:14 12:34:56\0"u8, 7, .. new byte[more]];
+        byte[] plain;
+        using (var i = Quarters(400, 200)) { i.Strip(); plain = i.ToByteArray(MagickFormat.Jpeg); }
+        var size = tiff.Length + 8;
+        byte[] b = [0xFF, 0xD8, 0xFF, 0xE1, (byte)(size >> 8), (byte)size, .. "Exif\0\0"u8, .. tiff, .. plain[2..]];
+        File.WriteAllBytes(At(name), b);
+        return plain[2..];
+    }
+
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void TurnsJpegWithExifButNoOrientation(bool le)
+    {
+        var picture = WithExif("a.jpg", le);
+        File.SetLastWriteTimeUtc(At("a.jpg"), new DateTime(2021, 2, 3, 4, 5, 6, DateTimeKind.Utc));
+        var start = ImageLoader.Load(At("a.jpg")).Pixels.ToArray();
+        string[] want = ["blue red white green", "white blue green red", "green white red blue", "red green blue white"];
+        long size = 0;
+        foreach (var corners in want)
+        {
+            Assert.Equal(Turned.Saved, JpegRotate.Rotate(At("a.jpg"), true));
+            Assert.Equal(corners, Corners(ImageLoader.Load(At("a.jpg"))));
+            var b = File.ReadAllBytes(At("a.jpg"));
+            Assert.True(b.AsSpan().EndsWith(picture), "the picture itself has changed");
+            if (size == 0) size = b.Length; else Assert.Equal(size, b.Length);      // only the first turn adds the tag
+            var dirs = MetaReader.Read(At("a.jpg"));
+            Assert.Equal("Testmaker", dirs.OfType<ExifIfd0Directory>().Single().GetDescription(ExifDirectoryBase.TagMake));
+            Assert.Equal("Programme", dirs.OfType<ExifIfd0Directory>().Single().GetDescription(ExifDirectoryBase.TagSoftware));
+            Assert.Equal("2020:05:14 12:34:56", dirs.OfType<ExifSubIfdDirectory>().Single().GetDescription(ExifDirectoryBase.TagDateTimeOriginal));
+            Assert.Single(dirs.OfType<ExifThumbnailDirectory>());
+            Assert.DoesNotContain(dirs, d => d.HasError);
+        }
+        Assert.True(start.AsSpan().SequenceEqual(ImageLoader.Load(At("a.jpg")).Pixels));
+        Assert.Equal(new DateTime(2021, 2, 3, 4, 5, 6, DateTimeKind.Utc), File.GetLastWriteTimeUtc(At("a.jpg")), TimeSpan.FromMilliseconds(100));
+        Assert.Single(Directory.GetFiles(Dir));
+    }
+
+    [Fact]
+    public void SaysWhyATurnIsNotSaved()
+    {
+        void Not(Turned why, string name)
+        {
+            var before = File.ReadAllBytes(At(name));
+            Assert.Equal(why, JpegRotate.Rotate(At(name), true));
+            Assert.Equal(before, File.ReadAllBytes(At(name)));
+            Assert.Empty(Directory.GetFiles(Dir, "*.safelight-tmp"));
+        }
+        using (var i = Quarters(40, 20)) { i.Write(At("a.png")); i.Write(At("locked.jpg")); }
+        Not(Turned.Format, "a.png");
+        File.Copy(At("a.png"), At("in truth a png.jpg"));
+        Not(Turned.Format, "in truth a png.jpg");
+
+        WithExif("protected.jpg", true);
+        File.SetAttributes(At("protected.jpg"), FileAttributes.ReadOnly);
+        try { Not(Turned.ReadOnly, "protected.jpg"); } finally { File.SetAttributes(At("protected.jpg"), FileAttributes.Normal); }
+
+        WithExif("full.jpg", true, 65535 - 8 - 127);
+        Not(Turned.NoPlace, "full.jpg");
+        var b = File.ReadAllBytes(At("protected.jpg")); b[12 + 4] = 200;            // the list of tags is said to be outside of the data
+        File.WriteAllBytes(At("damaged.jpg"), b);
+        Not(Turned.NoPlace, "damaged.jpg");
+        File.WriteAllBytes(At("pages.jpg"), [0xFF, 0xD8, 0xFF, 0xE2, 0, 10, .. "MPF\0"u8, 0, 0, 0, 0, .. File.ReadAllBytes(At("protected.jpg"))[2..]]);
+        Not(Turned.NoPlace, "pages.jpg");
+
+        using (new FileStream(At("locked.jpg"), FileMode.Open, FileAccess.Read, FileShare.None)) Assert.Equal(Turned.Failed, JpegRotate.Rotate(At("locked.jpg"), true));
+        Assert.Equal(Turned.Failed, JpegRotate.Rotate(At("missing.jpg"), true));
+        Assert.Equal(Turned.Saved, JpegRotate.Rotate(At("locked.jpg"), true));      // free again
     }
 
     static MagickImage Plain(int r, int g, int b) => new(MagickColor.FromRgb((byte)r, (byte)g, (byte)b), 64, 64);
