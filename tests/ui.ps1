@@ -177,10 +177,25 @@ Test 'properties' {
     Start-Sleep 1
 }
 Test 'video' {
+    Given @{ Theme = 'Light'; ShowFilmstrip = $false; LoopVideo = $true }
     Start-Process $exe "`"$pics\09 clip.mp4`""
     $h = Titled '09 clip.mp4'; Check $h 'no window'
     Start-Sleep 4
+    [void][Win]::SetForegroundWindow($h)
+    $r = [Win]::Rect($h)
+    # The controls are a light plate above the bottom of the window
+    function Plate { $b = [Win]::Shot($h); $c = $b.GetPixel($b.Width / 2 - 150, $b.Height - 105); $b.Dispose(); $c.R -gt 235 -and $c.G -gt 235 -and $c.B -gt 235 }
+    function Click { [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40; [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }
+    foreach ($i in 0, 9) { [void][Win]::SetCursorPos(($r.L + $r.R) / 2 + $i, ($r.T + $r.B) / 2); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 100 }
+    Check (Wait { Plate } 3) 'the mouse does not show the controls'
     [void](Shot $h 'video')
+    Start-Sleep 1   # a click together with the movement that brings the controls only shows them
+    Click; Check (Wait { -not (Plate) } 2) 'a click does not hide the controls'
+    Start-Sleep 1
+    Click; Check (Wait { Plate } 2) 'the next click does not show them'
+    $id = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty, 'PosText')
+    $time = [Windows.Automation.AutomationElement]::FromHandle($h).FindFirst('Descendants', $id); $was = $time.Current.Name
+    Check (Wait { $time.Current.Name -ne $was } 3) 'a click has paused the video'
 }
 Test 'gallery' {
     Given @{ Sources = @($pics); StartPage = 'Gallery' }

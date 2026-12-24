@@ -12,9 +12,9 @@ public sealed partial class VideoView : UserControl
 {
     MpvPlayer? _p;
     nint _chain;
-    bool _updating, _paused, _pausedBefore, _ended, _plain;
+    bool _updating, _paused, _ended, _plain, _barOff, _barBefore;
     double _duration, _subPos = 100;
-    long _seekHold;
+    long _seekHold, _woke;
     Windows.Foundation.Point _at;
     readonly DispatcherTimer _hide = new() { Interval = TimeSpan.FromSeconds(2.5) };
 
@@ -28,12 +28,18 @@ public sealed partial class VideoView : UserControl
     public VideoView()
     {
         InitializeComponent();
-        _hide.Tick += (_, _) => { _hide.Stop(); if (!_paused && _p != null) { Bar.Opacity = 0; Bar.IsHitTestVisible = false; Subtitles(); } };
-        Root.PointerMoved += (_, e) => { var q = e.GetCurrentPoint(Root).Position; if (Math.Abs(q.X - _at.X) + Math.Abs(q.Y - _at.Y) > 2) Wake(); _at = q; };
+        _hide.Tick += (_, _) => { _hide.Stop(); if (!_paused && _p != null) HideBar(); };
+        // A click has hidden the bar: the mouse does not bring it back. A finger moves a little in every tap, so it only keeps the bar from hiding
+        Root.PointerMoved += (_, e) =>
+        {
+            var q = e.GetCurrentPoint(Root).Position;
+            if (!_barOff && (Bar.Opacity > 0 || e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Touch) && Math.Abs(q.X - _at.X) + Math.Abs(q.Y - _at.Y) > 2) Wake();
+            _at = q;
+        };
         Root.PointerExited += (_, _) => { if (!_paused) { _hide.Stop(); _hide.Start(); } };
-        Panel.Tapped += (_, _) => { _pausedBefore = _paused; TogglePlay(); };
-        // The first click of the two has already paused or resumed the video: undo that.
-        Panel.DoubleTapped += (_, _) => { if (!_plain) _p?.Set("pause", _pausedBefore); FullScreenRequested?.Invoke(); };
+        Panel.Tapped += (_, _) => { _barBefore = Bar.Opacity > 0; ToggleBar(); };
+        // The first click of the two has already hidden or shown the bar: undo that.
+        Panel.DoubleTapped += (_, _) => { if (_barBefore) Wake(); else if (!_plain) HideBar(); FullScreenRequested?.Invoke(); };
         Panel.SizeChanged += (_, _) => { Resize(); Subtitles(); };
         Bar.SizeChanged += (_, _) => Subtitles();
         Panel.CompositionScaleChanged += (_, _) => Resize();
@@ -143,10 +149,25 @@ public sealed partial class VideoView : UserControl
     public void Wake()
     {
         if (_plain) return;
+        _barOff = false;
+        if (Bar.Opacity == 0) _woke = Environment.TickCount64;
         Bar.Opacity = 1; Bar.IsHitTestVisible = true;
         Subtitles();
         _hide.Stop();
         if (!_paused && !_ended) _hide.Start();
+    }
+
+    void HideBar() { Bar.Opacity = 0; Bar.IsHitTestVisible = false; Subtitles(); }
+
+    /// <summary>A click on the picture hides the bar until the next click, also while paused.</summary>
+    void ToggleBar()
+    {
+        if (_plain) return;
+        // The hand moves the mouse a little in a click. If that has just shown the bar, the click was meant to show it.
+        if (Bar.Opacity == 0 || Environment.TickCount64 - _woke < 300) { Wake(); return; }
+        _hide.Stop();
+        _barOff = true;
+        HideBar();
     }
 
     public void TogglePlay()
@@ -218,15 +239,31 @@ public sealed partial class VideoView : UserControl
     {
         var r = new List<(string, string)>();
         if (_p == null) return r;
-        var codec = _p.Get("video-codec-name") ?? _p.Get("video-format");
-        if (codec != null)
+        static string Line(params string?[] parts) => string.Join("  ·  ", parts.Where(x => x != null));
+        var audio = Written("audio");
+        if (audio == 0) audio = _p.GetInt("audio-bitrate");   // measured while it plays, and for sound that is nearly the same all the time
+        if ((_p.Get("video-codec-name") ?? _p.Get("video-format")) is { } codec)
         {
-            var hw = _p.Get("hwdec-current");
-            r.Add((Tr("Video"), $"{codec.ToUpperInvariant()}  ·  {_p.GetDouble("container-fps"):0.##} {Tr("fps")}  ·  {Tr(hw is null or "no" or "" ? "software decoding" : "hardware decoding")}"));
+            var video = Written("video");
+            var rate = Rate(video);
+            // Matroska may say nothing about it: the video is what the sound leaves of the file
+            if (video == 0 && _p.GetDouble("duration") is > 0 and var d) rate = Rate((long)(_p.GetInt("file-size") * 8 / d) - audio, "≈ ");
+            r.Add((Tr("Video"), Line(codec.ToUpperInvariant(), $"{_p.GetDouble("container-fps"):0.##} {Tr("fps")}", rate)));
         }
-        if (_p.Get("audio-codec-name") is { } a) r.Add((Tr("Audio"), $"{a.ToUpperInvariant()}  ·  {_p.GetInt("audio-params/channel-count")} {Tr("ch")}  ·  {_p.GetInt("audio-params/samplerate") / 1000.0:0.#} {Tr("kHz")}"));
+        if (_p.Get("audio-codec-name") is { } a)
+            r.Add((Tr("Audio"), Line(a.ToUpperInvariant(), $"{_p.GetInt("audio-params/channel-count")} {Tr("ch")}", $"{_p.GetInt("audio-params/samplerate") / 1000.0:0.#} {Tr("kHz")}", Rate(audio))));
         return r;
     }
+
+    /// <summary>The average bitrate as the file itself gives it, 0 when it does not.</summary>
+    long Written(string type)
+    {
+        var track = $"current-tracks/{type}/";
+        if (_p!.GetInt(track + "demux-bitrate") is > 0 and var rate) return rate;
+        return long.TryParse(_p.Get(track + "metadata/by-key/BPS") ?? _p.Get(track + "metadata/by-key/BPS-eng"), out var tag) ? tag : 0;
+    }
+
+    static string? Rate(long bits, string about = "") => bits <= 0 ? null : about + (bits >= 1_000_000 ? $"{bits / 1e6:0.#} {Tr("Mbps")}" : $"{bits / 1000.0:0} {Tr("kbps")}");
 
     // ---- hosting of the swap chain made by mpv ----
 

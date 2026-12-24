@@ -2,11 +2,17 @@
 
 A portable photo and video viewer for Windows with a native Windows 11 look.
 
+![The gallery: photos and videos in one timeline](docs/gallery.jpg)
+
 It covers three ways of looking at pictures in one app:
 
 - **Viewer.** Open a file, flip through the rest of the folder with the arrow keys, press Esc to close. If the folder is open in File Explorer, the order of files is the same as there.
 - **Folders.** A folder tree, thumbnails with file names and a preview pane, plus copy, move, rename and delete to the Recycle Bin.
 - **Gallery.** All photos and videos from the chosen folders and their subfolders in one timeline, sorted by the date they were taken, like the gallery on a phone.
+
+| Viewer | Folders | Video |
+|---|---|---|
+| ![A photo in the viewer with the filmstrip below](docs/viewer.jpg) | ![The folder tree, thumbnails and the preview pane](docs/folders.jpg) | ![A video with its controls and the info pane](docs/video.jpg) |
 
 There is no editor: the only change Safelight makes to a picture is lossless rotation of JPEG files.
 
@@ -82,6 +88,7 @@ Build the app first. The second script presses keys in real windows, so leave th
 | Space | Play or pause a video; next file for photos |
 | Ctrl+← / Ctrl+→ | Seek 5 seconds in a video |
 | ↑ / ↓, M | Volume and mute in a video |
+| Click / double click on a video | Hide or show the controls / full screen |
 
 ## Source layout
 
@@ -101,6 +108,8 @@ The interface is built with WinUI 3 and Win2D.
 Safelight is under the [GNU General Public License v3.0](LICENSE).
 
 Additional permission under section 7 of the GPL: if you modify Safelight, or any covered work, by linking or combining it with the Windows App SDK, WebView2 or .NET (or a modified version of them), containing parts covered by the terms of their licenses, the licensors of Safelight grant you additional permission to convey the resulting work.
+
+The photos in the screenshots are from [Unsplash](https://unsplash.com).
 
 The built app also includes [mpv](https://mpv.io) with FFmpeg (video), [Magick.NET](https://github.com/dlemstra/Magick.NET) (image formats), [MetadataExtractor](https://github.com/drewnoakes/metadata-extractor-dotnet) (EXIF), [Win2D](https://github.com/microsoft/Win2D), Windows App SDK, .NET and SQLite, each under its own license. They are listed in [THIRD-PARTY.txt](THIRD-PARTY.txt), with links to the sources of mpv and FFmpeg.
 
