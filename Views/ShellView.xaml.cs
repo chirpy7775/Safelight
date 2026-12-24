@@ -637,7 +637,7 @@ public sealed partial class ShellView : UserControl
 
         Head(Tr("Storage"));
         Card(Tr("Thumbnail cache"), $"{ViewerView.SizeText(Cache.Bytes)}  ·  {Paths.Data}", Btn(Tr("Clear"), async () => { await Task.Run(Cache.Clear); ThumbService.Reset(); BuildSettings(); _lib.Rescan(); }));
-        Card("Safelight 1.0", Tr("Portable: settings and cache are kept in the Data folder next to the app"), Btn(Tr("Open folder"), () => Shell.OpenFolder(Paths.App)));
+        Card($"Safelight {typeof(App).Assembly.GetName().Version?.ToString(3)}", Tr("Portable: settings and cache are kept in the Data folder next to the app"), Btn(Tr("Open folder"), () => Shell.OpenFolder(Paths.App)));
     }
 
     async Task MatchMonitor()
