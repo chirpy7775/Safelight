@@ -1,6 +1,6 @@
 // Pictures in Explorer for Windows that cannot show them itself. Two small COM objects:
 //   Thumbnail provider: the standard one of Windows goes first. What it cannot do is decoded here (WebP, libwebp)
-//                       or by "Safelight.exe --thumbnail" (everything else). Videos: a frame from Media Foundation,
+//                       or by "Safelight.exe --previews" (everything else). Videos: a frame from Media Foundation,
 //                       and without a decoder in Windows (HEVC and VP9 on LTSC) from the player of Safelight.
 //                       Windows loads it into its isolated thumbnail process, never into Explorer itself.
 //   Icon handler:       the table and list views of Explorer have no thumbnails, only icons, so the icon of a picture
@@ -29,11 +29,12 @@ static const CLSID ClsidIcon = { 0x2d7a95b3, 0x41fe, 0x4e08, { 0x9c, 0x62, 0xb1,
 static const ULONGLONG MaxFile = 1024ull << 20;
 static LONG g_live;
 static HINSTANCE g_dll;
+static void CloseHelpers(void);
 
 BOOL WINAPI DllMain(HINSTANCE dll, DWORD reason, void *reserved)
 {
-    (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) { g_dll = dll; DisableThreadLibraryCalls(dll); }
+    if (reason == DLL_PROCESS_DETACH && !reserved) CloseHelpers();
     return TRUE;
 }
 
@@ -170,70 +171,6 @@ static void Turn(HBITMAP *bmp, int turn)
         }
     DeleteObject(*bmp);
     *bmp = b;
-}
-
-static BOOL WriteAll(const WCHAR *path, const uint8_t *data, size_t size)
-{
-    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, NULL);
-    if (f == INVALID_HANDLE_VALUE) return FALSE;
-    DWORD n = 0;
-    BOOL ok = WriteFile(f, data, (DWORD)size, &n, NULL) && n == size;
-    CloseHandle(f);
-    return ok;
-}
-
-// The result is written by Program.Thumbnail: width, height, then BGRA rows with straight alpha
-static HRESULT LoadResult(const WCHAR *path, UINT cx, HBITMAP *bmp, WTS_ALPHATYPE *alpha)
-{
-    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    if (f == INVALID_HANDLE_VALUE) return E_FAIL;
-    int wh[2]; DWORD n = 0; HRESULT hr = E_FAIL;
-    if (ReadFile(f, wh, sizeof wh, &n, NULL) && n == sizeof wh && wh[0] > 0 && wh[1] > 0 && wh[0] <= (int)cx && wh[1] <= (int)cx) {
-        BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), wh[0], -wh[1], 1, 32, BI_RGB } };
-        void *bits = NULL; DWORD want = (DWORD)wh[0] * wh[1] * 4;
-        HBITMAP b = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-        if (b && ReadFile(f, bits, want, &n, NULL) && n == want) { *bmp = b; *alpha = WTSAT_ARGB; hr = S_OK; }
-        else if (b) DeleteObject(b);
-    }
-    CloseHandle(f);
-    return hr;
-}
-
-static HRESULT DecodeInApp(const uint8_t *data, size_t size, const WCHAR *ext, UINT cx, HBITMAP *bmp, WTS_ALPHATYPE *alpha)
-{
-    WCHAR app[MAX_PATH], base[MAX_PATH + 64], in[MAX_PATH + 96], out[MAX_PATH + 96], cmd[4 * MAX_PATH + 300];
-    DWORD len = GetModuleFileNameW(g_dll, app, MAX_PATH);
-    if (len == 0 || len >= MAX_PATH) return E_FAIL;
-    *wcsrchr(app, L'\\') = 0;
-    GUID id;
-    WCHAR name[40];
-    if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(&id, name, 40)) return E_FAIL;
-    // Data\temp of the app; when the folder is read-only, the temporary folder of the user
-    _snwprintf(base, MAX_PATH + 64, L"%ls\\Data", app); CreateDirectoryW(base, NULL);
-    _snwprintf(base, MAX_PATH + 64, L"%ls\\Data\\temp", app); CreateDirectoryW(base, NULL);
-    _snwprintf(in, MAX_PATH + 96, L"%ls\\%ls%ls", base, name, ext);
-    if (!WriteAll(in, data, size)) {
-        DeleteFileW(in);
-        len = GetTempPathW(MAX_PATH, base);
-        if (len == 0 || len >= MAX_PATH) return E_FAIL;
-        base[len - 1] = 0;
-        _snwprintf(in, MAX_PATH + 96, L"%ls\\%ls%ls", base, name, ext);
-        if (!WriteAll(in, data, size)) { DeleteFileW(in); return E_FAIL; }
-    }
-    _snwprintf(out, MAX_PATH + 96, L"%ls\\%ls.bgra", base, name);
-    _snwprintf(cmd, 4 * MAX_PATH + 300, L"\"%ls\\Safelight.exe\" --thumbnail \"%ls\" \"%ls\" %u", app, in, out, cx);
-    STARTUPINFOW si = { sizeof si };
-    PROCESS_INFORMATION pi;
-    HRESULT hr = E_FAIL;
-    if (CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, NULL, app, &si, &pi)) {
-        DWORD code = 1;
-        if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0) { TerminateProcess(pi.hProcess, 1); WaitForSingleObject(pi.hProcess, 2000); }
-        else GetExitCodeProcess(pi.hProcess, &code);
-        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-        if (code == 0) hr = LoadResult(out, cx, bmp, alpha);
-    }
-    DeleteFileW(in); DeleteFileW(out);
-    return hr;
 }
 
 // ---- videos ----
@@ -496,46 +433,28 @@ static BOOL PipeWrite(HANDLE h, const void *from, DWORD size)
     return TRUE;
 }
 
-// Answers the requests of Program.VideoThumbnail until the picture comes. The app closes itself after 20 seconds, that ends it too.
-static HRESULT Serve(IStream *s, HANDLE from, HANDLE to, UINT cx, HBITMAP *bmp)
-{
-    enum { Most = 1 << 20 };
-    BYTE *buf = malloc(Most + 4);
-    if (!buf) return E_OUTOFMEMORY;
-    HRESULT hr = E_FAIL;
-    struct { LONGLONG offset; int count; } ask;
-    while (PipeRead(from, &ask.offset, 8) && PipeRead(from, &ask.count, 4)) {
-        if (ask.offset < 0) {
-            int wh[2];
-            if (!PipeRead(from, wh, sizeof wh) || wh[0] <= 0 || wh[1] <= 0 || wh[0] > (int)cx || wh[1] > (int)cx) break;
-            BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), wh[0], -wh[1], 1, 32, BI_RGB } };
-            void *bits = NULL;
-            HBITMAP b = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-            if (b && PipeRead(from, bits, (DWORD)wh[0] * wh[1] * 4)) { *bmp = b; hr = S_OK; }
-            else if (b) DeleteObject(b);
-            break;
-        }
-        LARGE_INTEGER at;
-        at.QuadPart = ask.offset;
-        ULONG want = ask.count < 0 ? 0 : ask.count > Most ? Most : ask.count, got = 0;
-        if (FAILED(IStream_Seek(s, at, STREAM_SEEK_SET, NULL)) || FAILED(IStream_Read(s, buf + 4, want, &got))) break;
-        *(int *)buf = (int)got;
-        if (!PipeWrite(to, buf, got + 4)) break;
-    }
-    free(buf);
-    return hr;
-}
+// ---- the decoders of Safelight ----
 
-static HRESULT VideoFrameInApp(IStream *s, ULONGLONG size, const WCHAR *ext, UINT cx, HBITMAP *bmp, WTS_ALPHATYPE *alpha)
+// "Safelight.exe --previews" without a window. It gets the file piece by piece through a pipe, so nothing is copied to the disk,
+// and stays for a few seconds after the picture: a folder of photos does not start a process for each of them.
+// The other side is Program.Previews.
+typedef struct { HANDLE process, from, to; } Helper;
+enum { MostHelpers = 4 };
+static SRWLOCK g_lock = SRWLOCK_INIT;
+static CONDITION_VARIABLE g_left = CONDITION_VARIABLE_INIT;
+static Helper g_waiting[MostHelpers];
+static int g_waiting_n, g_busy;
+
+static BOOL StartHelper(Helper *p)
 {
-    WCHAR app[MAX_PATH], cmd[MAX_PATH + 120];
+    WCHAR app[MAX_PATH], cmd[MAX_PATH + 60];
     DWORD len = GetModuleFileNameW(g_dll, app, MAX_PATH);
-    if (len == 0 || len >= MAX_PATH) return E_FAIL;
+    if (len == 0 || len >= MAX_PATH) return FALSE;
     *wcsrchr(app, L'\\') = 0;
-    _snwprintf(cmd, MAX_PATH + 120, L"\"%ls\\Safelight.exe\" --video-thumbnail %ls %llu %u", app, ext, size, cx);
+    _snwprintf(cmd, MAX_PATH + 60, L"\"%ls\\Safelight.exe\" --previews", app);
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE theirIn = NULL, ourOut = NULL, ourIn = NULL, theirOut = NULL;
-    HRESULT hr = E_FAIL;
+    BOOL ok = FALSE;
     SIZE_T n = 0;
     InitializeProcThreadAttributeList(NULL, 1, 0, &n);
     LPPROC_THREAD_ATTRIBUTE_LIST list = malloc(n);
@@ -550,23 +469,89 @@ static HRESULT VideoFrameInApp(IStream *s, ULONGLONG size, const WCHAR *ext, UIN
         si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         si.StartupInfo.hStdInput = theirIn; si.StartupInfo.hStdOutput = theirOut;
         si.lpAttributeList = list;
-        if (UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, give, sizeof give, NULL, NULL)
-            && CreateProcessW(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS | EXTENDED_STARTUPINFO_PRESENT, NULL, app, &si.StartupInfo, &pi)) {
-            CloseHandle(theirIn); CloseHandle(theirOut);
-            theirIn = theirOut = NULL;
-            hr = Serve(s, ourIn, ourOut, cx, bmp);
-            CloseHandle(ourOut);
-            ourOut = NULL;
-            if (WaitForSingleObject(pi.hProcess, 3000) != WAIT_OBJECT_0) TerminateProcess(pi.hProcess, 1);
-            CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-        }
+        ok = UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, give, sizeof give, NULL, NULL)
+            && CreateProcessW(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS | EXTENDED_STARTUPINFO_PRESENT, NULL, app, &si.StartupInfo, &pi);
+        if (ok) { CloseHandle(pi.hThread); p->process = pi.hProcess; p->from = ourIn; p->to = ourOut; }
     }
     if (theirIn) CloseHandle(theirIn);
     if (theirOut) CloseHandle(theirOut);
-    if (ourIn) CloseHandle(ourIn);
-    if (ourOut) CloseHandle(ourOut);
+    if (!ok && ourIn) CloseHandle(ourIn);
+    if (!ok && ourOut) CloseHandle(ourOut);
     if (list) { DeleteProcThreadAttributeList(list); free(list); }
-    if (SUCCEEDED(hr)) *alpha = WTSAT_RGB;
+    return ok;
+}
+
+// It closes itself when the pipe does
+static void DropHelper(Helper *p)
+{
+    CloseHandle(p->to); CloseHandle(p->from); CloseHandle(p->process);
+    memset(p, 0, sizeof *p);
+}
+
+static void CloseHelpers(void) { while (g_waiting_n) DropHelper(&g_waiting[--g_waiting_n]); }
+
+typedef struct { int video, side; LONGLONG size; WCHAR ext[16]; } Request;
+
+// Gives the parts of the file that are asked for until the picture comes. A helper that is stuck closes itself after 30 seconds, that ends it too.
+// *heard: there was an answer. *ready: the helper can take the next file.
+static HRESULT Serve(Helper *p, const Request *r, IStream *s, HBITMAP *bmp, BOOL *heard, BOOL *ready)
+{
+    enum { Most = 1 << 20 };
+    BYTE *buf = malloc(Most + 4);
+    if (!buf) return E_OUTOFMEMORY;
+    HRESULT hr = E_FAIL;
+    struct { LONGLONG offset; int count; } ask;
+    BOOL ok = PipeWrite(p->to, r, sizeof *r);
+    while (ok && PipeRead(p->from, &ask.offset, 8) && PipeRead(p->from, &ask.count, 4)) {
+        *heard = TRUE;
+        if (ask.offset < 0) {
+            int wh[2];
+            if (ask.count == 0) { *ready = TRUE; break; }   // it cannot decode this one
+            if (!PipeRead(p->from, wh, sizeof wh) || wh[0] <= 0 || wh[1] <= 0 || wh[0] > r->side || wh[1] > r->side) break;
+            BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), wh[0], -wh[1], 1, 32, BI_RGB } };
+            void *bits = NULL;
+            HBITMAP b = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+            if (b && PipeRead(p->from, bits, (DWORD)wh[0] * wh[1] * 4)) { *bmp = b; *ready = TRUE; hr = S_OK; }
+            else if (b) DeleteObject(b);
+            break;
+        }
+        LARGE_INTEGER at;
+        at.QuadPart = ask.offset;
+        ULONG want = ask.count < 0 ? 0 : ask.count > Most ? Most : ask.count, got = 0;
+        if (FAILED(IStream_Seek(s, at, STREAM_SEEK_SET, NULL)) || FAILED(IStream_Read(s, buf + 4, want, &got))) got = 0;
+        *(int *)buf = (int)got;
+        ok = PipeWrite(p->to, buf, got + 4);
+    }
+    free(buf);
+    return hr;
+}
+
+static HRESULT DecodeInApp(IStream *s, ULONGLONG size, const WCHAR *ext, BOOL video, UINT cx, HBITMAP *bmp, WTS_ALPHATYPE *alpha)
+{
+    Request r = { video, cx < 16 ? 16 : cx > 2560 ? 2560 : (int)cx, (LONGLONG)size, { 0 } };
+    wcsncpy(r.ext, ext, 15);
+    Helper p = { 0 };
+    HRESULT hr = E_FAIL;
+    AcquireSRWLockExclusive(&g_lock);
+    while (g_busy == MostHelpers) SleepConditionVariableSRW(&g_left, &g_lock, INFINITE, 0);
+    g_busy++;
+    if (g_waiting_n) p = g_waiting[--g_waiting_n];
+    ReleaseSRWLockExclusive(&g_lock);
+    for (;;) {
+        BOOL old = p.process != NULL, heard = FALSE, ready = FALSE;
+        if (!old && !StartHelper(&p)) break;
+        hr = Serve(&p, &r, s, bmp, &heard, &ready);
+        if (ready) break;
+        TerminateProcess(p.process, 1);
+        DropHelper(&p);
+        if (!old || heard) break;   // otherwise it was just closing, and a new one is needed
+    }
+    AcquireSRWLockExclusive(&g_lock);
+    g_busy--;
+    if (p.process) g_waiting[g_waiting_n++] = p;
+    ReleaseSRWLockExclusive(&g_lock);
+    WakeConditionVariable(&g_left);
+    if (SUCCEEDED(hr)) *alpha = video ? WTSAT_RGB : WTSAT_ARGB;
     return hr;
 }
 
@@ -603,13 +588,16 @@ static HRESULT STDMETHODCALLTYPE GetThumbnail(IThumbnailProvider *self, UINT cx,
     if (FAILED(hr)) return hr;
     if (IsVideo(ext)) {
         hr = VideoFrame(p->stream, ext, cx, bmp, alpha);
-        return SUCCEEDED(hr) ? hr : VideoFrameInApp(p->stream, total, ext, cx, bmp, alpha);
+        return SUCCEEDED(hr) ? hr : DecodeInApp(p->stream, total, ext, TRUE, cx, bmp, alpha);
     }
     if (total == 0 || total > MaxFile) return E_FAIL;
     size_t size = (size_t)total;
-    hr = ReadAll(p->stream, size, &data);
-    if (FAILED(hr)) return hr;
-    if (size > 12 && !memcmp(data, "RIFF", 4) && !memcmp(data + 8, "WEBP", 4)) {
+    uint8_t head[12];
+    ULONG got = 0;
+    if (size > 12 && SUCCEEDED(IStream_Read(p->stream, head, 12, &got)) && got == 12 && !memcmp(head, "RIFF", 4) && !memcmp(head + 8, "WEBP", 4)) {
+        hr = IStream_Seek(p->stream, start, STREAM_SEEK_SET, NULL);
+        if (SUCCEEDED(hr)) hr = ReadAll(p->stream, size, &data);
+        if (FAILED(hr)) return hr;
         // An animation is a container: its first frame is a complete picture of its own
         WebPData whole = { data, size };
         WebPDemuxer *d = WebPDemux(&whole);
@@ -627,10 +615,10 @@ static HRESULT STDMETHODCALLTYPE GetThumbnail(IThumbnailProvider *self, UINT cx,
             WebPDemuxReleaseChunkIterator(&exif);
         }
         WebPDemuxDelete(d);
+        free(data);
+        return hr;
     }
-    else hr = DecodeInApp(data, size, ext, cx, bmp, alpha);
-    free(data);
-    return hr;
+    return DecodeInApp(p->stream, total, ext, FALSE, cx, bmp, alpha);
 }
 
 static HRESULT STDMETHODCALLTYPE InitQuery(IInitializeWithStream *self, REFIID id, void **out) { return QueryInterface(&FromInit(self)->thumb, id, out); }

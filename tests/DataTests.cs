@@ -1,0 +1,239 @@
+using Safelight.Core;
+using Xunit;
+
+namespace Safelight.Tests;
+
+public class SettingsTests : Files
+{
+    string File_ => At("settings.json");
+    string Heart(string name) => At(name + ".jpg");
+
+    Settings Saved(params string[] hearts)
+    {
+        var s = Settings.Load(File_);
+        foreach (var h in hearts) s.Favorites.Add(Heart(h));
+        s.Save();
+        return s;
+    }
+
+    [Fact]
+    public void KeepsEverything()
+    {
+        var s = Saved("a", "b");
+        s.Theme = "Dark"; s.Save();
+        var r = Settings.Load(File_);
+        Assert.Equal("Dark", r.Theme);
+        Assert.Equal(2, r.Favorites.Count);
+        Assert.Contains(Heart("A").ToUpperInvariant(), r.Favorites);
+    }
+
+    [Theory]
+    [InlineData("")] [InlineData("{ \"Favorites\": [\"C:\\\\a.j")] [InlineData("null")]
+    public void DamagedFileDoesNotCostTheHearts(string damaged)
+    {
+        Saved("a", "b"); Saved("c");
+        File.WriteAllText(File_, damaged);
+        var s = Settings.Load(File_);
+        Assert.Contains(Heart("a"), s.Favorites);
+        Assert.Contains(Heart("b"), s.Favorites);
+        s.Save();
+        Assert.Equal(damaged, File.ReadAllText(At("settings.broken.json")));
+        Assert.Contains(Heart("a"), Settings.Load(File_).Favorites);
+        // The copy must still be the good one, not the damaged one
+        File.WriteAllText(File_, damaged);
+        Assert.Contains(Heart("a"), Settings.Load(File_).Favorites);
+    }
+
+    [Fact]
+    public async Task WaitsForAFileInUse()
+    {
+        Saved("a");
+        var held = new FileStream(File_, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        _ = Task.Run(async () => { await Task.Delay(120); held.Dispose(); });
+        var s = await Task.Run(() => Settings.Load(File_));
+        Assert.Contains(Heart("a"), s.Favorites);
+    }
+
+    [Fact]
+    public void HeartsMoveWithTheirFolder()
+    {
+        var s = new Settings();
+        foreach (var p in new[] { @"C:\p\one.jpg", @"C:\p\sub\two.jpg", @"C:\pictures\three.jpg" }) s.Favorites.Add(p);
+        Assert.True(s.MoveFavorites(@"C:\P", @"D:\new"));
+        Assert.Equal([@"C:\pictures\three.jpg", @"D:\new\one.jpg", @"D:\new\sub\two.jpg"], s.Favorites.Order());
+        Assert.True(s.MoveFavorites(@"D:\new\one.jpg", @"D:\new\1.jpg"));
+        Assert.Contains(@"D:\new\1.jpg", s.Favorites);
+        Assert.False(s.MoveFavorites(@"C:\none", @"C:\other"));
+    }
+}
+
+/// <summary>One database for all, so not at the same time.</summary>
+[Collection("cache")]
+public class CacheTests : Files
+{
+    MediaItem Item(string path) => new() { Path = path, Size = 5, Modified = new(2024, 1, 2, 3, 4, 5), Width = 40, Height = 30, Taken = new(2020, 5, 6) };
+
+    [Fact]
+    public void RecordsOfOneFolderOnly()
+    {
+        string[] inside = [At(@"a\1.jpg"), At(@"a\b\2.jpg")], outside = [At("3.jpg"), At(@"a b\4.jpg"), At(@"ab\5.jpg"), At(@"a]\6.jpg")];
+        Cache.PutMeta(inside.Concat(outside).Select(Item).ToList());
+        Assert.Equal(inside.Order(), Cache.LoadMeta(At("a")).Keys.Order());
+        Assert.Equal(6, Cache.LoadMeta(Dir).Count);
+
+        var m = Item(inside[0]); m.Width = m.Height = 0; m.Taken = null;
+        Assert.True(Cache.Fill(m, Cache.LoadMeta(At("a"))));
+        Assert.Equal((40, 30, new DateTime(2020, 5, 6)), (m.Width, m.Height, m.Taken));
+        m.Size++;
+        Assert.False(Cache.Fill(m, Cache.LoadMeta(At("a"))));
+
+        Cache.DropMeta(inside);
+        Assert.Empty(Cache.LoadMeta(At("a")));
+        Assert.Equal(4, Cache.LoadMeta(Dir).Count);
+    }
+
+    [Fact]
+    public void ThumbnailsDoNotGrowForEver()
+    {
+        Cache.Clear();
+        const int Count = 80, Size = 100_000;
+        for (var i = 0; i < Count; i++) { var b = new byte[Size]; Random.Shared.NextBytes(b); Cache.PutThumb(i + 1, new(b, 10, 20, 1.5)); }
+        int Left() => Enumerable.Range(1, Count).Count(i => Cache.GetThumb(i) != null);
+        Cache.Tidy();
+        Assert.Equal(Count, Left());
+        Cache.Tidy(limit: Size * 40);
+        Assert.InRange(Left(), 20, 40);
+        Assert.InRange(Cache.Bytes, 1, Size * 45);
+        Cache.Tidy(days: -1);   // everything counts as old
+        Assert.Equal(0, Left());
+    }
+}
+
+[Collection("cache")]
+public class LibraryTests : Files
+{
+    readonly Library _lib = new();
+    public override void Dispose() { _lib.Dispose(); base.Dispose(); }
+
+    string Put(string name)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(At(name))!);
+        File.WriteAllBytes(At(name), [1, 2, 3]);
+        return At(name);
+    }
+    string[] Names => _lib.Items.Select(m => m.Path[(Dir.Length + 1)..]).Order(StringComparer.Ordinal).ToArray();
+
+    async Task Becomes(params string[] names)
+    {
+        for (var until = Environment.TickCount64 + 20000; Environment.TickCount64 < until; await Task.Delay(50))
+            if (!_lib.Loading && Names.SequenceEqual(names)) return;
+        Assert.Equal(names, Names);
+    }
+    MediaItem One(string name) => _lib.Items.Single(m => m.Path == At(name));
+
+    [Fact]
+    public async Task FollowsTheFolders()
+    {
+        Put("a.jpg"); Put(@"sub\b.png"); Put("text.txt"); Put(@"secret\c.jpg");
+        new DirectoryInfo(At("secret")).Attributes |= FileAttributes.Hidden;
+        _lib.Open([Dir, At("sub")]);   // one inside the other: no duplicates
+        await Becomes("a.jpg", @"sub\b.png");
+        MediaItem a = One("a.jpg"), b = One(@"sub\b.png");
+
+        Put("new.jpg"); Put(@"secret\d.jpg"); Put("more.txt");
+        await Becomes("a.jpg", "new.jpg", @"sub\b.png");
+        Assert.Same(a, One("a.jpg"));   // the tiles stay
+        Assert.Same(b, One(@"sub\b.png"));
+
+        File.WriteAllBytes(At("a.jpg"), [1, 2, 3, 4, 5]);
+        for (var i = 0; i < 200 && One("a.jpg").Size != 5; i++) await Task.Delay(50);
+        Assert.Equal(5, One("a.jpg").Size);
+        Assert.Same(b, One(@"sub\b.png"));
+
+        Directory.Move(At("sub"), At("other"));
+        await Becomes("a.jpg", "new.jpg", @"other\b.png");
+        Directory.Delete(At("other"), true);
+        await Becomes("a.jpg", "new.jpg");
+    }
+
+    [Fact]
+    public async Task FolderWithADotInItsName()
+    {
+        _lib.Open([Dir]);
+        await Becomes();
+        Put(@"trip.jpg\1.jpg"); Put(@"trip.jpg\2.jpg");
+        await Becomes(@"trip.jpg\1.jpg", @"trip.jpg\2.jpg");
+    }
+
+    [Fact]
+    public async Task ManyFilesAtOnce()
+    {
+        _lib.Open([Dir]);
+        await Becomes();
+        for (var i = 0; i < 4000; i++) File.WriteAllBytes(At($"{i:0000}.jpg"), [1]);   // more than is followed one by one
+        await Becomes(Enumerable.Range(0, 4000).Select(i => $"{i:0000}.jpg").ToArray());
+    }
+
+    [Fact]
+    public async Task ForgetsAtOnceWhatTheAppDeletes()
+    {
+        Put("a.jpg"); Put(@"sub\b.jpg"); Put("sub2.jpg");
+        _lib.Open([Dir]);
+        await Becomes("a.jpg", @"sub\b.jpg", "sub2.jpg");
+        _lib.Remove([At("sub")]);
+        Assert.Equal(["a.jpg", "sub2.jpg"], Names);
+    }
+}
+
+public class OtherTests : Files
+{
+    [Fact]
+    public async Task GivesAllFilesNotTheFirst500()
+    {
+        var all = Enumerable.Range(0, 700).Select(i => At($"{i:000}.jpg")).ToList();
+        foreach (var p in all) File.WriteAllBytes(p, [1]);
+        Directory.CreateDirectory(At("folder")); all.Add(At("folder"));
+        var items = await Shell.Items([.. all, At("gone.jpg")]);
+        Assert.Equal(all, items.Select(i => i.Path));
+    }
+
+    [Fact]
+    public async Task RoomWaitsForMemory()
+    {
+        var r = new Room(100);
+        r.Take(500);   // alone it may have more
+        var second = Task.Run(() => r.Take(60));
+        await Task.Delay(100);
+        Assert.False(second.IsCompleted);
+        r.Free(500);
+        await second.WaitAsync(TimeSpan.FromSeconds(5));
+        r.Take(40);
+        var third = Task.Run(() => r.Take(1));
+        await Task.Delay(100);
+        Assert.False(third.IsCompleted);
+        r.Free(60);
+        await third.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public void OldTemporaryFilesAndLogs()
+    {
+        Paths.Ensure();
+        string old = Path.Combine(Paths.Temp, "old.tmp"), now = Path.Combine(Paths.Temp, "now.tmp");
+        File.WriteAllText(old, ""); File.WriteAllText(now, "");
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-2));
+        Paths.TidyTemp();
+        Assert.False(File.Exists(old)); Assert.True(File.Exists(now));
+        File.Delete(now);
+
+        File.WriteAllBytes(Paths.Log, new byte[2 << 20]);
+        Paths.LogError("test", new IOException("text"));
+        Assert.InRange(new FileInfo(Paths.Log).Length, 1, 20000);
+        Assert.True(File.Exists(Path.Combine(Paths.Data, "error.old.log")));
+    }
+
+    [Theory]
+    [InlineData("IMG_20230514_123456.jpg", "2023-05-14 12:34:56")] [InlineData("Screenshot_2023-05-14-12-34-56.png", "2023-05-14 12:34:56")]
+    [InlineData("photo_2023-05-14.jpg", "2023-05-14 00:00:00")] [InlineData("DSC01234.jpg", null)] [InlineData("20231345.jpg", null)]
+    public void DateFromTheName(string name, string? date) => Assert.Equal(date, MetaReader.DateFromName(name)?.ToString("yyyy-MM-dd HH:mm:ss"));
+}

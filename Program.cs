@@ -38,8 +38,7 @@ public static class Program
     [STAThread]
     static int Main(string[] args)
     {
-        if (args is ["--thumbnail", var from, var to, var size]) return Thumbnail(from, to, size);
-        if (args is ["--video-thumbnail", var ext, var length, var side]) return VideoThumbnail(ext, long.Parse(length), int.Parse(side));
+        if (args is ["--previews"]) return Previews();
         var path = args.FirstOrDefault(a => a.Length > 0);
         if (path != null) try { path = Path.GetFullPath(path); } catch { }
         _mutex = new Mutex(true, "Local\\" + Id, out var first);
@@ -94,48 +93,58 @@ public static class Program
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    /// <summary>Decodes one picture for Explorer and exits without a window. Started by safelight-thumbs.dll.</summary>
-    static int Thumbnail(string from, string to, string size)
+    /// <summary>Decodes pictures and videos for Explorer without a window. Started by safelight-thumbs.dll (thumbs.c, "the decoders of Safelight").
+    /// A request is 48 bytes: 1 for a video, the side in pixels, the size of the file, its extension. The file is not given, only its parts:
+    /// 12 bytes go out (offset, count), 4 bytes and the data come back. Offset -1 means that the picture follows, empty when it cannot be decoded.</summary>
+    static int Previews()
     {
+        // Explorer waits for the answer: a damaged file must not keep it waiting forever. And nobody needs this process without work
+        using var limit = new Timer(_ => System.Diagnostics.Process.GetCurrentProcess().Kill(), null, Timeout.Infinite, Timeout.Infinite);
         try
         {
-            var i = ImageLoader.Load(from, Math.Clamp(int.Parse(size), 16, 2560));
-            var b = i.Pixels;
-            // Explorer expects straight alpha
-            for (var k = 0; k < b.Length; k += 4)
+            using Stream input = Console.OpenStandardInput(), output = Console.OpenStandardOutput();
+            var ask = new byte[48];
+            while (true)
             {
-                int a = b[k + 3];
-                if (a is 0 or 255) continue;
-                for (var c = k; c < k + 3; c++) b[c] = (byte)Math.Min(255, b[c] * 255 / a);
+                limit.Change(5000, Timeout.Infinite);
+                if (input.ReadAtLeast(ask, ask.Length, false) < ask.Length) return 0;
+                limit.Change(30000, Timeout.Infinite);
+                var side = Math.Clamp(BitConverter.ToInt32(ask, 4), 16, 2560);
+                var source = new RemoteFile(input, output, BitConverter.ToInt64(ask, 8));
+                var ext = Encoding.Unicode.GetString(ask, 16, 32).TrimEnd('\0');
+                DecodedImage? i = null;
+                try { i = BitConverter.ToInt32(ask) == 1 ? VideoPreview(source, ext, side) : PicturePreview(source, ext, side); }
+                catch (Exception e) { Paths.LogError("preview " + ext, e); }
+                source.Finish(i);
             }
-            using var f = File.Create(to);
-            f.Write(BitConverter.GetBytes(i.Width)); f.Write(BitConverter.GetBytes(i.Height)); f.Write(b);
-            return 0;
         }
         catch { return 1; }
     }
 
-    /// <summary>The same for a video that Windows has no decoder for. The file is not given, only its parts on request:
-    /// 12 bytes go out (offset, count), 4 bytes and the data come back. Offset -1 means that the picture follows.</summary>
-    static int VideoThumbnail(string ext, long length, int side)
+    static DecodedImage PicturePreview(RemoteFile source, string ext, int side)
     {
-        // Explorer waits for the answer: a damaged file must not keep it waiting forever
-        using var limit = new Timer(_ => System.Diagnostics.Process.GetCurrentProcess().Kill(), null, 20000, Timeout.Infinite);
-        try
+        var file = new byte[source.Length];
+        source.ReadExactly(file);
+        var i = ImageLoader.Load("picture" + ext, side, file: file);
+        var b = i.Pixels;
+        // Explorer expects straight alpha
+        for (var k = 0; k < b.Length; k += 4)
         {
-            using var output = Console.OpenStandardOutput();
-            using var source = new RemoteFile(Console.OpenStandardInput(), output, length);
-            using var v = new VideoThumbnailer(exact: true);
-            side = Math.Clamp(side, 16, 2560);
-            if (v.Grab(source, ext, side) is not { } g) return 1;
-            var i = new DecodedImage(g.px, g.w, g.h, g.fw, g.fh);
-            var k = (double)side / Math.Max(i.Width, i.Height);
-            int w = Math.Max(1, (int)Math.Round(i.Width * k)), h = Math.Max(1, (int)Math.Round(i.Height * k));
-            if (k < 1) i = i with { Pixels = Pixels.Resize(i.Pixels, i.Width, i.Height, w, h), Width = w, Height = h };
-            source.Finish([.. BitConverter.GetBytes(i.Width), .. BitConverter.GetBytes(i.Height), .. i.Pixels]);
-            return 0;
+            int a = b[k + 3];
+            if (a is 0 or 255) continue;
+            for (var c = k; c < k + 3; c++) b[c] = (byte)Math.Min(255, b[c] * 255 / a);
         }
-        catch { return 1; }
+        return i;
+    }
+
+    static DecodedImage? VideoPreview(RemoteFile source, string ext, int side)
+    {
+        using var v = new VideoThumbnailer(exact: true);
+        if (v.Grab(source, ext, side) is not { } g) return null;
+        var i = new DecodedImage(g.px, g.w, g.h, g.fw, g.fh);
+        var k = (double)side / Math.Max(i.Width, i.Height);
+        int w = Math.Max(1, (int)Math.Round(i.Width * k)), h = Math.Max(1, (int)Math.Round(i.Height * k));
+        return k < 1 ? i with { Pixels = Pixels.Resize(i.Pixels, i.Width, i.Height, w, h), Width = w, Height = h } : i;
     }
 
     sealed class RemoteFile(Stream input, Stream output, long length) : Stream
@@ -166,9 +175,15 @@ public static class Program
                 return n;
             }
         }
-        public void Finish(byte[] picture)
+        public void Finish(DecodedImage? i)
         {
-            lock (_lock) { _done = true; Ask(-1, picture.Length); output.Write(picture); output.Flush(); }
+            lock (_lock)
+            {
+                _done = true;
+                Ask(-1, i == null ? 0 : i.Width * i.Height * 4);
+                if (i != null) output.Write([.. BitConverter.GetBytes(i.Width), .. BitConverter.GetBytes(i.Height), .. i.Pixels.AsSpan(0, i.Width * i.Height * 4)]);
+                output.Flush();
+            }
         }
         public override int Read(byte[] b, int o, int n) => Read(b.AsSpan(o, n));
         public override long Seek(long at, SeekOrigin from)

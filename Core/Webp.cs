@@ -23,14 +23,15 @@ public static unsafe partial class Webp
 
         public int Count { get; }
 
-        public Animation(string path)
+        public Animation(string path) : this(File.ReadAllBytes(path)) { }
+
+        public Animation(ReadOnlySpan<byte> file)
         {
-            using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1);
-            var size = checked((int)f.Length);
+            var size = file.Length;
             _file = (byte*)NativeMemory.Alloc((nuint)size);
             try
             {
-                f.ReadExactly(new Span<byte>(_file, size));
+                file.CopyTo(new(_file, size));
                 int w, h, n;
                 _d = SafelightAnimOpen(_file, (nuint)size, &w, &h, &n);
                 if (_d == 0) throw new InvalidDataException("webp");
@@ -73,7 +74,7 @@ public static unsafe partial class Webp
         }
     }
 
-    /// <summary>Null for animations.</summary>
+    /// <summary>Of an animation, its first frame.</summary>
     public static DecodedImage? Load(ReadOnlySpan<byte> file, Func<int, int, double> fit, CancellationToken ct)
     {
         ColourProfile? colours = null;
@@ -81,7 +82,13 @@ public static unsafe partial class Webp
         if (file.Length < 30 || !file.Slice(8, 4).SequenceEqual("WEBP"u8)) return null;
         if (file.Slice(12, 4).SequenceEqual("VP8X"u8))
         {
-            if ((file[20] & 2) != 0) return null;
+            if ((file[20] & 2) != 0)
+            {
+                using var a = new Animation(file);
+                var k = fit(a.Width, a.Height);
+                int tw = Math.Max(1, (int)Math.Round(a.Width * k)), th = Math.Max(1, (int)Math.Round(a.Height * k));
+                return new(Pixels.Resize(a.Next().Item1, a.Width, a.Height, tw, th), tw, th, a.Width, a.Height);
+            }
             for (long at = 12; at + 8 <= file.Length;)
             {
                 var name = file.Slice((int)at, 4);

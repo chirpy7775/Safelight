@@ -69,6 +69,7 @@ public sealed partial class ShellView : UserControl
         _watchDelay.Tick += (_, _) => { _watchDelay.Stop(); if (_page == "Folders") _ = LoadFolder(false); };
         _lib.Changed += () => DispatcherQueue.TryEnqueue(() => { if (_page is "Gallery" or "Favorites") FillGallery(false); });
         Loaded += (_, _) => { _win.Passthrough(Search); ActiveGrid.FocusGrid(); };
+        _ = MatchMonitor();
         Search.SizeChanged += (_, _) => { if (IsLoaded) _win.Passthrough(Search); };
         PreviewKeyDown += (_, e) =>
         {
@@ -639,7 +640,13 @@ public sealed partial class ShellView : UserControl
         Card("Safelight 1.0", Tr("Portable: settings and cache are kept in the Data folder next to the app"), Btn(Tr("Open folder"), () => Shell.OpenFolder(Paths.App)));
     }
 
-    public void Close() { _closed = true; _load.Cancel(); _prev.Cancel(); Gallery.Stop(); FolderGrid.Stop(); _watch?.Dispose(); _lib.Dispose(); }
+    async Task MatchMonitor()
+    {
+        await PreviewCanvas.Drawn;
+        if (!_closed) PreviewCanvas.Colours = _win.Colours;
+    }
+
+    public void Close() { _closed = true; PreviewCanvas.Colours = null; _load.Cancel(); _prev.Cancel(); Gallery.Stop(); FolderGrid.Stop(); _watch?.Dispose(); _lib.Dispose(); }
 }
 
 static class Ext { public static void Apply<T>(this T t, Action<T> a) => a(t); }

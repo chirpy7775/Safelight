@@ -25,7 +25,8 @@ public static class ImageLoader
     /// <param name="box">Fit inside this square; 0 means full size.</param>
     /// <param name="cover">For a tile: the smaller side need not be larger than this.</param>
     /// <param name="room">Told how many bytes the decoding will take before it starts, and may wait. Not for JPEG and WebP: they decode small at once.</param>
-    public static DecodedImage Load(string path, int box = 0, CancellationToken ct = default, int cover = 0, Action<long>? room = null)
+    /// <param name="file">The file itself when there is no path to it: then only its name matters.</param>
+    public static DecodedImage Load(string path, int box = 0, CancellationToken ct = default, int cover = 0, Action<long>? room = null, byte[]? file = null)
     {
         ct.ThrowIfCancellationRequested();
         if (Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" or ".jpe" or ".jfif" or ".webp") room = null;
@@ -36,19 +37,19 @@ public static class ImageLoader
             var k = Math.Min(1.0, (double)(box > 0 ? box : MaxTexture) / Math.Max(w, h));
             return cover > 0 ? Math.Min(k, (double)cover / Math.Min(w, h)) : k;
         }
-        if (LoadFast(path, Fit, ct) is { } fast) return fast;
+        if (LoadFast(path, file, Fit, ct) is { } fast) return fast;
         if (room != null)
             try { NeedMagick(); var i = new MagickImageInfo(path); room((long)i.Width * i.Height * 8); }   // its own copy and ours
             catch (MagickException) { }
         room = null;
-        var d = LoadAny(path, box, ct);
+        var d = LoadAny(path, file, box, ct);
         var k = Fit(d.Width, d.Height);
         if (cover == 0 || k > 0.9) return d;
         int w = Math.Max(1, (int)Math.Round(d.Width * k)), h = Math.Max(1, (int)Math.Round(d.Height * k));
         return d with { Pixels = Pixels.Resize(d.Pixels, d.Width, d.Height, w, h), Width = w, Height = h };
     }
 
-    static DecodedImage? LoadFast(string path, Func<int, int, double> fit, CancellationToken ct)
+    static DecodedImage? LoadFast(string path, byte[]? data, Func<int, int, double> fit, CancellationToken ct)
     {
         var ext = Path.GetExtension(path).ToLowerInvariant();
         var webp = ext == ".webp";
@@ -56,6 +57,7 @@ public static class ImageLoader
         byte[]? file = null;
         try
         {
+            if (data != null) return webp ? Webp.Load(data, fit, ct) : Wic.Load(data, fit, ct);
             int length;
             using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan))
             {
@@ -71,18 +73,18 @@ public static class ImageLoader
         finally { if (file != null) System.Buffers.ArrayPool<byte>.Shared.Return(file); }
     }
 
-    static DecodedImage LoadAny(string path, int box, CancellationToken ct)
+    static DecodedImage LoadAny(string path, byte[]? file, int box, CancellationToken ct)
     {
-        if (Formats.IsRaw(path)) return LoadRaw(path, box, ct);
+        if (Formats.IsRaw(path)) return LoadRaw(path, file, box, ct);
         var wicFirst = Formats.IsWic(path);
-        try { return wicFirst ? LoadWic(path, box, ct) : LoadMagick(path, box, ct); }
+        try { return wicFirst ? LoadWic(path, file, box, ct) : LoadMagick(path, file, box, ct); }
         catch (OperationCanceledException) { throw; }
         catch (FileNotFoundException) { throw; }
         catch
         {
             // Wrong extension or a rare variant: the other decoder usually copes.
             ct.ThrowIfCancellationRequested();
-            return wicFirst ? LoadMagick(path, box, ct) : LoadWic(path, box, ct);
+            return wicFirst ? LoadMagick(path, file, box, ct) : LoadWic(path, file, box, ct);
         }
     }
 
@@ -96,9 +98,9 @@ public static class ImageLoader
 
     public static T Wait<T>(Windows.Foundation.IAsyncOperation<T> op) => op.AsTask().GetAwaiter().GetResult();
 
-    static DecodedImage LoadWic(string path, int box, CancellationToken ct)
+    static DecodedImage LoadWic(string path, byte[]? file, int box, CancellationToken ct)
     {
-        using var s = Open(path);
+        using var s = file != null ? new MemoryStream(file, false).AsRandomAccessStream() : Open(path);
         return DecodeWic(s, box, ct);
     }
 
@@ -147,17 +149,24 @@ public static class ImageLoader
         return swap ? new(data, sh, sw, h, w) : new(data, sw, sh, w, h);
     }
 
-    static DecodedImage LoadMagick(string path, int box, CancellationToken ct)
+    static MagickReadSettings From(string path, byte[]? file, MagickReadSettings s)
+    {
+        // Some formats have no signature to tell them by
+        if (file != null && MagickFormatInfo.Create(path) is { } f) s.Format = f.Format;
+        return s;
+    }
+
+    static DecodedImage LoadMagick(string path, byte[]? file, int box, CancellationToken ct)
     {
         NeedMagick();
-        var settings = new MagickReadSettings { FrameIndex = 0, FrameCount = 1 };
+        var settings = From(path, file, new() { FrameIndex = 0, FrameCount = 1 });
         var ext = Path.GetExtension(path).ToLowerInvariant();
         if (ext is ".svg" or ".svgz") { settings.BackgroundColor = MagickColors.Transparent; settings.Density = new Density(box is > 0 and < 1000 ? 96 : 288); }
         using var img = new MagickImage();
         img.Progress += (_, e) => { if (ct.IsCancellationRequested) e.Cancel = true; };
-        img.Read(path, settings);
+        if (file != null) img.Read(file, settings); else img.Read(path, settings);
         ct.ThrowIfCancellationRequested();
-        return FromMagick(img, box, ct, ext is ".avif" or ".heic" or ".heif" or ".hif" ? HdrStill.Detect(path) : HdrStill.Transfer.Sdr);
+        return FromMagick(img, box, ct, ext is ".avif" or ".heic" or ".heif" or ".hif" ? HdrStill.Detect(path, file) : HdrStill.Transfer.Sdr);
     }
 
     static DecodedImage FromMagick(MagickImage img, int box, CancellationToken ct, HdrStill.Transfer hdr = HdrStill.Transfer.Sdr)
@@ -235,13 +244,14 @@ public static class ImageLoader
 
     /// <summary>Cameras embed a finished JPEG in the raw file: showing it takes milliseconds
     /// instead of seconds of demosaicing, and matches what the camera screen showed.</summary>
-    static DecodedImage LoadRaw(string path, int box, CancellationToken ct)
+    static DecodedImage LoadRaw(string path, byte[]? file, int box, CancellationToken ct)
     {
         NeedMagick();
         try
         {
             using var ping = new MagickImage();
-            ping.Ping(path, new MagickReadSettings(new DngReadDefines { ReadThumbnail = true }));
+            var settings = From(path, file, new(new DngReadDefines { ReadThumbnail = true }));
+            if (file != null) ping.Ping(file, settings); else ping.Ping(path, settings);
             var jpeg = ping.GetProfile("dng:thumbnail")?.ToByteArray();
             if (jpeg is { Length: > 1000 } && jpeg[0] == 0xFF && jpeg[1] == 0xD8)
             {
@@ -250,7 +260,7 @@ public static class ImageLoader
                 {
                     if (img.Orientation is Orientation.Undefined or Orientation.TopLeft)
                     {
-                        var o = MetaReader.Orientation(path);
+                        var o = MetaReader.Orientation(path, file);
                         if (o > 1) img.Orientation = (Orientation)o;
                     }
                     ct.ThrowIfCancellationRequested();
@@ -260,7 +270,7 @@ public static class ImageLoader
         }
         catch (OperationCanceledException) { throw; }
         catch { }
-        return LoadMagick(path, box, ct);
+        return LoadMagick(path, file, box, ct);
     }
 
     /// <summary>JPEG, or PNG when there is transparency.</summary>
@@ -290,11 +300,11 @@ public static class HdrStill
 {
     public enum Transfer { Sdr, Pq, Hlg }
 
-    public static Transfer Detect(string path)
+    public static Transfer Detect(string path, byte[]? file = null)
     {
         try
         {
-            using var f = File.OpenRead(path);
+            using Stream f = file != null ? new MemoryStream(file, false) : File.OpenRead(path);
             var buf = new byte[(int)Math.Min(f.Length, 65536)];
             f.ReadExactly(buf);
             var at = buf.AsSpan().IndexOf("colrnclx"u8);

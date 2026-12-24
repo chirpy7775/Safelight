@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Safelight.Core;
 using Windows.Foundation;
 
 namespace Safelight.Views;
@@ -26,9 +27,23 @@ public sealed partial class ZoomCanvas : UserControl
     /// <summary>A swipe: +1 is the next picture.</summary>
     public event Action<int>? Swiped;
     public event Action? DeviceLost;
-    readonly TaskCompletionSource _drawn = new();
+    readonly TaskCompletionSource _drawn = new(TaskCreationOptions.RunContinuationsAsynchronously);
     /// <summary>The first picture is on the screen.</summary>
     public Task Drawn => _drawn.Task;
+
+    MonitorColours? _colours;
+    /// <summary>Of the window that this canvas is in.</summary>
+    public MonitorColours? Colours
+    {
+        set
+        {
+            if (_colours != null) _colours.Changed -= _c.Invalidate;
+            _colours = value;
+            if (value == null) return;
+            value.Changed += _c.Invalidate;
+            if (value.Profile != null) _c.Invalidate();
+        }
+    }
 
     public ZoomCanvas()
     {
@@ -174,10 +189,10 @@ public sealed partial class ZoomCanvas : UserControl
                 double r = Raster, w = ViewW * _z, h = ViewH * _z;
                 centre = new((float)(Math.Round((centre.X - w / 2) * r) / r + w / 2), (float)(Math.Round((centre.Y - h / 2) * r) / r + h / 2));
             }
-            e.DrawingSession.Transform = Matrix3x2.CreateScale((float)(_z * _iw / b.Width), (float)(_z * _ih / b.Height))
+            var place = Matrix3x2.CreateScale((float)(_z * _iw / b.Width), (float)(_z * _ih / b.Height))
                 * Matrix3x2.CreateRotation((float)(_a * Math.PI / 180)) * Matrix3x2.CreateTranslation(centre);
-            e.DrawingSession.DrawImage(_bmp, new Rect(-b.Width / 2.0, -b.Height / 2.0, b.Width, b.Height), new Rect(0, 0, b.Width, b.Height), 1,
-                _animating ? CanvasImageInterpolation.MultiSampleLinear : CanvasImageInterpolation.HighQualityCubic);
+            MonitorColours.Draw(e.DrawingSession, _bmp, place, new(0, 0, ActualWidth, ActualHeight),
+                _animating ? CanvasImageInterpolation.MultiSampleLinear : CanvasImageInterpolation.HighQualityCubic, _colours?.Profile);
             _drawn.TrySetResult();
         }
         catch (Exception x) when (x is ObjectDisposedException || _c.Device.IsDeviceLost(x.HResult)) { _bmp = null; }

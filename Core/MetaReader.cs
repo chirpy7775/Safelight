@@ -19,9 +19,14 @@ public static partial class MetaReader
         try { return ImageMetadataReader.ReadMetadata(path); } catch { return []; }
     }
 
-    public static int Orientation(string path)
+    static IReadOnlyList<MDirectory> Read(byte[] file)
     {
-        foreach (var d in Read(path).OfType<ExifIfd0Directory>())
+        try { return ImageMetadataReader.ReadMetadata(new MemoryStream(file, false)); } catch { return []; }
+    }
+
+    public static int Orientation(string path, byte[]? file = null)
+    {
+        foreach (var d in (file != null ? Read(file) : Read(path)).OfType<ExifIfd0Directory>())
             if (d.TryGetInt32(ExifDirectoryBase.TagOrientation, out var o)) return o;
         return 1;
     }
@@ -56,7 +61,7 @@ public static partial class MetaReader
 
     static bool Sane(DateTime t) => t.Year >= 1980 && t < DateTime.Now.AddDays(2);
 
-    static DateTime? DateFromName(string name)
+    public static DateTime? DateFromName(string name)
     {
         var m = NameDate().Match(name);
         if (!m.Success) return null;

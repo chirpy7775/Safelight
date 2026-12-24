@@ -77,6 +77,13 @@ public sealed partial class ViewerView : UserControl
         StripBtn.IsChecked = Settings.Current.ShowFilmstrip; InfoBtn.IsChecked = Settings.Current.ShowInfo;
         Loaded += (_, _) => { Focus(FocusState.Programmatic); _win.Passthrough(GalleryBtn, Tools); };
         Tools.SizeChanged += (_, _) => _win.Passthrough(GalleryBtn, Tools);
+        _ = MatchMonitor();
+    }
+
+    async Task MatchMonitor()
+    {
+        await Canvas.Drawn;
+        if (!_gone) Canvas.Colours = _win.Colours;
     }
 
     public UIElement TitleBar => Top;
@@ -673,7 +680,7 @@ public sealed partial class ViewerView : UserControl
         _show++; _cts.Cancel(); _anim?.Cancel(); _idle.Stop(); _slides.Stop(); _toast.Stop();
         foreach (var w in _work.Values.ToList()) w.Stop.Cancel();
         for (var i = 0; i < _list.Count; i++) if (Strip.TryGetElement(i) is StripCell c) c.Unbind();
-        _work.Clear(); _video?.Close(); Strip.ItemsSource = null; Canvas.SetImage(null, 0, 0);
+        _work.Clear(); _video?.Close(); Strip.ItemsSource = null; Canvas.SetImage(null, 0, 0); Canvas.Colours = null;
         foreach (var (_, r) in _ready) r.Bmp.Dispose();
         _ready.Clear();
     }

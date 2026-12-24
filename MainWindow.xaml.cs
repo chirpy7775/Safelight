@@ -17,10 +17,24 @@ public sealed partial class MainWindow : Window
     ShellView? _shell;
     ViewerView? _viewer;
     FrameworkElement[] _pass = [];
+    MonitorColours? _colours;
+    bool _noColours;
     bool _full;
 
     public nint Hwnd { get; }
     public bool HasShell => _shell != null;
+
+    /// <summary>For the pictures in this window. Asked for after the first one is on the screen: it must not wait for this.</summary>
+    public MonitorColours? Colours
+    {
+        get
+        {
+            if (_colours == null && !_noColours)
+                try { _colours = new(Hwnd, AppWindow); }
+                catch (Exception e) { _noColours = true; Paths.LogError("monitor", e); }
+            return _colours;
+        }
+    }
 
     public MainWindow(string? path)
     {
@@ -33,7 +47,7 @@ public sealed partial class MainWindow : Window
         Root.Loaded += (_, _) => ApplyTheme();
         Restore();
         Root.SizeChanged += (_, _) => UpdatePassthrough();
-        Closed += (_, _) => { SavePlacement(); _viewer?.Close(); _shell?.Close(); };
+        Closed += (_, _) => { SavePlacement(); _viewer?.Close(); _shell?.Close(); _colours?.Dispose(); _noColours = true; };
 
         if (!string.IsNullOrEmpty(path) && Directory.Exists(path)) ShowShell(path);
         else if (!string.IsNullOrEmpty(path)) { View(null, 0, path); }
