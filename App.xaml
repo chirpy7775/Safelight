@@ -42,6 +42,22 @@
         <Setter Property="AllowFocusOnInteraction" Value="False" />
       </Style>
       <Style TargetType="FontIcon" x:Key="Ico"><Setter Property="FontSize" Value="16" /></Style>
+      <!-- For what is made in code. A brush taken from the resources there belongs to the theme the app was started with, a style follows the theme -->
+      <Style TargetType="Border" x:Key="Card">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="16,12,16,12" />
+        <Setter Property="MinHeight" Value="60" />
+      </Style>
+      <Style TargetType="Border" x:Key="Tile"><Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}" /></Style>
+      <Style TargetType="Border" x:Key="SelectedFrame"><Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" /></Style>
+      <Style TargetType="Border" x:Key="CurrentFrame"><Setter Property="BorderBrush" Value="{ThemeResource FocusStrokeColorOuterBrush}" /></Style>
+      <Style TargetType="TextBlock" x:Key="Label">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+      </Style>
     </ResourceDictionary>
   </Application.Resources>
 </Application>

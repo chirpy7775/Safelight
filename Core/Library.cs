@@ -11,7 +11,7 @@ public sealed class Library : IDisposable
     /// <summary>Raised on a worker thread.</summary>
     public event Action? Changed;
 
-    const int Quiet = 1200, Longest = 10000, TooMany = 3000;
+    const int Quiet = 1200, Longest = 10000, TooMany = 3000, Prompt = 500;
 
     readonly Dictionary<string, MediaItem> _all = new(StringComparer.OrdinalIgnoreCase);   // also the lock for itself and for Items
     readonly SemaphoreSlim _one = new(1);   // one job at a time
@@ -19,7 +19,7 @@ public sealed class Library : IDisposable
     readonly Timer _soon;
     bool _lost;             // Windows could not tell everything
     long _since;            // of the first change that is still waiting
-    List<FileSystemWatcher> _watchers = [];
+    readonly Dictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
     CancellationTokenSource _cts = new();
     IReadOnlyList<string> _roots = [];
     volatile bool _closed;
@@ -29,9 +29,7 @@ public sealed class Library : IDisposable
     public void Open(IReadOnlyList<string> roots)
     {
         _roots = roots;
-        var ct = Restart();
-        // A sleeping drive or a lost network folder answers after many seconds
-        _ = Run(c => { Watch(roots, c); Scan(c); }, ct);
+        Rescan();
     }
 
     /// <summary>Reads everything again.</summary>
@@ -61,31 +59,25 @@ public sealed class Library : IDisposable
 
     // ---- changes ----
 
-    void Watch(IReadOnlyList<string> roots, CancellationToken ct)
+    void Watch(string root)
     {
-        foreach (var w in _watchers) w.Dispose();
-        _watchers = [];
-        foreach (var r in roots)
+        // Windows stops watching a drive that was disconnected
+        lock (_watchers) if (_watchers.TryGetValue(root, out var old)) { if (old.EnableRaisingEvents) return; old.Dispose(); _watchers.Remove(root); }
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            try
+            var w = new FileSystemWatcher(root)
             {
-                if (!Directory.Exists(r)) continue;
-                var w = new FileSystemWatcher(r)
-                {
-                    IncludeSubdirectories = true, InternalBufferSize = 65536,
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.Attributes
-                };
-                w.Created += (_, e) => Note(e.FullPath); w.Deleted += (_, e) => Note(e.FullPath);
-                w.Changed += (_, e) => { if (Formats.IsMedia(e.FullPath)) Note(e.FullPath); };
-                w.Renamed += (_, e) => { Note(e.OldFullPath); Note(e.FullPath); };
-                w.Error += (_, _) => { lock (_dirty) _lost = true; Note(null); };
-                w.EnableRaisingEvents = true;
-                _watchers.Add(w);
-            }
-            catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { Paths.LogError("watch", e); }
+                IncludeSubdirectories = true, InternalBufferSize = 65536,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.Attributes
+            };
+            w.Created += (_, e) => Note(e.FullPath); w.Deleted += (_, e) => Note(e.FullPath);
+            w.Changed += (_, e) => { if (Formats.IsMedia(e.FullPath)) Note(e.FullPath); };
+            w.Renamed += (_, e) => { Note(e.OldFullPath); Note(e.FullPath); };
+            w.Error += (_, _) => { lock (_dirty) _lost = true; Note(null); };
+            w.EnableRaisingEvents = true;
+            lock (_watchers) if (_closed) w.Dispose(); else _watchers[root] = w;
         }
-        if (_closed) foreach (var w in _watchers) w.Dispose();
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { Paths.LogError("watch", e); }
     }
 
     /// <summary>Waits until the changes stop, but not for ever: a download can go on for hours.</summary>
@@ -183,10 +175,26 @@ public sealed class Library : IDisposable
         return roots.Where(r => !roots.Any(o => o.Length < r.Length && r.StartsWith(o, StringComparison.OrdinalIgnoreCase))).ToList();
     }
 
+    /// <summary>A sleeping drive or a lost network folder answers after many seconds. The folders that answer at once are shown meanwhile.</summary>
     void Scan(CancellationToken ct)
     {
         Loading = true;
         var roots = Roots(_roots);
+        lock (_watchers) foreach (var r in _watchers.Keys.Except(roots, StringComparer.OrdinalIgnoreCase).ToList()) { _watchers[r].Dispose(); _watchers.Remove(r); }
+        var asked = roots.Select(r => Task.Run(() => Directory.Exists(r))).ToArray();
+        List<string> There(IEnumerable<string> of) => [.. of.Where(r => asked[roots.IndexOf(r)].Result)];
+        if (Task.WaitAll(asked, Prompt, ct)) { Read(There(roots), [], true, ct); return; }
+        var late = roots.Where((_, i) => !asked[i].IsCompleted).ToList();
+        var first = roots.Except(late).ToList();
+        Read(There(first), late, false, ct);
+        Task.WaitAll(asked, ct);
+        Read(There(late), first, true, ct);
+    }
+
+    /// <summary>Reads these folders. What is known about the others stays.</summary>
+    void Read(List<string> roots, List<string> others, bool last, CancellationToken ct)
+    {
+        foreach (var r in roots) Watch(r);
         var list = new List<MediaItem>();
         foreach (var r in roots) list.AddRange(FileScan.Media(r, true, ct));
 
@@ -200,11 +208,11 @@ public sealed class Library : IDisposable
                 if (_all.TryGetValue(m.Path, out var old) && old.Same(m)) m = list[i] = old;
                 if (!m.Read && !Cache.Fill(m, known) && !m.Offline) fresh.Add(m);
             }
-            _all.Clear();
+            foreach (var k in _all.Keys.Where(k => !others.Any(r => k.StartsWith(r, StringComparison.OrdinalIgnoreCase))).ToList()) _all.Remove(k);
             foreach (var m in list) _all[m.Path] = m;
         }
-        Publish(fresh.Count == 0, ct);
-        if (fresh.Count > 0) { ReadMeta(fresh, ct); Publish(true, ct); }
+        Publish(last && fresh.Count == 0, ct);
+        if (fresh.Count > 0) { ReadMeta(fresh, ct); Publish(last, ct); }
         // Records of deleted files. A drive that is not connected now keeps its own
         roots.RemoveAll(r => !Directory.Exists(r));
         List<string> deleted;
@@ -256,6 +264,6 @@ public sealed class Library : IDisposable
     {
         _closed = true;
         _cts.Cancel(); _soon.Dispose();
-        foreach (var w in _watchers) w.Dispose();
+        lock (_watchers) foreach (var w in _watchers.Values) w.Dispose();
     }
 }

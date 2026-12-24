@@ -49,11 +49,10 @@ public sealed partial class MediaCell : UserControl
         PointerExited += (_, _) => { _over = false; Visual(); };
         PointerCanceled += (_, _) => { _over = false; Visual(); };
         PointerCaptureLost += (_, _) => { _over = false; Visual(); };
-        ActualThemeChanged += (_, _) => Visual();
     }
 
     static double FolderIcon(double w) => Math.Clamp(w * 0.55, 28, 160);
-    static Brush Res(string k) => (Brush)Application.Current.Resources[k];
+    static readonly Style Tile = App.Look("Tile"), Chosen = App.Look("SelectedFrame"), Focused = App.Look("CurrentFrame");
 
     /// <param name="pixels">Size of the tile on the screen.</param>
     public void Bind(MediaItem m, double caption, bool selected, bool current, double pixels)
@@ -129,13 +128,13 @@ public sealed partial class MediaCell : UserControl
         _selected = selected;
         _check.IsChecked = selected;
         _frame.BorderThickness = new(selected ? 3 : current ? 2 : 0);
-        _frame.BorderBrush = Res(selected ? "AccentFillColorDefaultBrush" : "FocusStrokeColorOuterBrush");
+        _frame.Style = selected ? Chosen : Focused;
         Visual();
     }
 
     void Visual()
     {
-        _box.Background = Item?.IsFolder == true && !_over ? null : Res("ControlFillColorDefaultBrush");
+        _box.Style = Item?.IsFolder == true && !_over ? null : Tile;
         _hover.Opacity = _over ? 1 : 0;
         _check.Visibility = Item != null && (_over || _selected) ? Visibility.Visible : Visibility.Collapsed;
     }

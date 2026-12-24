@@ -125,7 +125,7 @@ public sealed partial class ViewerView : UserControl
         if (i < 0) { list.Insert(0, cur); i = 0; } else list[i] = cur;
         _list = list; _i = i;
         FillStrip();
-        Preload(1);
+        if (!_work.ContainsKey(Key(cur))) Preload(1);   // a large picture that is still being opened does it afterwards
     }
 
     public void OpenList(List<MediaItem> list, int index)
@@ -317,9 +317,9 @@ public sealed partial class ViewerView : UserControl
 
     void Preload(int dir)
     {
-        // Two ahead, one back. Of huge pictures only the nearest ones.
+        // Two ahead, one back. Of huge pictures only the nearest ones, and of those over 75 megapixels only the next one.
         var near = new[] { dir, -dir, 2 * dir }.Select(d => _i + d).Where(n => n >= 0 && n < _list.Count && !_list[n].IsVideo && !_list[n].Offline).Select(n => _list[n]);
-        if (Current is { } c && _ready.FirstOrDefault(x => x.key == Key(c)).r is { Bytes: > 80_000_000 }) near = near.Take(2);
+        if (Current is { } c && _ready.FirstOrDefault(x => x.key == Key(c)).r is { Bytes: > 80_000_000 } r) near = near.Take(r.Bytes > 300_000_000 ? 1 : 2);
         foreach (var m in near) if (Find(m) == null) _ = Decode(m).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
     }
 
@@ -381,7 +381,7 @@ public sealed partial class ViewerView : UserControl
         void Add(string label, string value, Action? click = null)
         {
             var p = new StackPanel { Spacing = 2 };
-            p.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+            p.Children.Add(new TextBlock { Text = label, Style = App.Look("Label") });
             if (click == null) p.Children.Add(new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
             else { var b = new HyperlinkButton { Content = new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap }, Padding = new(0) }; b.Click += (_, _) => click(); p.Children.Add(b); }
             InfoList.Children.Add(p);
@@ -434,11 +434,11 @@ public sealed partial class ViewerView : UserControl
         public StripCell()
         {
             IsTabStop = false;
-            _b.Child = _img; _b.Background = (Brush)Application.Current.Resources["ControlFillColorDefaultBrush"];
+            _b.Child = _img; _b.Style = App.Look("Tile");
             var g = new Grid(); g.Children.Add(_b); g.Children.Add(_play); g.Children.Add(_frame);
             Content = g;
         }
-        public void Mark(bool on) { _frame.BorderBrush = on ? (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"] : null; _b.Opacity = on ? 1 : 0.75; }
+        public void Mark(bool on) { _frame.Style = on ? App.Look("SelectedFrame") : null; _b.Opacity = on ? 1 : 0.75; }
         public async void Bind(MediaItem m, bool on)
         {
             Item = m; Mark(on);
@@ -599,7 +599,7 @@ public sealed partial class ViewerView : UserControl
             case "path": var d = new Windows.ApplicationModel.DataTransfer.DataPackage(); d.SetText(m.Path); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(d); Say(Tr("Path copied")); break;
             case "slideshow": SlideShow(); break;
             case "print": if (!Shell.Verb(m.Path, "print")) Say(Tr("Windows can’t print this format")); break;
-            case "properties": Shell.Verb(m.Path, "properties"); break;
+            case "properties": Shell.Properties(_win.Hwnd, m.Path); break;
             case "wallpaper":
                 // Windows accepts only common formats, so others are saved as JPEG in our folder.
                 var ext = Path.GetExtension(m.Path).ToLowerInvariant();

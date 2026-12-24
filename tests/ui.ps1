@@ -20,7 +20,8 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
   public struct RECT { public int L, T, R, B; }
-  public static List<IntPtr> Of(int pid) { var l = new List<IntPtr>(); EnumWindows((h, p) => { int q; GetWindowThreadProcessId(h, out q); var c = new StringBuilder(80); GetClassNameW(h, c, 80); if (q == pid && IsWindowVisible(h) && c.ToString() == "WinUIDesktopWin32WindowClass") l.Add(h); return true; }, IntPtr.Zero); return l; }
+  public static List<IntPtr> Of(int pid) { return Of(pid, "WinUIDesktopWin32WindowClass"); }
+  public static List<IntPtr> Of(int pid, string cls) { var l = new List<IntPtr>(); EnumWindows((h, p) => { int q; GetWindowThreadProcessId(h, out q); var c = new StringBuilder(80); GetClassNameW(h, c, 80); if (q == pid && IsWindowVisible(h) && c.ToString() == cls) l.Add(h); return true; }, IntPtr.Zero); return l; }
   public static string Title(IntPtr h) { var s = new StringBuilder(300); GetWindowTextW(h, s, 300); return s.ToString(); }
   public static RECT Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
   // A picture that Windows cannot open itself: four coloured quarters, not compressed
@@ -158,6 +159,22 @@ Test 'viewer' {
     Keys $h '{RIGHT}'
     Check (Looks $h 'Blue') 'the next picture did not come'
     [void](Shot $h 'viewer')
+}
+Test 'properties' {
+    Start-Process $exe "`"$pics\01 Red.jpg`""
+    $h = Titled '01 Red.jpg'; Check $h 'no window'
+    $e = Find $h 'More'; Check $e 'no menu button'
+    (As $e ([Windows.Automation.InvokePattern])).Invoke()
+    # The menu is a window of its own
+    $any = [Windows.Automation.AutomationElement]
+    $mine = New-Object Windows.Automation.PropertyCondition($any::ProcessIdProperty, (Procs)[0].Id)
+    $item = New-Object Windows.Automation.PropertyCondition($any::NameProperty, 'Properties')
+    $e = Wait { foreach ($w in $any::RootElement.FindAll('Children', $mine)) { $w.FindFirst('Descendants', $item) } }
+    Check $e 'no such line in the menu'
+    (As $e ([Windows.Automation.InvokePattern])).Invoke()
+    $w = Wait { [Win]::Of((Procs)[0].Id, '#32770') } 10; Check $w 'Windows has not shown the properties'
+    [void][Win]::PostMessageW(@($w)[0], 0x10, 0, 0)
+    Start-Sleep 1
 }
 Test 'video' {
     Start-Process $exe "`"$pics\09 clip.mp4`""

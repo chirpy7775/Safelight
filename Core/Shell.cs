@@ -16,6 +16,7 @@ public static class Shell
     }
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperationW(ref SHFILEOPSTRUCT op);
     [DllImport("shell32.dll")] static extern void SHChangeNotify(int ev, uint flags, nint a, nint b);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern bool SHObjectProperties(nint hwnd, uint type, string name, string? page);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfoW(uint a, uint b, string c, uint d);
 
     const uint MoveOp = 1, CopyOp = 2, DeleteOp = 3;
@@ -58,6 +59,8 @@ public static class Shell
     {
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = verb }); return true; } catch { return false; }
     }
+    /// <summary>The Properties window of Windows. It is not a verb of the file type, so Verb cannot open it.</summary>
+    public static bool Properties(nint hwnd, string path) => SHObjectProperties(hwnd, 2, path, null);
     public static bool SetWallpaper(string path) => SystemParametersInfoW(0x14, 0, path, 3);
 
     /// <summary>What Windows needs to give files to another program, in the same order. Files that are gone are left out;

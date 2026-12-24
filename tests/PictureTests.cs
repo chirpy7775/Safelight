@@ -64,6 +64,22 @@ public class PictureTests : Files
         }
     }
 
+    /// <summary>The decoder does not know the newest cameras, but they all put finished JPEGs into the file.</summary>
+    [Fact]
+    public void OpensTheRawOfAnUnknownCamera()
+    {
+        byte[] Jpeg(uint w, uint h) { using var i = Quarters(w, h); return i.ToByteArray(MagickFormat.Jpeg); }
+        byte[] junk = [.. Enumerable.Range(0, 5000).Select(i => (byte)(i * 7))];
+        byte[] lossless = [0xFF, 0xD8, 0xFF, 0xC3, 0, 14, 14, 0x20, 0, 0x30, 0, 2, 0, 0x11, 0, 1, 0x11, 0];   // the raw data itself
+        File.WriteAllBytes(At("a.arw"), [.. "II*\0"u8, .. junk, .. Jpeg(160, 120), .. junk, .. Jpeg(1200, 900), .. junk, .. Jpeg(2400, 1800), .. lossless, .. junk]);
+        var d = ImageLoader.Load(At("a.arw"));
+        Assert.Equal((2400, 1800, "red green blue white"), (d.Width, d.Height, Corners(d)));
+        var small = ImageLoader.Load(At("a.arw"), 256);
+        Assert.Equal((256, 192, 1200, "red green blue white"), (small.Width, small.Height, small.FullWidth, Corners(small)));
+        File.WriteAllBytes(At("b.arw"), [.. "II*\0"u8, .. junk, .. lossless, .. junk]);
+        Assert.ThrowsAny<Exception>(() => ImageLoader.Load(At("b.arw")));
+    }
+
     [Theory]
     [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)] [InlineData(6)] [InlineData(7)] [InlineData(8)]
     public void EveryOrientation(int orientation)

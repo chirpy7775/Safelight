@@ -8,11 +8,14 @@ public partial class App : Application
     readonly string[] _args;
     readonly List<MainWindow> _windows = [];
 
+    public static bool ThemeChosen { get; private set; }
+    public static Style Look(string name) => (Style)Current.Resources[name];
+
     public App(string[] args)
     {
         _args = args;
         Loc.Set(Settings.Current.Language);
-        if (Settings.Current.Theme is "Light" or "Dark") RequestedTheme = Settings.Current.Theme == "Dark" ? ApplicationTheme.Dark : ApplicationTheme.Light;
+        if (ThemeChosen = Settings.Current.Theme is "Light" or "Dark") RequestedTheme = Settings.Current.Theme == "Dark" ? ApplicationTheme.Dark : ApplicationTheme.Light;
         InitializeComponent();
         UnhandledException += (_, e) => { Paths.LogError("ui", e.Exception); e.Handled = true; };
         TaskScheduler.UnobservedTaskException += (_, e) => { Paths.LogError("task", e.Exception); e.SetObserved(); };

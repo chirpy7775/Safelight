@@ -273,8 +273,11 @@ public sealed partial class ShellView : UserControl
     async void Navigate(string path, bool history, bool syncTree = true)
     {
         var ticket = ++_navigate;
-        var (there, watch) = await Task.Run(() => Directory.Exists(path) ? (true, Watcher(path)) : (false, null));
+        var ask = Task.Run(() => Directory.Exists(path) ? (true, Watcher(path)) : (false, null));
+        if (await Task.WhenAny(ask, Task.Delay(400)) != ask && ticket == _navigate && !_closed) FolderBusy.IsActive = true;   // the drive is asleep or gone
+        var (there, watch) = await ask;
         if (ticket != _navigate || _closed) { watch?.Dispose(); return; }
+        FolderBusy.IsActive = false;
         if (!there)
         {
             path = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
@@ -449,7 +452,7 @@ public sealed partial class ShellView : UserControl
             {
                 case "openwith": Shell.OpenWith(paths[0]); break;
                 case "reveal": Shell.Reveal(paths[0]); break;
-                case "properties": Shell.Verb(paths[0], "properties"); break;
+                case "properties": Shell.Properties(_win.Hwnd, paths[0]); break;
                 case "copy" or "cut":
                     Say(Tr(a == "cut" ? "Cut: {0}" : "Copied: {0}", await Shell.CopyToClipboard(paths, a == "cut"))); break;
                 case "favorite":
@@ -567,7 +570,7 @@ public sealed partial class ShellView : UserControl
     void BuildSettings()
     {
         var l = SettingsList.Children; l.Clear();
-        void Head(string t) => l.Add(new TextBlock { Text = t, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new(0, 20, 0, 6) });
+        void Head(string t) => l.Add(new TextBlock { Text = t, Style = App.Look("BodyStrongTextBlockStyle"), Margin = new(0, 20, 0, 6) });
         TextBlock? Card(string title, string? note, FrameworkElement? c)
         {
             var g = new Grid { ColumnSpacing = 16 };
@@ -578,8 +581,7 @@ public sealed partial class ShellView : UserControl
             if (small != null) t.Children.Add(small);
             g.Children.Add(t);
             if (c != null) { c.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(c, 1); g.Children.Add(c); }
-            l.Add(new Border { Child = g, Padding = new(16, 12, 16, 12), MinHeight = 60, CornerRadius = new(6), BorderThickness = new(1),
-                Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"], BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"] });
+            l.Add(new Border { Child = g, Style = App.Look("Card") });
             return small;
         }
         async void NoteIfGone(string p, TextBlock note)
@@ -596,7 +598,7 @@ public sealed partial class ShellView : UserControl
         }
         Button Btn(string text, Action a) { var b = new Button { Content = text }; b.Click += (_, _) => a(); return b; }
 
-        l.Add(new TextBlock { Text = Tr("Settings"), Style = (Style)Application.Current.Resources["TitleTextBlockStyle"] });
+        l.Add(new TextBlock { Text = Tr("Settings"), Style = App.Look("TitleTextBlockStyle") });
 
         Head(Tr("Gallery folders"));
         foreach (var p in S.EffectiveSources)

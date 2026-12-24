@@ -253,24 +253,52 @@ public static class ImageLoader
             var settings = From(path, file, new(new DngReadDefines { ReadThumbnail = true }));
             if (file != null) ping.Ping(file, settings); else ping.Ping(path, settings);
             var jpeg = ping.GetProfile("dng:thumbnail")?.ToByteArray();
-            if (jpeg is { Length: > 1000 } && jpeg[0] == 0xFF && jpeg[1] == 0xD8)
-            {
-                using var img = new MagickImage(jpeg);
-                if (img.Width >= (box > 0 ? Math.Min(box, 600) : 1500))
-                {
-                    if (img.Orientation is Orientation.Undefined or Orientation.TopLeft)
-                    {
-                        var o = MetaReader.Orientation(path, file);
-                        if (o > 1) img.Orientation = (Orientation)o;
-                    }
-                    ct.ThrowIfCancellationRequested();
-                    return FromMagick(img, box, ct);
-                }
-            }
+            if (jpeg is { Length: > 1000 } && jpeg[0] == 0xFF && jpeg[1] == 0xD8 && FromCamera(jpeg, box > 0 ? Math.Min(box, 600) : 1500) is { } ready) return ready;
         }
         catch (OperationCanceledException) { throw; }
         catch { }
-        return LoadMagick(path, file, box, ct);
+        try { return LoadMagick(path, file, box, ct); }
+        catch (MagickException)
+        {
+            // A camera newer than the decoder: the finished JPEG can be found without knowing the camera
+            ct.ThrowIfCancellationRequested();
+            file ??= File.ReadAllBytes(path);
+            if (JpegInside(file, box > 0 ? Math.Max(box, 600) : 0) is { } at && FromCamera(file.AsSpan(at), 1) is { } found) return found;
+            throw;
+        }
+
+        DecodedImage? FromCamera(ReadOnlySpan<byte> jpeg, int least)
+        {
+            using var img = new MagickImage(jpeg);
+            if (img.Width < least) return null;
+            if (img.Orientation is Orientation.Undefined or Orientation.TopLeft)
+            {
+                var o = MetaReader.Orientation(path, file);
+                if (o > 1) img.Orientation = (Orientation)o;
+            }
+            ct.ThrowIfCancellationRequested();
+            return FromMagick(img, box, ct);
+        }
+    }
+
+    /// <summary>Where the best JPEG in a raw file begins: the largest one, for a preview the smallest that is large enough.</summary>
+    public static int? JpegInside(ReadOnlySpan<byte> b, int box)
+    {
+        (int side, int at)? best = null;
+        ReadOnlySpan<byte> start = [0xFF, 0xD8, 0xFF];
+        for (int at = 0, n; (n = b[at..].IndexOf(start)) >= 0; at++)
+        {
+            at += n;
+            // From one marker to the next up to the size of the picture. The raw data itself may be a lossless JPEG (C3), and that is not a picture yet
+            for (var p = at + 2; p + 9 < b.Length && b[p] == 0xFF && b[p + 1] is >= 0xC0 and not (0xC3 or 0xD9 or 0xDA); p += 2 + (b[p + 2] << 8 | b[p + 3]))
+            {
+                if (b[p + 1] is not (0xC0 or 0xC1 or 0xC2)) continue;
+                var side = Math.Max(b[p + 5] << 8 | b[p + 6], b[p + 7] << 8 | b[p + 8]);
+                if (b[p + 4] == 8 && b[p + 9] == 3 && (best is not { } o || (box > 0 && o.side >= box ? side >= box && side < o.side : side > o.side))) best = (side, at);
+                break;
+            }
+        }
+        return best?.at;
     }
 
     /// <summary>JPEG, or PNG when there is transparency.</summary>

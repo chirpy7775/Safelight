@@ -70,6 +70,7 @@
             </Grid>
             <Border x:Name="Splitter" Grid.Column="1" Width="8" Background="Transparent" ManipulationMode="TranslateX" />
             <v:MediaGrid x:Name="FolderGrid" Grid.Column="2" ShowNames="True" />
+            <ProgressRing x:Name="FolderBusy" Grid.Column="2" IsActive="False" IsHitTestVisible="False" />
           </Grid>
         </Grid>
 

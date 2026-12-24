@@ -132,7 +132,9 @@ public sealed partial class MainWindow : Window
     public void ApplyTheme()
     {
         var t = Settings.Current.Theme;
-        Root.RequestedTheme = t == "Light" ? ElementTheme.Light : t == "Dark" ? ElementTheme.Dark : ElementTheme.Default;
+        // Default is the theme that the app was started with. If that one was chosen in Settings, the theme of Windows has to be asked for
+        Root.RequestedTheme = t == "Light" ? ElementTheme.Light : t == "Dark" ? ElementTheme.Dark : !App.ThemeChosen ? ElementTheme.Default
+            : new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Background).R < 128 ? ElementTheme.Dark : ElementTheme.Light;
         var dark = Root.ActualTheme == ElementTheme.Dark;
         var b = AppWindow.TitleBar;
         b.PreferredTheme = dark ? TitleBarTheme.Dark : TitleBarTheme.Light;

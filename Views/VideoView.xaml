@@ -13,18 +13,18 @@
         </Grid>
         <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*">
           <StackPanel Orientation="Horizontal">
-            <Button x:Name="MuteBtn" Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Mute (M)'}" Click="Mute_Click"><FontIcon x:Name="MuteIcon" Glyph="&#xE767;" FontSize="16" /></Button>
+            <Button x:Name="MuteBtn" Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Mute (M)'}" AutomationProperties.Name="{c:T S='Mute'}" Click="Mute_Click"><FontIcon x:Name="MuteIcon" Glyph="&#xE767;" FontSize="16" /></Button>
             <Slider x:Name="Vol" Width="96" Minimum="0" Maximum="100" VerticalAlignment="Center" AllowFocusOnInteraction="False" IsTabStop="False" AutomationProperties.Name="{c:T S='Volume'}" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-            <Button Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Back 10 seconds'}" Click="Back10_Click"><FontIcon Glyph="&#xED3C;" FontSize="16" /></Button>
-            <Button x:Name="PlayBtn" Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Play / pause (Space)'}" Click="Play_Click"><FontIcon x:Name="PlayIcon" Glyph="&#xF8AE;" FontSize="18" /></Button>
-            <Button Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Forward 30 seconds'}" Click="Fwd30_Click"><FontIcon Glyph="&#xED3D;" FontSize="16" /></Button>
+            <Button Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Back 10 seconds'}" AutomationProperties.Name="{c:T S='Back 10 seconds'}" Click="Back10_Click"><FontIcon Glyph="&#xED3C;" FontSize="16" /></Button>
+            <Button x:Name="PlayBtn" Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Play / pause (Space)'}" AutomationProperties.Name="{c:T S='Play / pause'}" Click="Play_Click"><FontIcon x:Name="PlayIcon" Glyph="&#xF8AE;" FontSize="18" /></Button>
+            <Button Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Forward 30 seconds'}" AutomationProperties.Name="{c:T S='Forward 30 seconds'}" Click="Fwd30_Click"><FontIcon Glyph="&#xED3D;" FontSize="16" /></Button>
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="TracksBtn" Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Tracks and subtitles'}" Click="Tracks_Click"><FontIcon Glyph="&#xE7F0;" FontSize="16" /></Button>
-            <ToggleButton x:Name="LoopBtn" Style="{StaticResource IconToggle}" ToolTipService.ToolTip="{c:T S='Repeat'}" Click="Loop_Click"><FontIcon Glyph="&#xE8EE;" FontSize="16" /></ToggleButton>
-            <Button x:Name="SpeedBtn" Style="{StaticResource IconButton}" Width="48" ToolTipService.ToolTip="{c:T S='Speed'}" Click="Speed_Click"><TextBlock x:Name="SpeedText" Text="1×" /></Button>
+            <Button x:Name="TracksBtn" Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Tracks and subtitles'}" AutomationProperties.Name="{c:T S='Tracks and subtitles'}" Click="Tracks_Click"><FontIcon Glyph="&#xE7F0;" FontSize="16" /></Button>
+            <ToggleButton x:Name="LoopBtn" Style="{StaticResource IconToggle}" ToolTipService.ToolTip="{c:T S='Repeat'}" AutomationProperties.Name="{c:T S='Repeat'}" Click="Loop_Click"><FontIcon Glyph="&#xE8EE;" FontSize="16" /></ToggleButton>
+            <Button x:Name="SpeedBtn" Style="{StaticResource IconButton}" Width="48" ToolTipService.ToolTip="{c:T S='Speed'}" AutomationProperties.Name="{c:T S='Speed'}" Click="Speed_Click"><TextBlock x:Name="SpeedText" Text="1×" /></Button>
           </StackPanel>
         </Grid>
       </Grid>

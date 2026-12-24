@@ -157,6 +157,22 @@ public class LibraryTests : Files
     }
 
     [Fact]
+    public async Task DoesNotWaitForALostNetworkFolder()
+    {
+        Put("a.jpg");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        _lib.Open([$@"\\10.255.255.{Random.Shared.Next(1, 250)}\photos", Dir]);
+        while (Names.Length == 0 && clock.ElapsedMilliseconds < 5000) await Task.Delay(20);
+        Assert.Equal(["a.jpg"], Names);
+        // The app does not wait for it either when the list of folders changes
+        _lib.Open([Dir]);
+        await Becomes("a.jpg");
+        Put("b.jpg");
+        await Becomes("a.jpg", "b.jpg");
+        Assert.InRange(clock.ElapsedMilliseconds, 0, 10000);
+    }
+
+    [Fact]
     public async Task FolderWithADotInItsName()
     {
         _lib.Open([Dir]);

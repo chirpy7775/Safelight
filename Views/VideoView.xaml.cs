@@ -13,7 +13,7 @@ public sealed partial class VideoView : UserControl
     MpvPlayer? _p;
     nint _chain;
     bool _updating, _paused, _pausedBefore, _ended, _plain;
-    double _duration;
+    double _duration, _subPos = 100;
     long _seekHold;
     Windows.Foundation.Point _at;
     readonly DispatcherTimer _hide = new() { Interval = TimeSpan.FromSeconds(2.5) };
@@ -22,24 +22,34 @@ public sealed partial class VideoView : UserControl
     public event Action? Ended;
     public bool Failed { get; private set; }
     /// <summary>Leaves room for the viewer's own bar, which lies over the video in full screen.</summary>
-    public void LiftBar(bool on) => Bar.Margin = new(24, 0, 24, on ? 64 : 16);
+    public void LiftBar(bool on) { Bar.Margin = new(24, 0, 24, on ? 64 : 16); Subtitles(); }
     public string? Path { get; private set; }
 
     public VideoView()
     {
         InitializeComponent();
-        _hide.Tick += (_, _) => { _hide.Stop(); if (!_paused && _p != null) { Bar.Opacity = 0; Bar.IsHitTestVisible = false; } };
+        _hide.Tick += (_, _) => { _hide.Stop(); if (!_paused && _p != null) { Bar.Opacity = 0; Bar.IsHitTestVisible = false; Subtitles(); } };
         Root.PointerMoved += (_, e) => { var q = e.GetCurrentPoint(Root).Position; if (Math.Abs(q.X - _at.X) + Math.Abs(q.Y - _at.Y) > 2) Wake(); _at = q; };
         Root.PointerExited += (_, _) => { if (!_paused) { _hide.Stop(); _hide.Start(); } };
         Panel.Tapped += (_, _) => { _pausedBefore = _paused; TogglePlay(); };
         // The first click of the two has already paused or resumed the video: undo that.
         Panel.DoubleTapped += (_, _) => { if (!_plain) _p?.Set("pause", _pausedBefore); FullScreenRequested?.Invoke(); };
-        Panel.SizeChanged += (_, _) => Resize();
+        Panel.SizeChanged += (_, _) => { Resize(); Subtitles(); };
+        Bar.SizeChanged += (_, _) => Subtitles();
         Panel.CompositionScaleChanged += (_, _) => Resize();
         Seek.ValueChanged += (_, e) => { if (!_updating) { _seekHold = Environment.TickCount64; SeekTo(e.NewValue); } };
         Vol.Value = Settings.Current.Volume;
         Vol.ValueChanged += (_, e) => { Settings.Current.Volume = e.NewValue; Settings.Current.Muted = false; ApplyVolume(); };
         LoopBtn.IsChecked = Settings.Current.LoopVideo;
+    }
+
+    /// <summary>The bar would cover the subtitles at the bottom, so they stand above it while it is there.</summary>
+    void Subtitles()
+    {
+        var bar = Bar.Opacity > 0 ? Bar.ActualHeight + Bar.Margin.Bottom : 0;
+        var at = Math.Round(100 * (1 - bar / Math.Max(1, Panel.ActualHeight)));
+        if (_p == null || at < 50 || at == _subPos) return;
+        _p.Set("sub-pos", _subPos = at);
     }
 
     int PxW => (int)Math.Round(Math.Max(8, Panel.ActualWidth * Panel.CompositionScaleX));
@@ -134,6 +144,7 @@ public sealed partial class VideoView : UserControl
     {
         if (_plain) return;
         Bar.Opacity = 1; Bar.IsHitTestVisible = true;
+        Subtitles();
         _hide.Stop();
         if (!_paused && !_ended) _hide.Start();
     }
@@ -186,7 +197,7 @@ public sealed partial class VideoView : UserControl
             var cur = _p.Get(prop);
             void Add(string text, string id)
             {
-                var i = new RadioMenuFlyoutItem { Text = text, IsChecked = cur == id, GroupName = type };
+                var i = new RadioMenuFlyoutItem { Text = text, GroupName = type, IsChecked = cur == id };   // the group first, or the subtitles take the mark from the audio
                 i.Click += (_, _) => _p?.Set(prop, id);
                 sub.Items.Add(i);
             }
