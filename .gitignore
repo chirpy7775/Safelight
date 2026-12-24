@@ -6,3 +6,4 @@ dist/
 *.user
 # Downloaded by build.ps1, too large for git
 native/
+tests/out/
