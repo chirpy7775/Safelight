@@ -73,6 +73,17 @@ powershell -ExecutionPolicy Bypass -File tests\ui.ps1   # the built app: windows
 
 Build the app first. The second script presses keys in real windows, so leave the mouse and the keyboard alone for a minute; it works on a copy of the app and leaves pictures of the windows in `tests\out`. GitHub runs both on every push, together with two more tests that change settings of Windows (a monitor profile and the previews in Explorer) and therefore never run on your computer.
 
+## Releasing
+
+Raise the version in `Safelight.csproj` and `app.manifest`, commit and push it, then push a tag with the same version:
+
+```powershell
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+GitHub builds the app from this tag, runs all the tests and publishes the release with the archive, the list of commits since the last version and the text from `.github/release.md`. If a test fails or the versions differ, nothing is published. A push without a tag is built and tested in the same way, but never released.
+
 ## Keyboard shortcuts
 
 | Key | Viewer |
