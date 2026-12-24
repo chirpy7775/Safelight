@@ -54,10 +54,14 @@ public sealed partial class ViewerView : UserControl
         Canvas.DeviceLost += () => { _ready.Clear(); if (_i >= 0) DispatcherQueue.TryEnqueue(() => _ = ShowAsync(_i, 1)); };
         ZoomSlider.ValueChanged += (_, e) => { if (!_slider) Canvas.ZoomTo(Math.Pow(2, e.NewValue)); };
         Stage.PointerWheelChanged += OnWheel;
+        Bottom.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);   // without it the wheel passes through the empty places
+        Bottom.PointerWheelChanged += (_, e) => { Flip(e.GetCurrentPoint(Bottom).Properties.MouseWheelDelta); e.Handled = true; };
         Stage.PointerMoved += (_, e) => OnMove(e);
         Root.PointerMoved += (_, e) => { var q = e.GetCurrentPoint(Root).Position; if (_full && (Math.Abs(q.X - _at.X) + Math.Abs(q.Y - _at.Y) > 2)) WakeBars(q.Y); _at = q; };
         Stage.PointerExited += (_, _) => { PrevBtn.Opacity = NextBtn.Opacity = 0; };
         Root.SizeChanged += (_, _) => { NameText.MaxWidth = Math.Max(60, (ActualWidth - 260) / 2 - 70); CenterStrip(false); };
+        StripScroll.SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() => CenterStrip(false));   // the info pane takes a part of the width
+        Strip.SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() => CenterStrip(false));         // the pictures of the folder come after the first one
         PreviewKeyDown += OnKey;
         PointerPressed += (_, e) =>
         {
@@ -477,9 +481,18 @@ public sealed partial class ViewerView : UserControl
         e.Handled = true;
         if (d == 0) return;
         var video = VideoHost.Visibility == Visibility.Visible;
-        if (Settings.Current.WheelZooms == Down(VirtualKey.Control)) Go(d > 0 ? -1 : 1);
+        if (Settings.Current.WheelZooms == Down(VirtualKey.Control)) Flip(d);
         else if (video) _video?.VolumeBy(d > 0 ? 5 : -5);
         else Canvas.ZoomBy(Math.Pow(1.25, d / 120.0), p.Position);
+    }
+
+    int _turned;
+
+    /// <summary>A file for a click of the wheel. A touchpad sends many small parts of a click.</summary>
+    void Flip(int delta)
+    {
+        if (Math.Sign(delta) != Math.Sign(_turned)) _turned = 0;
+        for (_turned += delta; Math.Abs(_turned) >= 120; _turned -= 120 * Math.Sign(_turned)) Go(_turned > 0 ? -1 : 1);
     }
 
     void OnMove(PointerRoutedEventArgs e)
@@ -628,6 +641,7 @@ public sealed partial class ViewerView : UserControl
     void StripMenu_Click(object s, RoutedEventArgs e) { StripBtn.IsChecked = StripItemMenu.IsChecked; Strip_Click(s, e); }
     void Strip_Click(object s, RoutedEventArgs e) { Settings.Current.ShowFilmstrip = StripBtn.IsChecked == true; StripVisible(); DispatcherQueue.TryEnqueue(() => CenterStrip(false)); }
     void Info_Click(object s, RoutedEventArgs e) { Settings.Current.ShowInfo = InfoBtn.IsChecked == true; if (Current is { } m) _ = Info(m, _cts.Token); }
+    void InfoClose_Click(object s, RoutedEventArgs e) { InfoBtn.IsChecked = false; Info_Click(s, e); }
     void Gallery_Click(object s, RoutedEventArgs e) { if (Standalone) _win.ShowShell(); else BackRequested?.Invoke(); }
     async void Copy_Click(object s, RoutedEventArgs e) { if (Current is { } m) { try { await Shell.CopyToClipboard([m.Path]); Say(Tr("Copied")); } catch { Say(Tr("The clipboard is in use by another app")); } } }
     void Fav_Click(object s, RoutedEventArgs e)
@@ -649,7 +663,7 @@ public sealed partial class ViewerView : UserControl
         Root.Background = new SolidColorBrush(on ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.Transparent);
         RequestedTheme = on ? ElementTheme.Dark : ElementTheme.Default;
         Brush? bar = on ? new SolidColorBrush(Windows.UI.Color.FromArgb(225, 32, 32, 32)) : null;
-        Top.Background = bar; Bottom.Background = bar;
+        Top.Background = bar; Bottom.Background = bar ?? new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         StripVisible();
         if (Current is { } m) _ = Info(m, _cts.Token);
         _video?.LiftBar(on);

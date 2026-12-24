@@ -46,6 +46,7 @@ public sealed partial class ShellView : UserControl
         _folder = folder ?? S.LastFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
         Gallery.Tile = S.GalleryTile; Gallery.Mosaic = S.Mosaic; FolderGrid.Tile = S.FolderTile;
         PreviewBtn.IsChecked = S.FolderPreview; MosaicBtn.IsChecked = S.Mosaic;
+        ListBtn.IsChecked = FolderGrid.Lines = S.FolderList;
         TreeCol.Width = new(S.TreeWidth);
         foreach (var g in new[] { Gallery, FolderGrid })
         {
@@ -55,6 +56,9 @@ public sealed partial class ShellView : UserControl
             g.TileChanged += SaveTile;
         }
         FolderGrid.CurrentChanged += m => _ = ShowPreview(m);
+        // As in Explorer: the same title again turns the order round, dates and sizes begin with the largest
+        FolderGrid.SortAsked += by => { S.FolderSortDesc = S.FolderSort == by ? !S.FolderSortDesc : by is SortBy.Date or SortBy.Size; S.FolderSort = by; _ = LoadFolder(true); };
+        Tree.LayoutUpdated += WheelInTree;
         FolderGrid.FilesDropped += async (files, move) =>
         {
             if (_folder == null) return;
@@ -101,7 +105,9 @@ public sealed partial class ShellView : UserControl
         FolderHost.Visibility = PathPanel.Visibility = folders ? Visibility.Visible : Visibility.Collapsed;
         TitlePanel.Visibility = folders ? Visibility.Collapsed : Visibility.Visible;
         DeepBtn.Visibility = SortBtn.Visibility = NewFolderBtn.Visibility = PreviewBtn.Visibility = folders ? Visibility.Visible : Visibility.Collapsed;
+        ListBtn.Visibility = DeepBtn.Visibility;
         MosaicBtn.Visibility = folders ? Visibility.Collapsed : Visibility.Visible;
+        TileSlider.IsEnabled = !folders || !S.FolderList;
         if (settings) { BuildSettings(); return; }
         _tileBusy = true; TileSlider.Value = ActiveGrid.Tile; _tileBusy = false;
         if (folders) Navigate(_folder!, false);
@@ -250,19 +256,32 @@ public sealed partial class ShellView : UserControl
         {
             await Task.Delay(60);
             if (Tree.SelectedNode != node) return;
-            if (TreeList(Tree) is not { ActualHeight: > 0 } l || !l.Items.Contains(node)) continue;
+            if (Inner<ListViewBase>(Tree) is not { ActualHeight: > 0 } l || !l.Items.Contains(node)) continue;
             l.UpdateLayout();
             l.ScrollIntoView(node, ScrollIntoViewAlignment.Leading);
             return;
         }
     }
 
-    static ListViewBase? TreeList(DependencyObject o)
+    /// <summary>The list inside the tree is there only after the first layout.</summary>
+    void WheelInTree(object? s, object e)
+    {
+        if (Inner<ListViewBase>(Tree) is not { ItemsPanelRoot: { } rows } l || Inner<ScrollViewer>(l) is not { } v) return;
+        Tree.LayoutUpdated -= WheelInTree;
+        var wheel = new Wheel(() => v.VerticalOffset, () => v.ScrollableHeight, y => v.ChangeView(null, y, null, true));
+        rows.PointerWheelChanged += (_, a) => a.Handled = wheel.Turn(a.GetCurrentPoint(rows), v.ViewportHeight, 32);
+        // The very first click of the wheel does not come here when the mouse has not moved yet. Without inertia it is not smooth either; only a finger needs that
+        v.IsScrollInertiaEnabled = false;
+        PointerEventHandler who = (_, a) => v.IsScrollInertiaEnabled = a.Pointer.PointerDeviceType == PointerDeviceType.Touch;
+        v.AddHandler(PointerEnteredEvent, who, true); v.AddHandler(PointerPressedEvent, who, true);
+    }
+
+    static T? Inner<T>(DependencyObject o) where T : class
     {
         for (int i = 0, n = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(o); i < n; i++)
         {
             var c = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(o, i);
-            if ((c as ListViewBase ?? TreeList(c)) is { } l) return l;
+            if ((c as T ?? Inner<T>(c)) is { } l) return l;
         }
         return null;
     }
@@ -316,7 +335,8 @@ public sealed partial class ShellView : UserControl
         if (_folder is not { } dir) return;
         _load.Cancel();
         var ct = (_load = new CancellationTokenSource()).Token;
-        var (deep, q, before) = (_deep, Search.Text.Trim(), _files);
+        var (deep, q, before, lines, by) = (_deep, Search.Text.Trim(), _files, S.FolderList, S.FolderSort);
+        List<MediaItem> unread = [];
         try
         {
             var list = await Task.Run(() =>
@@ -327,20 +347,21 @@ public sealed partial class ShellView : UserControl
                 r.AddRange(media);
                 MediaItem.Keep(r, before);
                 media = [.. r.Where(m => !m.IsFolder)]; r.RemoveAll(m => !m.IsFolder);
-                if (deep || S.FolderSort == SortBy.Date)
+                if (deep || lines || by == SortBy.Date)
                 {
                     var known = Cache.LoadMeta(dir);
-                    var fresh = media.Where(m => !m.Read && !Cache.Fill(m, known) && !m.Offline).ToList();
-                    Parallel.ForEach(fresh, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, MetaReader.Fill);
-                    Cache.PutMeta(fresh);
+                    unread = media.Where(m => !m.Read && !Cache.Fill(m, known) && !m.Offline).ToList();
+                    // The list can be shown before the dates in it are known, unless it is sorted by them
+                    if (deep && !lines || by == SortBy.Date) { ReadDates(unread, ct); unread = []; }
                 }
-                if (deep) media = [.. media.OrderByDescending(m => m.Date)]; else FileScan.Sort(media, S.FolderSort, S.FolderSortDesc);
+                if (deep && !lines) media = [.. media.OrderByDescending(m => m.Date)]; else FileScan.Sort(media, by, S.FolderSortDesc);
                 r.AddRange(media);
                 return r;
             }, ct);
             if (ct.IsCancellationRequested) return;
             _files = list;
-            FolderGrid.Dated = deep; FolderGrid.ShowNames = !deep;
+            FolderGrid.Dated = deep && !lines; FolderGrid.ShowNames = !deep;
+            FolderGrid.ShowSort(by, S.FolderSortDesc);
             FolderGrid.EmptyMessage = q.Length > 0 ? Tr("Nothing found") : Tr("No photos or videos here");
             FolderGrid.SetItems([.. list.Where(Pass)], reset);
             if (reset)
@@ -352,9 +373,21 @@ public sealed partial class ShellView : UserControl
                 Preview.Visibility = S.FolderPreview ? Visibility.Visible : Visibility.Collapsed;
             }
             else if (FolderGrid.Current == null) PreviewText.Text = list.Any(m => !m.IsFolder) ? Count(list) : Tr("Select a photo");
+            foreach (var part in unread.Chunk(100))
+            {
+                await Task.Run(() => ReadDates(part, ct), ct);
+                if (ct.IsCancellationRequested) return;
+                FolderGrid.ShowDetails();
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { Paths.LogError("folder", e); }
+    }
+
+    static void ReadDates(IReadOnlyCollection<MediaItem> items, CancellationToken ct)
+    {
+        Parallel.ForEach(items, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, MetaReader.Fill);
+        Cache.PutMeta(items);
     }
 
     async Task ShowPreview(MediaItem? m)
@@ -518,6 +551,15 @@ public sealed partial class ShellView : UserControl
     void Search_TextChanged(AutoSuggestBox s, AutoSuggestBoxTextChangedEventArgs e) { _searchDelay.Stop(); _searchDelay.Start(); }
     void Deep_Click(object s, RoutedEventArgs e) { _deep = DeepBtn.IsChecked == true; _ = LoadFolder(true); }
     void Mosaic_Click(object s, RoutedEventArgs e) { S.Mosaic = Gallery.Mosaic = MosaicBtn.IsChecked == true; Gallery.Relayout(); }
+    void List_Click(object s, RoutedEventArgs e)
+    {
+        S.FolderList = ListBtn.IsChecked == true;
+        TileSlider.IsEnabled = !S.FolderList;
+        FolderGrid.Dated = _deep && !S.FolderList;
+        FolderGrid.Lines = S.FolderList;
+        _ = LoadFolder(false);
+        FolderGrid.FocusGrid();
+    }
     void Preview_Click(object s, RoutedEventArgs e) { S.FolderPreview = PreviewBtn.IsChecked == true; Preview.Visibility = S.FolderPreview ? Visibility.Visible : Visibility.Collapsed; _ = ShowPreview(FolderGrid.Current); }
 
     void Filter_Click(object s, RoutedEventArgs e)
@@ -623,7 +665,7 @@ public sealed partial class ShellView : UserControl
         Card(Tr("Theme"), null, theme);
         var wheel = new ComboBox { ItemsSource = new[] { Tr("Zoom"), Tr("Next / previous") }, SelectedIndex = S.WheelZooms ? 0 : 1 };
         wheel.SelectionChanged += (_, _) => { S.WheelZooms = wheel.SelectedIndex == 0; S.Save(); };
-        Card(Tr("Mouse wheel"), Tr("Hold Ctrl for the other action"), wheel);
+        Card(Tr("Mouse wheel"), Tr("Over the picture. Hold Ctrl for the other action. Over the bar below it the wheel always goes to the next or previous file"), wheel);
         Switch(Tr("Show filmstrip"), Tr("Thumbnails of the other files at the bottom of the viewer. Press F to toggle"), S.ShowFilmstrip, v => S.ShowFilmstrip = v);
         Switch(Tr("Play videos automatically"), null, S.AutoplayVideo, v => S.AutoplayVideo = v);
         Switch(Tr("Ask before deleting"), Tr("Files go to the Recycle Bin. Where there is none, Safelight always asks first"), S.ConfirmDelete, v => S.ConfirmDelete = v);

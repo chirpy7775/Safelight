@@ -9,7 +9,7 @@ namespace Safelight.Views;
 /// so the scroll bar is exact and any point of a huge gallery opens at once.</summary>
 public sealed partial class MediaLayout : VirtualizingLayout
 {
-    public const double Gap = 4, HeaderHeight = 48;
+    public const double Gap = 4, HeaderHeight = 48, LineHeight = 36;
     struct Row { public double Y, H; public int First, Count; }
 
     IReadOnlyList<object> _items = [];
@@ -23,10 +23,12 @@ public sealed partial class MediaLayout : VirtualizingLayout
     public double Tile { get; private set; } = 168;
     public double Caption { get; private set; }
     public bool Mosaic { get; private set; }
+    /// <summary>One item in a row, as in the details view of Explorer.</summary>
+    public bool Lines { get; private set; }
 
-    public void Set(IReadOnlyList<object> items, double tile, double caption, bool mosaic)
+    public void Set(IReadOnlyList<object> items, double tile, double caption, bool mosaic, bool lines)
     {
-        _items = items; Tile = tile; Caption = caption; Mosaic = mosaic;
+        _items = items; Tile = tile; Caption = caption; Mosaic = mosaic; Lines = lines;
         if (_width > 0) Build(_width);
         InvalidateMeasure();
     }
@@ -47,6 +49,13 @@ public sealed partial class MediaLayout : VirtualizingLayout
                 _x[i] = 0; _w[i] = width; _rowOf[i] = _rows.Count;
                 _rows.Add(new Row { Y = y, H = HeaderHeight, First = i, Count = 1 });
                 y += HeaderHeight; i++;
+                continue;
+            }
+            if (Lines)
+            {
+                _x[i] = 0; _w[i] = width; _rowOf[i] = _rows.Count;
+                _rows.Add(new Row { Y = y, H = LineHeight, First = i, Count = 1 });
+                y += LineHeight; i++;
                 continue;
             }
             int first = i; double h;

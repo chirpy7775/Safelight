@@ -27,6 +27,23 @@ public sealed partial class MediaGrid : UserControl
     public bool ShowNames { get; set; }
     public bool Mosaic { get; set; }
     public bool Dated { get; set; }
+    /// <summary>Lines with the date, the type and the size instead of tiles.</summary>
+    public bool Lines
+    {
+        get => _lines;
+        set
+        {
+            if (value == _lines) return;
+            var keep = Current is { } c && _live.ContainsKey(_cur) ? c : TopItem();
+            _lines = value;
+            Heads.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            Rebuild();
+            if (keep == null) return;
+            // The new rows are measured first
+            DispatcherQueue.TryEnqueue(() => { Scroll.UpdateLayout(); if (_items.IndexOf(keep) is var i and >= 0) JumpTo(_layout.OffsetOf(i) - 60); });
+        }
+    }
+    bool _lines;
 
     public event Action<MediaItem>? Opened;
     public event Action? SelectionChanged;
@@ -35,10 +52,17 @@ public sealed partial class MediaGrid : UserControl
     /// <summary>Delete, copy, rename and the like, handled by the page.</summary>
     public event Action<string>? Action;
     public event Action<IReadOnlyList<string>, bool>? FilesDropped;
+    /// <summary>A click on the title of a column.</summary>
+    public event Action<SortBy>? SortAsked;
+
+    readonly Wheel _wheel;
+    readonly Dictionary<SortBy, FontIcon> _arrows = [];
 
     public MediaGrid()
     {
         InitializeComponent();
+        _wheel = new(() => Scroll.VerticalOffset, () => Scroll.ScrollableHeight, JumpTo);
+        BuildHeads();
         Rep.Layout = _layout;
         Rep.ItemTemplate = new Factory(this);
         Rep.ElementPrepared += (_, e) => { if (e.Element is MediaCell c) { c.Index = e.Index; _live[e.Index] = c; } };
@@ -68,6 +92,43 @@ public sealed partial class MediaGrid : UserControl
         SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(Labels);
     }
 
+    void BuildHeads()
+    {
+        foreach (var (by, text, column) in new[] { (SortBy.Name, Tr("Name"), 2), (SortBy.Date, Tr("Date"), 3), (SortBy.Type, Tr("Type"), 4), (SortBy.Size, Tr("Size"), 5) })
+        {
+            var arrow = _arrows[by] = new FontIcon { FontSize = 8, Visibility = Visibility.Collapsed };
+            var inside = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            inside.Children.Add(new TextBlock { Text = text, Style = App.Look("Label") }); inside.Children.Add(arrow);
+            var right = by == SortBy.Size;
+            var b = new Button
+            {
+                Content = inside, Style = App.Look("IconButton"), Width = double.NaN, Height = 28, Padding = new(4, 0, 4, 0), IsTabStop = false,
+                Margin = right ? new(0, 0, 8, 0) : new(by == SortBy.Name ? 0 : -4, 0, 0, 0), HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, text);
+            b.Click += (_, _) => { SortAsked?.Invoke(by); FocusGrid(); };
+            Grid.SetColumn(b, column); Heads.Children.Add(b);
+        }
+        MediaCell.SetColumns(Heads, 1000);
+        Heads.SizeChanged += (_, e) => MediaCell.SetColumns(Heads, e.NewSize.Width);
+    }
+
+    /// <summary>The arrow at the column the list is sorted by.</summary>
+    public void ShowSort(SortBy by, bool desc)
+    {
+        foreach (var (k, a) in _arrows) { a.Visibility = k == by ? Visibility.Visible : Visibility.Collapsed; a.Glyph = desc ? "\uE70D" : "\uE70E"; }
+    }
+
+    double Caption => ShowNames ? 28 : 0;
+    void Fit() => _layout.Set(_items, _tile, Caption, Mosaic, Lines);
+    void JumpTo(double y) => Scroll.ScrollTo(0, Math.Max(0, y), new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
+
+    MediaItem? TopItem()
+    {
+        var top = _layout.IndexAt(Scroll.VerticalOffset);
+        return top >= 0 && top < _items.Count ? _items[top] as MediaItem ?? (top + 1 < _items.Count ? _items[top + 1] as MediaItem : null) : null;
+    }
+
     static bool Down(VirtualKey k) => InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(CoreVirtualKeyStates.Down);
     static bool Ctrl => Down(VirtualKey.Control);
     static bool Shift => Down(VirtualKey.Shift);
@@ -94,13 +155,13 @@ public sealed partial class MediaGrid : UserControl
         var items = Group();
         if (!resetScroll && items.SequenceEqual(_items))
         {
-            if (Mosaic) _layout.Set(_items, _tile, ShowNames ? 28 : 0, Mosaic);   // the sizes may have become known
+            if (Mosaic) Fit();   // the sizes may have become known
             Empty.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             SelectionChanged?.Invoke();
             return;
         }
         Show(items);
-        if (resetScroll) { _sel.Clear(); _cur = _anchor = -1; Scroll.ScrollTo(0, 0, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled)); }
+        if (resetScroll) { _sel.Clear(); _cur = _anchor = -1; JumpTo(0); }
         else
         {
             var there = source.Select(m => m.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -138,7 +199,7 @@ public sealed partial class MediaGrid : UserControl
     void Show(List<object> list)
     {
         _items = list;
-        _layout.Set(_items, _tile, ShowNames ? 28 : 0, Mosaic);
+        Fit();
         _live.Clear();
         Rep.ItemsSource = _items;
         Empty.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -159,20 +220,19 @@ public sealed partial class MediaGrid : UserControl
     public void Relayout()
     {
         // Keep the photo at the top of the screen in place when the tile size changes.
-        var top = _layout.IndexAt(Scroll.VerticalOffset);
-        var keep = top >= 0 && top < _items.Count ? _items[top] as MediaItem ?? (top + 1 < _items.Count ? _items[top + 1] as MediaItem : null) : null;
+        var keep = TopItem();
         if (Dated && _byMonth != _tile < 120) Rebuild();
-        else _layout.Set(_items, _tile, ShowNames ? 28 : 0, Mosaic);
+        else Fit();
         if (keep != null && Scroll.VerticalOffset > 60)
         {
             var i = _items.IndexOf(keep);
-            DispatcherQueue.TryEnqueue(() => Scroll.ScrollTo(0, _layout.OffsetOf(i), new ScrollingScrollOptions(ScrollingAnimationMode.Disabled)));
+            DispatcherQueue.TryEnqueue(() => JumpTo(_layout.OffsetOf(i)));
         }
         foreach (var c in _live.Values) c.Sharpen(Pixels);
         DispatcherQueue.TryEnqueue(Labels);
     }
 
-    double Pixels => _tile * (XamlRoot?.RasterizationScale ?? 1);
+    double Pixels => (Lines ? MediaLayout.LineHeight : _tile) * (XamlRoot?.RasterizationScale ?? 1);
 
     Microsoft.UI.Xaml.Controls.Primitives.IScrollController? _plainBar;
 
@@ -217,9 +277,12 @@ public sealed partial class MediaGrid : UserControl
 
     public void Repaint()
     {
-        foreach (var (i, c) in _live) if (i < _items.Count && _items[i] is MediaItem m) c.Bind(m, ShowNames ? 28 : 0, _sel.Contains(m.Path), i == _cur, Pixels);
+        foreach (var (i, c) in _live) if (i < _items.Count && _items[i] is MediaItem m) c.Bind(m, Caption, Lines, _sel.Contains(m.Path), i == _cur, Pixels);
         SelectionChanged?.Invoke();
     }
+
+    /// <summary>The dates of the photos have been read.</summary>
+    public void ShowDetails() { foreach (var c in _live.Values) c.Details(); }
 
     void Marks()
     {
@@ -234,8 +297,8 @@ public sealed partial class MediaGrid : UserControl
         if (scroll)
         {
             var r = _layout.RectOf(i); double top = Scroll.VerticalOffset, h = Scroll.ViewportHeight;
-            if (r.Y < top + 8) Scroll.ScrollTo(0, Math.Max(0, r.Y - (i <= 1 ? MediaLayout.HeaderHeight : 8)), new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
-            else if (r.Bottom + 8 > top + h) Scroll.ScrollTo(0, r.Bottom + 8 - h, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
+            if (r.Y < top + 8) JumpTo(r.Y - (i <= 1 ? MediaLayout.HeaderHeight : 8));
+            else if (r.Bottom + 8 > top + h) JumpTo(r.Bottom + 8 - h);
         }
         CurrentChanged?.Invoke(Current);
     }
@@ -314,8 +377,9 @@ public sealed partial class MediaGrid : UserControl
 
     void OnWheel(object s, PointerRoutedEventArgs e)
     {
-        if (!Ctrl) return;
+        if (!Ctrl) { if (!e.Handled) e.Handled = _wheel.Turn(e.GetCurrentPoint(Root), Scroll.ViewportHeight, Lines ? MediaLayout.LineHeight : 48); return; }
         e.Handled = true;
+        if (Lines) return;
         Tile *= e.GetCurrentPoint(Root).Properties.MouseWheelDelta > 0 ? 1.15 : 1 / 1.15;
         TileChanged?.Invoke(_tile);
     }
@@ -323,7 +387,7 @@ public sealed partial class MediaGrid : UserControl
     void OnKey(object s, KeyRoutedEventArgs e)
     {
         int dx = 0, dy = 0;
-        var page = Math.Max(1, (int)(Scroll.ViewportHeight / (_tile + 4)) - 1);
+        var page = Math.Max(1, (int)(Scroll.ViewportHeight / (Lines ? MediaLayout.LineHeight : _tile + 4)) - 1);
         switch (e.Key)
         {
             case VirtualKey.Left: dx = -1; break;
@@ -404,7 +468,7 @@ public sealed partial class MediaGrid : UserControl
                 c.DragStarting += (s, e) => g.OnDragStarting((MediaCell)s, e);
                 c.Checked += (x, on) => { if (x.Item is not { } i) return; if (on) g._sel.Add(i.Path); else g._sel.Remove(i.Path); g._anchor = x.Index; g.SetCurrent(x.Index, false); g.Marks(); };
             }
-            c.Bind(m, g.ShowNames ? 28 : 0, g._sel.Contains(m.Path), g.Current == m, g.Pixels);
+            c.Bind(m, g.Caption, g.Lines, g._sel.Contains(m.Path), g.Current == m, g.Pixels);
             return c;
         }
 

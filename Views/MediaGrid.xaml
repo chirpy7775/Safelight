@@ -1,10 +1,11 @@
 <UserControl x:Class="Safelight.Views.MediaGrid" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <Grid x:Name="Root" Background="Transparent" ColumnDefinitions="*,Auto" AllowDrop="True">
-    <ScrollView x:Name="Scroll" Padding="20,0,12,24" IsTabStop="True" UseSystemFocusVisuals="False" VerticalScrollBarVisibility="Auto">
+  <Grid x:Name="Root" Background="Transparent" ColumnDefinitions="*,Auto" RowDefinitions="Auto,*" AllowDrop="True">
+    <Grid x:Name="Heads" Height="32" Margin="20,0,12,0" Visibility="Collapsed" />
+    <ScrollView x:Name="Scroll" Grid.Row="1" IgnoredInputKinds="MouseWheel" Padding="20,0,12,24" IsTabStop="True" UseSystemFocusVisuals="False" VerticalScrollBarVisibility="Auto">
       <ItemsRepeater x:Name="Rep" HorizontalAlignment="Stretch" VerticalCacheLength="1.5" />
     </ScrollView>
-    <AnnotatedScrollBar x:Name="Dates" Grid.Column="1" Visibility="Collapsed" Margin="0,4,4,8" />
-    <StackPanel x:Name="Empty" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
+    <AnnotatedScrollBar x:Name="Dates" Grid.Row="1" Grid.Column="1" Visibility="Collapsed" Margin="0,4,4,8" />
+    <StackPanel x:Name="Empty" Grid.Row="1" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
       <FontIcon Glyph="&#xE8B9;" FontSize="48" Opacity="0.5" />
       <TextBlock x:Name="EmptyText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="420" />
     </StackPanel>

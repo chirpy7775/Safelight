@@ -58,7 +58,6 @@
       <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
         <ToggleButton x:Name="StripBtn" Style="{StaticResource IconToggle}" Click="Strip_Click" ToolTipService.ToolTip="{c:T S='Filmstrip (F)'}" AutomationProperties.Name="{c:T S='Filmstrip'}"><FontIcon Glyph="&#xE8B2;" FontSize="16" /></ToggleButton>
         <Button x:Name="FavBtn" Style="{StaticResource IconButton}" Click="Fav_Click" ToolTipService.ToolTip="{c:T S='Favorites'}" AutomationProperties.Name="{c:T S='Favorites'}"><FontIcon x:Name="FavIcon" Glyph="&#xEB51;" FontSize="16" /></Button>
-        <ToggleButton x:Name="InfoBtn" Style="{StaticResource IconToggle}" Click="Info_Click" ToolTipService.ToolTip="{c:T S='File info (I)'}" AutomationProperties.Name="{c:T S='File info'}"><FontIcon Glyph="&#xE946;" FontSize="16" /></ToggleButton>
         <TextBlock x:Name="StatusText" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
@@ -73,6 +72,7 @@
           <Slider x:Name="ZoomSlider" Width="120" Minimum="-3.4" Maximum="4" StepFrequency="0.01" IsThumbToolTipEnabled="False" VerticalAlignment="Center" AllowFocusOnInteraction="False" IsTabStop="False" AutomationProperties.Name="{c:T S='Zoom'}" />
           <Button Style="{StaticResource IconButton}" Click="ZoomIn_Click" ToolTipService.ToolTip="{c:T S='Zoom in (Ctrl++)'}" AutomationProperties.Name="{c:T S='Zoom in'}"><FontIcon Glyph="&#xE8A3;" FontSize="16" /></Button>
         </StackPanel>
+        <ToggleButton x:Name="InfoBtn" Style="{StaticResource IconToggle}" Click="Info_Click" ToolTipService.ToolTip="{c:T S='File info (I)'}" AutomationProperties.Name="{c:T S='File info'}"><FontIcon Glyph="&#xE946;" FontSize="16" /></ToggleButton>
         <Button Style="{StaticResource IconButton}" Click="Full_Click" ToolTipService.ToolTip="{c:T S='Full screen (F11)'}" AutomationProperties.Name="{c:T S='Full screen'}"><FontIcon x:Name="FullIcon" Glyph="&#xE740;" FontSize="16" /></Button>
       </StackPanel>
     </Grid>
@@ -80,6 +80,7 @@
     <Border x:Name="InfoPane" Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" Width="320" Margin="0,0,8,0" Visibility="Collapsed" CornerRadius="8" Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
       <Grid RowDefinitions="Auto,*">
         <TextBlock Text="{c:T S='Info'}" Style="{StaticResource SubtitleTextBlockStyle}" Margin="16,12" />
+        <Button Style="{StaticResource IconButton}" Click="InfoClose_Click" Margin="0,8,8,0" HorizontalAlignment="Right" VerticalAlignment="Top" ToolTipService.ToolTip="{c:T S='Close (I)'}" AutomationProperties.Name="{c:T S='Close info'}"><FontIcon Glyph="&#xE711;" FontSize="12" /></Button>
         <ScrollViewer Grid.Row="1"><StackPanel x:Name="InfoList" Spacing="14" Padding="16,4,16,16" /></ScrollViewer>
       </Grid>
     </Border>

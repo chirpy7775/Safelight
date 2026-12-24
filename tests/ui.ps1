@@ -257,6 +257,35 @@ Test 'folders' {
     Check (Find $h 'purple.jpg') 'the new file did not appear'
     [void](Shot $h 'folders moved')
 }
+Test 'list' {
+    $dir = "$work\list"
+    New-Item -ItemType Directory "$dir\inside" | Out-Null
+    foreach ($n in 1..60) { Picture ("$dir\{0:00}.jpg" -f $n) 'Red' (200 + 10 * $n) 300 }
+    Given @{ StartPage = 'Folders'; LastFolder = $dir; FolderList = $true }
+    Start-Process $exe
+    $h = Titled 'Safelight'; Check $h 'no window'
+    function Line([string]$Name) { (Find $h $Name).Current.BoundingRectangle }
+    $a = Line '01.jpg'; $b = Line '02.jpg'
+    Check ($a.X -eq $b.X -and $a.Width -gt 5 * $a.Height -and $b.Y -eq $a.Y + $a.Height) "not a list: $a, $b"
+    Check (Find $h 'JPG') 'no type'
+    Start-Sleep 2
+    [void](Shot $h 'list')
+
+    # One click of the wheel is three lines, and the list does not glide on
+    [void][Win]::SetForegroundWindow($h)
+    [void][Win]::SetCursorPos($a.X + 200, $a.Y + $a.Height * 2.5); Start-Sleep -Milliseconds 300
+    $was = (Line '09.jpg').Y
+    [Win]::mouse_event(0x800, 0, 0, -120, [IntPtr]::Zero)
+    Check (Wait { (Line '09.jpg').Y -eq $was - 3 * $a.Height } 3) "moved by $($was - (Line '09.jpg').Y), a line is $($a.Height)"
+    Start-Sleep -Milliseconds 500
+    Check ((Line '09.jpg').Y -eq $was - 3 * $a.Height) 'it goes on moving'
+
+    # The largest first, folders stay on top
+    (As (Find $h 'Size') ([Windows.Automation.InvokePattern])).Invoke()
+    Check (Wait { (Line '60.jpg').Y -eq (Line 'inside').Y + $a.Height } 5) 'not sorted by size'
+    (As (Find $h 'List') ([Windows.Automation.TogglePattern])).Toggle()
+    Check (Wait { (Line '60.jpg').Height -gt 2 * $a.Height } 5) 'the tiles are not back'
+}
 Test 'gallery follows' {
     $dir = "$work\follows"
     New-Item -ItemType Directory $dir | Out-Null

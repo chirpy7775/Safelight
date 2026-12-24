@@ -43,6 +43,7 @@
               <Button x:Name="NewFolderBtn" Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='New folder'}" AutomationProperties.Name="{c:T S='New folder'}" Click="NewFolder_Click"><FontIcon Glyph="&#xE8F4;" FontSize="16" /></Button>
               <ToggleButton x:Name="PreviewBtn" Style="{StaticResource IconToggle}" ToolTipService.ToolTip="{c:T S='Preview'}" AutomationProperties.Name="{c:T S='Preview'}" Click="Preview_Click"><FontIcon Glyph="&#xE8FF;" FontSize="16" /></ToggleButton>
               <ToggleButton x:Name="MosaicBtn" Style="{StaticResource IconToggle}" ToolTipService.ToolTip="{c:T S='Mosaic: photos are not cropped'}" AutomationProperties.Name="{c:T S='Mosaic'}" Click="Mosaic_Click"><FontIcon Glyph="&#xF0E2;" FontSize="16" /></ToggleButton>
+              <ToggleButton x:Name="ListBtn" Style="{StaticResource IconToggle}" ToolTipService.ToolTip="{c:T S='List with dates and sizes'}" AutomationProperties.Name="{c:T S='List'}" Click="List_Click"><FontIcon Glyph="&#xE8FD;" FontSize="16" /></ToggleButton>
               <Slider x:Name="TileSlider" Width="110" Minimum="72" Maximum="420" IsThumbToolTipEnabled="False" VerticalAlignment="Center" Margin="8,0" ToolTipService.ToolTip="{c:T S='Tile size (Ctrl+wheel)'}" AutomationProperties.Name="{c:T S='Tile size'}" />
             </StackPanel>
             <StackPanel x:Name="SelTools" Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Visibility="Collapsed">

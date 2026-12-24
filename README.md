@@ -7,12 +7,14 @@ A portable photo and video viewer for Windows with a native Windows 11 look.
 It covers three ways of looking at pictures in one app:
 
 - **Viewer.** Open a file, flip through the rest of the folder with the arrow keys, press Esc to close. If the folder is open in File Explorer, the order of files is the same as there.
-- **Folders.** A folder tree, thumbnails with file names and a preview pane, plus copy, move, rename and delete to the Recycle Bin.
+- **Folders.** A folder tree, thumbnails with file names or a list with dates and sizes, and a preview pane, plus copy, move, rename and delete to the Recycle Bin.
 - **Gallery.** All photos and videos from the chosen folders and their subfolders in one timeline, sorted by the date they were taken, like the gallery on a phone.
 
-| Viewer | Folders | Video |
-|---|---|---|
-| ![A photo in the viewer with the filmstrip below](docs/viewer.jpg) | ![The folder tree, thumbnails and the preview pane](docs/folders.jpg) | ![A video with its controls and the info pane](docs/video.jpg) |
+| Viewer | Video |
+|---|---|
+| ![A photo in the viewer with the filmstrip below](docs/viewer.jpg) | ![A video with its controls and the info pane](docs/video.jpg) |
+| **Folders** | **Folders as a list** |
+| ![The folder tree, thumbnails and the preview pane](docs/folders.jpg) | ![The same folder as a list with dates, types and sizes](docs/list.jpg) |
 
 There is no editor: the only change Safelight makes to a picture is lossless rotation of JPEG files.
 
@@ -89,6 +91,8 @@ Build the app first. The second script presses keys in real windows, so leave th
 | Ctrl+← / Ctrl+→ | Seek 5 seconds in a video |
 | ↑ / ↓, M | Volume and mute in a video |
 | Click / double click on a video | Hide or show the controls / full screen |
+| Wheel over the picture | Zoom, or the volume in a video. Can be switched to previous / next file in Settings |
+| Wheel over the bottom bar | Previous / next file |
 
 ## Source layout
 

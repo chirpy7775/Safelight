@@ -54,6 +54,8 @@
       <Style TargetType="Border" x:Key="Tile"><Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}" /></Style>
       <Style TargetType="Border" x:Key="SelectedFrame"><Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" /></Style>
       <Style TargetType="Border" x:Key="CurrentFrame"><Setter Property="BorderBrush" Value="{ThemeResource FocusStrokeColorOuterBrush}" /></Style>
+      <Style TargetType="Border" x:Key="LineHover"><Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" /></Style>
+      <Style TargetType="Border" x:Key="LineSelected"><Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" /></Style>
       <Style TargetType="TextBlock" x:Key="Label">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />

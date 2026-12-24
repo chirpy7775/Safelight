@@ -22,6 +22,8 @@ public sealed class Settings
     public double FolderTile { get; set; } = 168;
     public SortBy FolderSort { get; set; } = SortBy.Name;
     public bool FolderSortDesc { get; set; }
+    /// <summary>Lines with the date and the size instead of tiles.</summary>
+    public bool FolderList { get; set; }
     public bool FolderPreview { get; set; } = true;
     public double TreeWidth { get; set; } = 280;
     public string? LastFolder { get; set; }
