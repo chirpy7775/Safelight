@@ -41,6 +41,7 @@ public static class Shell
     public static Task<List<string>> Recycle(nint hwnd, IEnumerable<string> p) => Sta(() => RecycleBin.Delete(hwnd, p));
     /// <summary>Past the Recycle Bin: only after the user has agreed to exactly that.</summary>
     public static Task<bool> DeleteForever(nint hwnd, IEnumerable<string> p) => Op(hwnd, DeleteOp, p, null, NoConfirm);
+    /// <summary>False when the user has stopped it or some files could not be copied.</summary>
     public static Task<bool> CopyTo(nint hwnd, IEnumerable<string> p, string dir)
     {
         var l = p.ToList();
@@ -57,18 +58,29 @@ public static class Shell
     {
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = verb }); return true; } catch { return false; }
     }
-    public static void SetWallpaper(string path) => SystemParametersInfoW(0x14, 0, path, 3);
+    public static bool SetWallpaper(string path) => SystemParametersInfoW(0x14, 0, path, 3);
 
-    /// <summary>Puts files on the clipboard so that they paste into Explorer, and a picture into editors.</summary>
-    public static async Task CopyToClipboard(IReadOnlyList<string> paths, bool cut = false)
+    /// <summary>What Windows needs to give files to another program, in the same order. Files that are gone are left out;
+    /// any other trouble is an error, because giving only a part of the files without a word could cost the rest.</summary>
+    public static Task<List<IStorageItem>> Items(IReadOnlyList<string> paths) => Task.Run(async () =>
     {
-        var items = new List<IStorageItem>();
-        foreach (var p in paths)
+        var r = new IStorageItem?[paths.Count];
+        await Parallel.ForAsync(0, paths.Count, new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (i, _) =>
         {
-            try { items.Add(Directory.Exists(p) ? await StorageFolder.GetFolderFromPathAsync(p) : await StorageFile.GetFileFromPathAsync(p)); } catch { }
-        }
+            var p = paths[i];
+            try { r[i] = Directory.Exists(p) ? await StorageFolder.GetFolderFromPathAsync(p) : await StorageFile.GetFileFromPathAsync(p); }
+            catch (Exception) when (!File.Exists(p) && !Directory.Exists(p)) { }
+        });
+        return r.OfType<IStorageItem>().ToList();
+    });
+
+    /// <summary>Puts files on the clipboard so that they paste into Explorer, and a picture into editors. Returns how many files are there.</summary>
+    public static async Task<int> CopyToClipboard(IReadOnlyList<string> paths, bool cut = false)
+    {
+        var items = await Items(paths);
+        if (items.Count == 0) throw new FileNotFoundException(Loc.Tr("The file has been deleted or moved"));
         var d = new DataPackage { RequestedOperation = cut ? DataPackageOperation.Move : DataPackageOperation.Copy };
-        if (items.Count > 0) d.SetStorageItems(items);
+        d.SetStorageItems(items);
         if (paths.Count == 1 && !cut && Formats.IsImage(paths[0]))
         {
             try
@@ -83,16 +95,16 @@ public static class Shell
         }
         Clipboard.SetContent(d);
         Clipboard.Flush();
+        return items.Count;
     }
 
-    public static async Task<bool> Paste(nint hwnd, string dir)
+    /// <summary>The files on the clipboard and whether they were cut.</summary>
+    public static async Task<(List<string> files, bool move)> Clipped()
     {
         var v = Clipboard.GetContent();
-        if (!v.Contains(StandardDataFormats.StorageItems)) return false;
+        if (!v.Contains(StandardDataFormats.StorageItems)) return ([], false);
         var items = (await v.GetStorageItemsAsync()).Select(i => i.Path).Where(p => p.Length > 0).ToList();
-        if (items.Count == 0) return false;
-        return v.RequestedOperation.HasFlag(DataPackageOperation.Move) && !v.RequestedOperation.HasFlag(DataPackageOperation.Copy)
-            ? await MoveTo(hwnd, items, dir) : await CopyTo(hwnd, items, dir);
+        return (items, v.RequestedOperation.HasFlag(DataPackageOperation.Move) && !v.RequestedOperation.HasFlag(DataPackageOperation.Copy));
     }
 
     // ---- file associations: optional, only on the user's button ----

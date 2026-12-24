@@ -20,8 +20,15 @@ public sealed partial class ViewerView : UserControl
     int _i = -1, _show;
     CancellationTokenSource _cts = new();
     readonly LinkedList<(string key, Ready r)> _ready = [];
-    readonly Dictionary<string, (Task<Ready> Task, CancellationTokenSource Stop)> _work = [];
-    static readonly SemaphoreSlim Decoders = new(3);
+    readonly Dictionary<string, Work> _work = [];
+    static readonly SemaphoreSlim Decoders = new(3);   // for the neighbours; the picture that is waited for goes past the queue
+
+    sealed class Work
+    {
+        public Task<Ready> Task = null!;
+        public readonly CancellationTokenSource Stop = new();
+        public readonly TaskCompletionSource Hurry = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
     VideoView? _video;
     CancellationTokenSource? _anim;
     readonly DispatcherTimer _idle = new() { Interval = TimeSpan.FromSeconds(2) }, _slides = new() { Interval = TimeSpan.FromSeconds(4) }, _toast = new() { Interval = TimeSpan.FromSeconds(2) };
@@ -96,6 +103,7 @@ public sealed partial class ViewerView : UserControl
     {
         // The neighbours do not slow down the first picture
         await Task.WhenAny(Canvas.Drawn, Task.Delay(m.IsVideo ? 100 : 700));
+        if (_gone) return;
         var dir = Path.GetDirectoryName(m.Path)!;
         var list = await Task.Run(() =>
         {
@@ -104,6 +112,7 @@ public sealed partial class ViewerView : UserControl
             FileScan.Sort(l, order.Item1, order.Item2);
             return l;
         });
+        if (_gone) return;
         var cur = Current ?? m;
         var i = list.FindIndex(x => string.Equals(x.Path, cur.Path, StringComparison.OrdinalIgnoreCase));
         if (i < 0) { list.Insert(0, cur); i = 0; } else list[i] = cur;
@@ -174,7 +183,7 @@ public sealed partial class ViewerView : UserControl
             else
             {
                 // The thumbnail appears instantly and is replaced by the full picture.
-                var full = Decode(m);
+                var full = Decode(m, true);
                 Thumb? t = null;
                 if (!full.IsCompleted)
                 {
@@ -199,7 +208,7 @@ public sealed partial class ViewerView : UserControl
             }
             Status();
             _ = Info(m, ct);
-            _ = Animate(m, ticket);
+            _ = Animate(m, ticket, ct);
             Preload(dir);
         }
         catch (OperationCanceledException) { }
@@ -224,19 +233,24 @@ public sealed partial class ViewerView : UserControl
     }
 
     /// <summary>A picture that is being decoded already, as a neighbour of the last one, is not started again.</summary>
-    Task<Ready> Decode(MediaItem m)
+    Task<Ready> Decode(MediaItem m, bool now = false)
     {
         if (Find(m) is { } hit) return Task.FromResult(hit);
         var key = Key(m);
-        if (_work.TryGetValue(key, out var w)) return w.Task;
-        var stop = new CancellationTokenSource();
-        var t = Decode(m, key, stop.Token);
-        if (!t.IsCompleted) _work[key] = (t, stop);
-        return t;
+        if (!_work.TryGetValue(key, out var w))
+        {
+            w = new Work();
+            if (now) w.Hurry.SetResult();
+            w.Task = Decode(m, key, w);
+            if (!w.Task.IsCompleted) _work[key] = w;
+        }
+        else if (now) w.Hurry.TrySetResult();
+        return w.Task;
     }
 
-    async Task<Ready> Decode(MediaItem m, string key, CancellationToken ct)
+    async Task<Ready> Decode(MediaItem m, string key, Work work)
     {
+        var ct = work.Stop.Token;
         try
         {
             Ready r;
@@ -247,15 +261,19 @@ public sealed partial class ViewerView : UserControl
             }
             else r = await Task.Run(async () =>
             {
-                await Decoders.WaitAsync(ct);
+                var place = Decoders.WaitAsync(ct);
+                var queued = await Task.WhenAny(place, work.Hurry.Task) == place;
+                if (queued) await place;
+                else _ = place.ContinueWith(_ => Decoders.Release(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
                 try
                 {
                     var d = ImageLoader.Load(m.Path, 0, ct);
                     ct.ThrowIfCancellationRequested();
                     return new Ready(ImageLoader.Upload(d), d.FullWidth, d.FullHeight, (long)d.Width * d.Height * 4);
                 }
-                finally { Decoders.Release(); }
+                finally { if (queued) Decoders.Release(); }
             }, ct);
+            if (_gone) { r.Bmp.Dispose(); throw new OperationCanceledException(); }
             _ready.AddFirst((key, r));
             // The current picture and two neighbours on each side, within 300 MB of video memory.
             long sum = 0; var k = 0;
@@ -274,7 +292,7 @@ public sealed partial class ViewerView : UserControl
         }
         finally
         {
-            if (_work.TryGetValue(key, out var w) && w.Stop.Token == ct) _work.Remove(key);
+            if (_work.TryGetValue(key, out var w) && w == work) _work.Remove(key);
             if (_work.Count == 0) _ = Tidy();
         }
     }
@@ -305,9 +323,9 @@ public sealed partial class ViewerView : UserControl
         foreach (var (key, w) in _work.ToList()) if (!keep.Contains(key)) { _work.Remove(key); w.Stop.Cancel(); }
     }
 
-    async Task Animate(MediaItem m, int ticket)
+    async Task Animate(MediaItem m, int ticket, CancellationToken ct)
     {
-        var a = await Task.Run(() => Animator.TryOpen(m.Path));
+        var a = await Task.Run(() => Animator.TryOpen(m.Path, ct));
         if (a == null) return;
         if (ticket != _show) { a.Dispose(); return; }
         var cts = _anim = new CancellationTokenSource();
@@ -349,7 +367,7 @@ public sealed partial class ViewerView : UserControl
     {
         InfoPane.Visibility = InfoBtn.IsChecked == true && !_full ? Visibility.Visible : Visibility.Collapsed;
         if (InfoPane.Visibility == Visibility.Collapsed) return;
-        var more = await Task.Run(() => { if (m.Taken == null && !m.Offline) MetaReader.Fill(m); return MetaReader.Details(m.Path); });
+        var more = await Task.Run(() => { if (!m.Read && !m.Offline) MetaReader.Fill(m); return MetaReader.Details(m.Path); });
         if (m.IsVideo) { await Task.Delay(400); if (_video?.Path == m.Path) more.InsertRange(0, _video.Details()); }
         if (ct.IsCancellationRequested || Current != m) return;
         InfoList.Children.Clear();
@@ -584,7 +602,7 @@ public sealed partial class ViewerView : UserControl
                     p = Path.Combine(Paths.Data, "wallpaper.jpg");
                     await Task.Run(() => { var i = ImageLoader.Load(m.Path); File.WriteAllBytes(p, ImageLoader.Encode(i.Pixels, i.Width, i.Height)); });
                 }
-                Shell.SetWallpaper(p); Say(Tr("Desktop background changed")); break;
+                Say(Shell.SetWallpaper(p) ? Tr("Desktop background changed") : Tr("Windows did not change the desktop background")); break;
         }
     }
 
@@ -647,8 +665,11 @@ public sealed partial class ViewerView : UserControl
         _idle.Stop(); _idle.Start();
     }
 
+    bool _gone;
+
     public void Close()
     {
+        _gone = true;
         _show++; _cts.Cancel(); _anim?.Cancel(); _idle.Stop(); _slides.Stop(); _toast.Stop();
         foreach (var w in _work.Values.ToList()) w.Stop.Cancel();
         for (var i = 0; i < _list.Count; i++) if (Strip.TryGetElement(i) is StripCell c) c.Unbind();

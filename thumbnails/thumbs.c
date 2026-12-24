@@ -932,6 +932,33 @@ __declspec(dllexport) int SafelightWebp(const uint8_t *data, size_t size, uint8_
     return r == VP8_STATUS_OK;
 }
 
+// Animated WebP for Safelight, one frame at a time. The data must stay in place until the end
+__declspec(dllexport) WebPAnimDecoder *SafelightAnimOpen(const uint8_t *data, size_t size, int *w, int *h, int *frames)
+{
+    WebPAnimDecoderOptions o;
+    WebPData whole = { data, size };
+    WebPAnimInfo i;
+    if (!WebPAnimDecoderOptionsInit(&o)) return NULL;
+    o.color_mode = MODE_BGRA; o.use_threads = 1;
+    WebPAnimDecoder *d = WebPAnimDecoderNew(&whole, &o);
+    if (!d) return NULL;
+    if (!WebPAnimDecoderGetInfo(d, &i)) { WebPAnimDecoderDelete(d); return NULL; }
+    *w = (int)i.canvas_width; *h = (int)i.canvas_height; *frames = (int)i.frame_count;
+    return d;
+}
+
+// Copies the next frame (straight alpha) and gives the moment when it ends, in milliseconds from the start.
+// 0 after the last frame, or when the rest is damaged: the next call starts from the beginning.
+__declspec(dllexport) int SafelightAnimNext(WebPAnimDecoder *d, uint8_t *to, size_t size, int *until)
+{
+    uint8_t *px = NULL;
+    if (!WebPAnimDecoderHasMoreFrames(d) || !WebPAnimDecoderGetNext(d, &px, until)) { WebPAnimDecoderReset(d); return 0; }
+    memcpy(to, px, size);
+    return 1;
+}
+
+__declspec(dllexport) void SafelightAnimClose(WebPAnimDecoder *d) { WebPAnimDecoderDelete(d); }
+
 __declspec(dllexport) HRESULT STDMETHODCALLTYPE DllGetClassObject(REFCLSID cls, REFIID id, void **out)
 {
     if (!out) return E_POINTER;

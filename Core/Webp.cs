@@ -8,6 +8,71 @@ public static unsafe partial class Webp
     [LibraryImport("safelight-thumbs")] private static partial int SafelightWebpSize(byte* data, nuint size, int* w, int* h, int* alpha);
     [LibraryImport("safelight-thumbs")] private static partial int SafelightWebp(byte* data, nuint size, byte* to, int w, int h);
 
+    [LibraryImport("safelight-thumbs")] private static partial nint SafelightAnimOpen(byte* data, nuint size, int* w, int* h, int* frames);
+    [LibraryImport("safelight-thumbs")] private static partial int SafelightAnimNext(nint d, byte* to, nuint size, int* until);
+    [LibraryImport("safelight-thumbs")] private static partial void SafelightAnimClose(nint d);
+
+    /// <summary>Frames are decoded when their time comes, so an animation of any length starts at once and takes the memory of two frames.</summary>
+    public sealed class Animation : Animator
+    {
+        readonly byte* _file;
+        readonly nint _d;
+        readonly byte[] _px;
+        readonly ColourProfile? _colours;
+        int _from;
+
+        public int Count { get; }
+
+        public Animation(string path)
+        {
+            using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1);
+            var size = checked((int)f.Length);
+            _file = (byte*)NativeMemory.Alloc((nuint)size);
+            try
+            {
+                f.ReadExactly(new Span<byte>(_file, size));
+                int w, h, n;
+                _d = SafelightAnimOpen(_file, (nuint)size, &w, &h, &n);
+                if (_d == 0) throw new InvalidDataException("webp");
+                (Width, Height, Count) = (w, h, n);
+                _px = new byte[checked(w * h * 4)];
+                _colours = Colours(new ReadOnlySpan<byte>(_file, size));
+            }
+            catch { Free(); throw; }
+        }
+
+        public override (byte[], TimeSpan) Next()
+        {
+            int until;
+            fixed (byte* p = _px)
+                if (SafelightAnimNext(_d, p, (nuint)_px.Length, &until) == 0)
+                {
+                    _from = 0;
+                    if (SafelightAnimNext(_d, p, (nuint)_px.Length, &until) == 0) throw new InvalidDataException("webp");
+                }
+            var ms = until - _from;
+            _from = until;
+            _colours?.Apply(_px);
+            ImageLoader.Premultiply(_px);
+            return (_px, TimeSpan.FromMilliseconds(ms < 11 ? 100 : ms));
+        }
+
+        void Free() { if (_d != 0) SafelightAnimClose(_d); NativeMemory.Free(_file); }
+        public override void Dispose() => Free();
+
+        static ColourProfile? Colours(ReadOnlySpan<byte> file)
+        {
+            for (long at = 12; at + 8 <= file.Length;)
+            {
+                long size = BitConverter.ToUInt32(file[((int)at + 4)..]);
+                if (at + 8 + size > file.Length) break;
+                if (file.Slice((int)at, 4).SequenceEqual("ICCP"u8)) return ColourProfile.Parse(file.Slice((int)at + 8, (int)size).ToArray(), out _);
+                at += 8 + size + (size & 1);
+            }
+            return null;
+        }
+    }
+
     /// <summary>Null for animations.</summary>
     public static DecodedImage? Load(ReadOnlySpan<byte> file, Func<int, int, double> fit, CancellationToken ct)
     {

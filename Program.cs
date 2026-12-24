@@ -43,7 +43,8 @@ public static class Program
         var path = args.FirstOrDefault(a => a.Length > 0);
         if (path != null) try { path = Path.GetFullPath(path); } catch { }
         _mutex = new Mutex(true, "Local\\" + Id, out var first);
-        if (!first && Send(path ?? "")) return 0;
+        if (!first && HandOver(path ?? "")) return 0;
+        Listen();
 
         new Thread(ReadAhead) { IsBackground = true }.Start();
         Paths.Ensure();
@@ -63,6 +64,7 @@ public static class Program
             _player = Task.Run(() => new MpvPlayer(1280, 720, path));
         }
         Task.Run(() => Settings.Current);
+        new Thread(() => { Thread.Sleep(15000); Paths.TidyTemp(); Cache.Tidy(); }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }.Start();
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Application.Start(_ =>
         {
@@ -179,21 +181,57 @@ public static class Program
         public override void Write(byte[] b, int o, int n) => throw new NotSupportedException();
     }
 
-    static bool Send(string path)
+    /// <summary>Gives the file to the Safelight that is running. Two of them at once would overwrite the settings and
+    /// favourites of each other, so this one goes on alone only when the other has gone or does not answer at all.</summary>
+    static bool HandOver(string path)
     {
-        try
+        for (var until = Environment.TickCount64 + 10000; Environment.TickCount64 < until;)
         {
-            using var p = new NamedPipeClientStream(".", Id, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
-            p.Connect(1500);
-            AllowSetForegroundWindow(-1);
-            p.Write(Encoding.UTF8.GetBytes(path + "\n"));
-            p.ReadByte();
-            return true;
+            try { if (Send(path)) return true; }
+            catch (UnauthorizedAccessException) { return false; }   // that one runs as administrator
+            catch (Exception e) when (e is IOException or TimeoutException) { }
+            try { if (_mutex!.WaitOne(100)) return false; }
+            catch (AbandonedMutexException) { return false; }   // it has just closed, and this one takes its place
         }
-        catch { return false; }
+        return false;
     }
 
-    public static void Listen(Action<string> open) => Task.Run(async () =>
+    static bool Send(string path)
+    {
+        using var p = new NamedPipeClientStream(".", Id, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
+        p.Connect(500);
+        AllowSetForegroundWindow(-1);
+        p.Write(Encoding.UTF8.GetBytes(path + "\n"));
+        return p.ReadByte() == 1;
+    }
+
+    static readonly Lock Gate = new();
+    static List<string>? _early = [];
+    static Func<string, bool>? _open;
+
+    /// <summary>Files come from now on, also those that were sent while the interface was still being built.</summary>
+    public static void Receive(Func<string, bool> open)
+    {
+        lock (Gate)
+        {
+            _open = open;
+            foreach (var p in _early!) open(p);
+            _early = null;
+        }
+    }
+
+    static bool Take(string path)
+    {
+        lock (Gate)
+        {
+            if (_early == null) return _open!(path);
+            _early.Add(path);
+            return true;
+        }
+    }
+
+    /// <summary>Starts before the interface: at a cold start that one takes seconds, and the second file must not wait for it.</summary>
+    static void Listen() => Task.Run(async () =>
     {
         while (true)
         {
@@ -203,8 +241,7 @@ public static class Program
                 await s.WaitForConnectionAsync();
                 using var r = new StreamReader(s, Encoding.UTF8, false, 1024, true);
                 var line = await r.ReadLineAsync();
-                if (line != null) open(line);
-                s.WriteByte(1);
+                s.WriteByte((byte)(line != null && Take(line) ? 1 : 0));
                 s.WaitForPipeDrain();
             }
             catch { await Task.Delay(200); }

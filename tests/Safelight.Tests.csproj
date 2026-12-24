@@ -17,7 +17,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>$(NoWarn);CS8632;MVVMTK0045;NETSDK1198;CA1416</NoWarn>
+    <NoWarn>$(NoWarn);CS8632;MVVMTK0045;NETSDK1198;CA1416;xUnit1051</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Core\*.cs" LinkBase="Core" />

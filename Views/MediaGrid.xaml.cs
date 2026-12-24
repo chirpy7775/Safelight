@@ -5,7 +5,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
 using Windows.System;
 using Windows.UI.Core;
 using static Safelight.Core.Loc;
@@ -169,8 +168,11 @@ public sealed partial class MediaGrid : UserControl
             var i = _items.IndexOf(keep);
             DispatcherQueue.TryEnqueue(() => Scroll.ScrollTo(0, _layout.OffsetOf(i), new ScrollingScrollOptions(ScrollingAnimationMode.Disabled)));
         }
+        foreach (var c in _live.Values) c.Sharpen(Pixels);
         DispatcherQueue.TryEnqueue(Labels);
     }
+
+    double Pixels => _tile * (XamlRoot?.RasterizationScale ?? 1);
 
     Microsoft.UI.Xaml.Controls.Primitives.IScrollController? _plainBar;
 
@@ -215,7 +217,7 @@ public sealed partial class MediaGrid : UserControl
 
     public void Repaint()
     {
-        foreach (var (i, c) in _live) if (i < _items.Count && _items[i] is MediaItem m) c.Bind(m, ShowNames ? 28 : 0, _sel.Contains(m.Path), i == _cur);
+        foreach (var (i, c) in _live) if (i < _items.Count && _items[i] is MediaItem m) c.Bind(m, ShowNames ? 28 : 0, _sel.Contains(m.Path), i == _cur, Pixels);
         SelectionChanged?.Invoke();
     }
 
@@ -367,13 +369,12 @@ public sealed partial class MediaGrid : UserControl
         var d = e.GetDeferral();
         try
         {
-            var items = new List<IStorageItem>();
-            foreach (var p in paths.Take(500))
-                items.Add(Directory.Exists(p) ? await StorageFolder.GetFolderFromPathAsync(p) : await StorageFile.GetFileFromPathAsync(p));
+            var items = await Shell.Items(paths);
+            if (items.Count == 0) { e.Cancel = true; return; }
             e.Data.SetStorageItems(items);
             e.Data.RequestedOperation = DataPackageOperation.Copy | DataPackageOperation.Move;
         }
-        catch { e.Cancel = true; }
+        catch (Exception x) { Paths.LogError("drag", x); e.Cancel = true; }
         finally { d.Complete(); }
     }
 
@@ -403,7 +404,7 @@ public sealed partial class MediaGrid : UserControl
                 c.DragStarting += (s, e) => g.OnDragStarting((MediaCell)s, e);
                 c.Checked += (x, on) => { if (x.Item is not { } i) return; if (on) g._sel.Add(i.Path); else g._sel.Remove(i.Path); g._anchor = x.Index; g.SetCurrent(x.Index, false); g.Marks(); };
             }
-            c.Bind(m, g.ShowNames ? 28 : 0, g._sel.Contains(m.Path), g.Current == m);
+            c.Bind(m, g.ShowNames ? 28 : 0, g._sel.Contains(m.Path), g.Current == m, g.Pixels);
             return c;
         }
 

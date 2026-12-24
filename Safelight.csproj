@@ -51,14 +51,20 @@
   <!-- Licenses of the app and of everything shipped with it -->
   <Target Name="CopyLicenses" AfterTargets="Publish">
     <ItemGroup>
+      <_Net Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_NetDir>@(_Net->'%(PackageDirectory)')</_NetDir>
+    </PropertyGroup>
+    <ItemGroup>
       <_LicText Include="licenses\*.txt" />
       <_Lic Include="$(NuGetPackageRoot)magick.net-q8-x64\15.1.2\Notice.txt" As="Magick.NET-notice.txt" />
       <_Lic Include="$(NuGetPackageRoot)microsoft.windowsappsdk.base\2.7.2\license.txt" As="WindowsAppSDK-license.txt" />
       <_Lic Include="$(NuGetPackageRoot)microsoft.windowsappsdk.base\2.7.2\NOTICE.txt" As="WindowsAppSDK-notice.txt" />
       <_Lic Include="$(NuGetPackageRoot)microsoft.web.webview2\1.0.3719.77\LICENSE.txt" As="WebView2-license.txt" />
       <_Lic Include="$(NuGetPackageRoot)microsoft.web.webview2\1.0.3719.77\NOTICE.txt" As="WebView2-notice.txt" />
-      <_Lic Include="$(NuGetPackageRoot)microsoft.netcore.app.runtime.win-x64\$(BundledNETCoreAppPackageVersion)\LICENSE.TXT" As="dotnet-license.txt" />
-      <_Lic Include="$(NuGetPackageRoot)microsoft.netcore.app.runtime.win-x64\$(BundledNETCoreAppPackageVersion)\THIRD-PARTY-NOTICES.TXT" As="dotnet-notice.txt" />
+      <_Lic Include="$(_NetDir)\LICENSE.TXT" As="dotnet-license.txt" />
+      <_Lic Include="$(_NetDir)\THIRD-PARTY-NOTICES.TXT" As="dotnet-notice.txt" />
     </ItemGroup>
     <Copy SourceFiles="@(_LicText)" DestinationFolder="$(PublishDir)licenses" />
     <Copy SourceFiles="@(_Lic)" DestinationFiles="@(_Lic->'$(PublishDir)licenses\%(As)')" />

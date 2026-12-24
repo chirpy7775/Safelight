@@ -8,6 +8,10 @@ public static class FileScan
     const int RecallOnOpen = 0x40000, RecallOnData = 0x400000;
     public static bool IsOffline(FileAttributes a) => ((int)a & (RecallOnOpen | RecallOnData | (int)FileAttributes.Offline)) != 0;
 
+    /// <summary>Hidden and system things are not shown, links are not followed. Cloud folders look like links but are not.</summary>
+    public static bool Listed(FileAttributes a) => (a & (FileAttributes.Hidden | FileAttributes.System)) == 0 && Followed(a);
+    static bool Followed(FileAttributes a) => (a & FileAttributes.Directory) == 0 || (a & FileAttributes.ReparsePoint) == 0 || IsOffline(a);
+
     static EnumerationOptions Opt(bool recurse) => new()
     {
         RecurseSubdirectories = recurse, IgnoreInaccessible = true,
@@ -28,7 +32,7 @@ public static class FileScan
         {
             ShouldIncludePredicate = (ref FileSystemEntry f) => !f.IsDirectory && Formats.IsMedia(f.FileName.ToString()),
             // Junctions would list the same photos twice or loop forever.
-            ShouldRecursePredicate = (ref FileSystemEntry f) => (f.Attributes & FileAttributes.ReparsePoint) == 0 || IsOffline(f.Attributes)
+            ShouldRecursePredicate = (ref FileSystemEntry f) => Followed(f.Attributes)
         };
         foreach (var m in e)
         {

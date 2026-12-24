@@ -9,7 +9,8 @@ namespace Safelight.Core;
 public abstract class Animator : IDisposable
 {
     public int Width, Height;
-    /// <summary>Next full frame (premultiplied BGRA) and how long to show it. Called on a worker thread.</summary>
+    /// <summary>Next full frame (premultiplied BGRA) and how long to show it. Called on a worker thread.
+    /// The same buffer comes every time: it is good until the next call.</summary>
     public abstract (byte[] pixels, TimeSpan delay) Next();
     public virtual void Dispose() { }
 
@@ -33,10 +34,15 @@ public abstract class Animator : IDisposable
         catch { return false; }
     }
 
-    public static Animator? TryOpen(string path)
+    // Some formats can only be decoded whole, so not several of them at once
+    static readonly SemaphoreSlim Whole = new(1);
+    const double MostMemory = 2e9;
+
+    public static Animator? TryOpen(string path, CancellationToken ct = default)
     {
         try
         {
+            ct.ThrowIfCancellationRequested();
             switch (Path.GetExtension(path).ToLowerInvariant())
             {
                 case ".gif":
@@ -46,13 +52,19 @@ public abstract class Animator : IDisposable
                     return null;
                 case ".webp":
                     var h = Head(path, 32);
-                    return h.Length > 20 && h.AsSpan(12, 4).SequenceEqual("VP8X"u8) && (h[20] & 2) != 0 ? new MagickAnimator(path) : null;
+                    return h.Length > 20 && h.AsSpan(12, 4).SequenceEqual("VP8X"u8) && (h[20] & 2) != 0 ? new Webp.Animation(path) : null;
                 case ".jxl":
                     ImageLoader.NeedMagick();
-                    return MagickImageInfo.ReadCollection(path).Take(2).Count() > 1 ? new MagickAnimator(path) : null;
+                    var all = MagickImageInfo.ReadCollection(path).ToList();
+                    if (all.Count < 2) return null;
+                    // Too long for the memory: the first frame stays on the screen
+                    if (all.Max(f => (double)f.Width * f.Height) * 4 * all.Count is var size && size > MostMemory) { Paths.LogError(path, new InvalidDataException($"The animation needs {size / 1e9:0.0} GB, only its first frame is shown")); return null; }
+                    Whole.Wait(ct);
+                    try { return new MagickAnimator(path, ct); } finally { Whole.Release(); }
             }
         }
-        catch { }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { Paths.LogError(path, e); }
         return null;
     }
 
@@ -100,7 +112,7 @@ sealed class GifAnimator : Animator
         catch { p = new Dictionary<string, BitmapTypedValue>(); }
         _disposal = Get(p, "/grctlext/Disposal", 0);
         _x = Get(p, "/imgdesc/Left", 0); _y = Get(p, "/imgdesc/Top", 0); _w = (int)f.PixelWidth; _h = (int)f.PixelHeight;
-        if (_disposal == 3) _saved = (byte[])_canvas.Clone();
+        if (_disposal == 3) { _saved ??= new byte[_canvas.Length]; _canvas.CopyTo(_saved, 0); }
         var px = ImageLoader.Wait(f.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, new BitmapTransform(),
             ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage)).DetachPixelData();
         for (var y = 0; y < _h && y + _y < Height; y++)
@@ -112,7 +124,7 @@ sealed class GifAnimator : Animator
                 _canvas[t] = px[s]; _canvas[t + 1] = px[s + 1]; _canvas[t + 2] = px[s + 2]; _canvas[t + 3] = px[s + 3];
             }
         var delay = Get(p, "/grctlext/Delay", 10);
-        return ((byte[])_canvas.Clone(), TimeSpan.FromMilliseconds(delay < 2 ? 100 : delay * 10));
+        return (_canvas, TimeSpan.FromMilliseconds(delay < 2 ? 100 : delay * 10));
     }
 
     void ClearRect()
@@ -129,16 +141,18 @@ sealed class MagickAnimator : Animator
     readonly List<(byte[] px, TimeSpan delay)> _frames = [];
     int _i;
 
-    public MagickAnimator(string path)
+    public MagickAnimator(string path, CancellationToken ct)
     {
         ImageLoader.NeedMagick();
         using var c = new MagickImageCollection(path);
+        ct.ThrowIfCancellationRequested();
         c.Coalesce();
         // Decoded frames are kept in memory: shrink very long or large animations to about 1 GB.
         var total = c.Sum(f => (double)f.Width * f.Height * 4);
         var k = Math.Min(1, Math.Sqrt(1e9 / total));
         foreach (var f in c)
         {
+            ct.ThrowIfCancellationRequested();
             if (k < 1) f.Resize(new Percentage(k * 100));
             using var px = f.GetPixelsUnsafe();
             var b = px.ToByteArray(PixelMapping.BGRA)!;

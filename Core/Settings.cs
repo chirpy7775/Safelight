@@ -31,7 +31,7 @@ public sealed class Settings
     public int[]? Window { get; set; }
     public bool Maximized { get; set; }
 
-    [JsonIgnore] public static Settings Current { get; } = Load();
+    [JsonIgnore] public static Settings Current { get; } = Load(Paths.Settings);
     [JsonIgnore] public IReadOnlyList<string> EffectiveSources => Sources ?? DefaultSources;
 
     static readonly List<string> DefaultSources = new[]
@@ -40,30 +40,66 @@ public sealed class Settings
 
     static readonly SettingsJson Writer = new(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
-    static Settings Load()
+    string _file = "";
+    bool _unread;
+
+    static string Beside(string file, string mark) => Path.ChangeExtension(file, mark + ".json");
+
+    /// <summary>The favourites live here too, so a file that cannot be read is never simply replaced by an empty one:
+    /// the copy of the previous version is used, and the unreadable file is set aside before the next save.</summary>
+    public static Settings Load(string file)
     {
-        try
-        {
-            if (File.Exists(Paths.Settings))
+        var there = File.Exists(file);
+        var s = there ? Read(file) : null;
+        var unread = there && s == null;
+        if (s == null && File.Exists(Beside(file, "backup"))) s = Read(Beside(file, "backup"));
+        s ??= new Settings();
+        s._file = file; s._unread = unread;
+        return s;
+    }
+
+    static Settings? Read(string file)
+    {
+        for (var attempt = 0; ; attempt++)
+            try
             {
-                var s = JsonSerializer.Deserialize(File.ReadAllText(Paths.Settings), SettingsJson.Default.Settings);
-                if (s != null) { s.Favorites = new(s.Favorites, StringComparer.OrdinalIgnoreCase); return s; }
+                var s = JsonSerializer.Deserialize(File.ReadAllText(file), SettingsJson.Default.Settings) ?? throw new JsonException("The file is empty.");
+                s.Favorites = new(s.Favorites ?? [], StringComparer.OrdinalIgnoreCase);
+                return s;
             }
-        }
-        catch (Exception e) { Paths.LogError("settings", e); }
-        return new Settings();
+            catch (IOException) when (attempt < 5) { Thread.Sleep(50); }   // an antivirus or a backup program is reading it
+            catch (Exception e) { Paths.LogError("settings", e); return null; }
     }
 
     public void Save()
     {
         try
         {
-            Paths.Ensure();
-            var tmp = Paths.Settings + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Writer.Settings));
-            File.Move(tmp, Paths.Settings, true);
+            Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
+            var tmp = _file + ".tmp";
+            using (var f = File.Create(tmp))
+            {
+                JsonSerializer.Serialize(f, this, Writer.Settings);
+                f.Flush(true);   // otherwise a power cut can leave a file full of zeros
+            }
+            if (File.Exists(_file))
+            {
+                if (_unread) File.Move(_file, Beside(_file, "broken"), true);
+                else File.Copy(_file, Beside(_file, "backup"), true);
+            }
+            File.Move(tmp, _file, true);
+            _unread = false;
         }
         catch (Exception e) { Paths.LogError("settings", e); }
+    }
+
+    /// <summary>A file or a folder has a new place: the hearts go along with it, also those of the files inside a folder.</summary>
+    public bool MoveFavorites(string from, string to)
+    {
+        var inside = from.TrimEnd('\\') + "\\";
+        var moved = Favorites.Where(p => string.Equals(p, from, StringComparison.OrdinalIgnoreCase) || p.StartsWith(inside, StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var p in moved) { Favorites.Remove(p); Favorites.Add(to.TrimEnd('\\') + p[(inside.Length - 1)..]); }
+        return moved.Count > 0;
     }
 }
 

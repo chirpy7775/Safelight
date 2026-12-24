@@ -13,12 +13,25 @@ public sealed class MediaItem
     public double Duration { get; set; }
     /// <summary>A cloud placeholder: reading it would trigger a download.</summary>
     public bool Offline { get; set; }
+    /// <summary>The date and the size of the picture have been looked up already.</summary>
+    public bool Read { get; set; }
 
     public string Name => System.IO.Path.GetFileName(Path) is { Length: > 0 } n ? n : Path;
     public DateTime Date => Taken ?? Modified;
     public bool IsVideo => Kind == MediaKind.Video;
     public bool IsFolder => Kind == MediaKind.Folder;
     public double Aspect => Width > 0 && Height > 0 ? Math.Clamp((double)Width / Height, 0.4, 3.2) : 1.0;
+
+    /// <summary>The file has not changed since. Folders only have a name here.</summary>
+    public bool Same(MediaItem o) => Kind == o.Kind && string.Equals(Path, o.Path, StringComparison.Ordinal) && (IsFolder || Size == o.Size && Modified == o.Modified && Offline == o.Offline);
+
+    /// <summary>Puts the objects that are on the screen already in place of the same new ones: the grid then keeps its tiles.</summary>
+    public static void Keep(List<MediaItem> fresh, IEnumerable<MediaItem> old)
+    {
+        var have = new Dictionary<string, MediaItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in old) have[m.Path] = m;
+        for (var i = 0; i < fresh.Count; i++) if (have.TryGetValue(fresh[i].Path, out var m) && m.Same(fresh[i])) fresh[i] = m;
+    }
 
     public static MediaItem? FromFile(string path)
     {

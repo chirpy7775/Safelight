@@ -13,8 +13,27 @@ public static class Paths
 
     public static void Ensure() { try { Directory.CreateDirectory(Temp); } catch { } }
 
+    static readonly Lock LogLock = new();
+
     public static void LogError(string where, Exception e)
     {
-        try { File.AppendAllText(Log, $"{DateTime.Now:s} [{where}] {e}\r\n"); } catch { }
+        lock (LogLock)
+            try
+            {
+                if (new FileInfo(Log) is { Exists: true, Length: > 1 << 20 }) File.Move(Log, System.IO.Path.ChangeExtension(Log, "old.log"), true);
+                File.AppendAllText(Log, $"{DateTime.Now:s} [{where}] {e}\r\n");
+            }
+            catch { }
+    }
+
+    /// <summary>What was left in the temporary folder by a program that was closed by force.</summary>
+    public static void TidyTemp()
+    {
+        try
+        {
+            foreach (var f in new DirectoryInfo(Temp).EnumerateFiles())
+                if (f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1)) try { f.Delete(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }

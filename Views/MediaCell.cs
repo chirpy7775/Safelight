@@ -24,7 +24,7 @@ public sealed partial class MediaCell : UserControl
     readonly TextBlock _name = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new(4, 0, 4, 0) };
     readonly RowDefinition _captionRow = new() { Height = new(0) };
     CancellationTokenSource? _cts;
-    bool _over, _selected;
+    bool _over, _selected, _large;
 
     public MediaItem? Item { get; private set; }
     public int Index { get; set; }
@@ -55,10 +55,11 @@ public sealed partial class MediaCell : UserControl
     static double FolderIcon(double w) => Math.Clamp(w * 0.55, 28, 160);
     static Brush Res(string k) => (Brush)Application.Current.Resources[k];
 
-    public void Bind(MediaItem m, double caption, bool selected, bool current)
+    /// <param name="pixels">Size of the tile on the screen.</param>
+    public void Bind(MediaItem m, double caption, bool selected, bool current, double pixels)
     {
         Unbind();
-        Item = m;
+        Item = m; _large = ThumbService.NeedsLarge(pixels);
         _captionRow.Height = new(caption);
         _name.Text = caption > 0 ? m.Name : "";
         _name.Visibility = caption > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -72,8 +73,21 @@ public sealed partial class MediaCell : UserControl
         Mark(selected, current);
         Badges();
         if (m.IsFolder) return;
-        if (ThumbService.Peek(m) is { } img) { Show(img); Badges(); } // now the duration is known
-        else _ = LoadAsync(m);
+        if (ThumbService.Peek(m, _large) is { } img) { Show(img); Badges(); } // now the duration is known
+        else
+        {
+            if (_large && ThumbService.Peek(m) is { } small) { Show(small); Badges(); }   // until the sharp one is ready
+            _ = LoadAsync(m);
+        }
+    }
+
+    /// <summary>The tiles have become larger: a sharper picture may be needed.</summary>
+    public void Sharpen(double pixels)
+    {
+        if (_large || Item is not { IsFolder: false } m || !ThumbService.NeedsLarge(pixels)) return;
+        _large = true;
+        _cts?.Cancel();
+        _ = LoadAsync(m);
     }
 
     void Show(BitmapImage img) { _img.Source = img; _icon.Visibility = Visibility.Collapsed; }
@@ -94,7 +108,7 @@ public sealed partial class MediaCell : UserControl
         var cts = _cts = new CancellationTokenSource();
         try
         {
-            var img = await ThumbService.GetAsync(m, cts.Token);
+            var img = await ThumbService.GetAsync(m, cts.Token, _large);
             if (cts.IsCancellationRequested || Item != m) return;
             if (img != null) Show(img); else if (!m.IsVideo) _icon.Glyph = "\uE7BA";
             Badges();

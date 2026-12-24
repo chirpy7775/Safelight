@@ -30,6 +30,7 @@ public static partial class MetaReader
     public static void Fill(MediaItem m)
     {
         var dirs = Read(m.Path);
+        m.Read = true;
         m.Taken = DateOf(dirs) ?? DateFromName(m.Name);
         var (w, h) = SizeOf(dirs);
         if (w == 0 && !m.IsVideo)

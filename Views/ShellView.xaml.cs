@@ -10,8 +10,11 @@ using static Safelight.Core.Loc;
 
 namespace Safelight.Views;
 
-public sealed partial class FolderNode(string path, string name, string glyph)
+public sealed partial class FolderNode(string path, string name, string glyph, int order = 0)
 {
+    public int Order { get; } = order;
+    /// <summary>The subfolders are being read.</summary>
+    public Task? Filling;
     public string Path { get; } = path;
     public string Name { get; } = name;
     public string Glyph { get; } = glyph;
@@ -56,9 +59,7 @@ public sealed partial class ShellView : UserControl
         {
             if (_folder == null) return;
             if (files.All(f => string.Equals(Path.GetDirectoryName(f), _folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return; // dropped where it was
-            if (move) await Shell.MoveTo(_win.Hwnd, files, _folder);
-            else await Shell.CopyTo(_win.Hwnd, files, _folder);
-            await LoadFolder(false);
+            await Transfer(files, _folder, move);
         };
         TileSlider.ValueChanged += (_, e) => { if (_tileBusy) return; ActiveGrid.Tile = e.NewValue; SaveTile(e.NewValue); };
         Splitter.ManipulationDelta += (_, e) => TreeCol.Width = new(S.TreeWidth = Math.Clamp(TreeCol.ActualWidth + e.Delta.Translation.X, 160, 640));
@@ -117,6 +118,32 @@ public sealed partial class ShellView : UserControl
     static bool Match(MediaItem m, string q) => q.Length == 0 || m.Path.Contains(q, StringComparison.CurrentCultureIgnoreCase);
     bool Pass(MediaItem m) => m.IsFolder || _filter == 0 || m.IsVideo == (_filter == 2);
 
+    // Favourites from outside the gallery folders
+    List<MediaItem> _outside = [];
+    HashSet<string> _asked = [];
+
+    /// <summary>They may be on a drive that is not connected, and that takes long to find out.</summary>
+    async Task FindOutside(HashSet<string> paths)
+    {
+        _asked = paths;
+        var found = await Task.Run(() =>
+        {
+            var l = new System.Collections.Concurrent.ConcurrentBag<MediaItem>();
+            var known = Cache.LoadMeta();
+            Parallel.ForEach(paths, new ParallelOptions { MaxDegreeOfParallelism = 8 }, p =>
+            {
+                if (MediaItem.FromFile(p) is not { } m) return;
+                if (!Cache.Fill(m, known) && !m.Offline) { MetaReader.Fill(m); Cache.PutMeta([m]); }
+                l.Add(m);
+            });
+            return l.ToList();
+        });
+        if (_asked != paths) return;
+        MediaItem.Keep(found, _outside);
+        _outside = found;
+        if (_page == "Favorites") FillGallery(false);
+    }
+
     void FillGallery(bool reset)
     {
         var q = Search.Text.Trim();
@@ -124,10 +151,11 @@ public sealed partial class ShellView : UserControl
         IEnumerable<MediaItem> src = all;
         if (_page == "Favorites")
         {
-            // Favourites may also be outside the gallery folders.
             var inside = all.Where(m => S.Favorites.Contains(m.Path)).ToList();
             var have = inside.Select(m => m.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            src = inside.Concat(S.Favorites.Where(p => !have.Contains(p)).Select(MediaItem.FromFile).OfType<MediaItem>()).OrderByDescending(m => m.Date);
+            var outside = S.Favorites.Where(p => !have.Contains(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (reset || !outside.SetEquals(_asked)) _ = FindOutside(outside);
+            src = inside.Concat(_outside.Where(m => outside.Contains(m.Path))).OrderByDescending(m => m.Date);
         }
         var list = src.Where(m => Pass(m) && Match(m, q)).ToList();
         Gallery.EmptyMessage = q.Length > 0 ? Tr("Nothing found") : _page == "Favorites" ? Tr("Click the heart below a photo and it will appear here")
@@ -147,44 +175,65 @@ public sealed partial class ShellView : UserControl
 
     void BuildRoots()
     {
-        void Add(string path, string name, string glyph)
+        var order = 0;
+        // Each one appears when its drive has answered: a sleeping drive must not hold the others or the window
+        async void Add(string path, Func<string> name, string glyph)
         {
-            if (path.Length > 0 && Directory.Exists(path)) Tree.RootNodes.Add(new TreeViewNode { Content = new FolderNode(path, name, glyph), HasUnrealizedChildren = FileScan.HasSubfolders(path) });
+            var place = order++;
+            if (path.Length == 0) return;
+            var (there, title, more) = await Task.Run(() => Directory.Exists(path) ? (true, name(), FileScan.HasSubfolders(path)) : (false, "", false));
+            if (!there || _closed) return;
+            var at = Tree.RootNodes.Count(n => ((FolderNode)n.Content).Order < place);
+            Tree.RootNodes.Insert(at, new TreeViewNode { Content = new FolderNode(path, title, glyph, place), HasUnrealizedChildren = more });
+            if (_page == "Folders" && _folder != null && Inside(_folder, path)) SelectInTree(_folder);
         }
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        Add(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), Tr("Pictures"), "\uE8B9");
-        Add(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), Tr("Videos"), "\uE714");
-        Add(Path.Combine(home, "Downloads"), Tr("Downloads"), "\uE896");
-        Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Tr("Desktop"), "\uE8FC");
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), () => Tr("Pictures"), "\uE8B9");
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), () => Tr("Videos"), "\uE714");
+        Add(Path.Combine(home, "Downloads"), () => Tr("Downloads"), "\uE896");
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), () => Tr("Desktop"), "\uE8FC");
         foreach (var d in DriveInfo.GetDrives())
         {
-            if (!d.IsReady) continue;
-            var label = ""; try { label = d.VolumeLabel; } catch { }
-            Add(d.RootDirectory.FullName, $"{(label.Length > 0 ? label : Tr("Drive"))} ({d.Name.TrimEnd('\\')})", "\uEDA2");
+            Add(d.RootDirectory.FullName, () =>
+            {
+                var label = ""; try { label = d.VolumeLabel; } catch { }
+                return $"{(label.Length > 0 ? label : Tr("Drive"))} ({d.Name.TrimEnd('\\')})";
+            }, "\uEDA2");
         }
     }
 
-    static void Realize(TreeViewNode n)
+    static Task Realize(TreeViewNode n)
     {
-        if (!n.HasUnrealizedChildren) return;
-        foreach (var f in FileScan.Folders(((FolderNode)n.Content).Path))
-            n.Children.Add(new TreeViewNode { Content = new FolderNode(f.Path, f.Name, "\uE8B7"), HasUnrealizedChildren = FileScan.HasSubfolders(f.Path) });
-        n.HasUnrealizedChildren = false;
+        if (!n.HasUnrealizedChildren) return Task.CompletedTask;
+        var f = (FolderNode)n.Content;
+        return f.Filling ??= Fill();
+        async Task Fill()
+        {
+            var inside = await Task.Run(() => FileScan.Folders(f.Path).AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(x => (x.Path, x.Name, More: FileScan.HasSubfolders(x.Path))).ToList());
+            foreach (var x in inside) n.Children.Add(new TreeViewNode { Content = new FolderNode(x.Path, x.Name, "\uE8B7"), HasUnrealizedChildren = x.More });
+            n.HasUnrealizedChildren = false;
+        }
     }
 
-    void Tree_Expanding(TreeView s, TreeViewExpandingEventArgs e) => Realize(e.Node);
+    static string Norm(string p) => p.TrimEnd('\\') + "\\";
+    static bool Inside(string path, string folder) => Norm(path).StartsWith(Norm(folder), StringComparison.OrdinalIgnoreCase);
+
+    void Tree_Expanding(TreeView s, TreeViewExpandingEventArgs e) => _ = Realize(e.Node);
     void Tree_ItemInvoked(TreeView s, TreeViewItemInvokedEventArgs e) { if (e.InvokedItem is TreeViewNode { Content: FolderNode f }) Navigate(f.Path, true, false); }
 
-    void SelectInTree(string path)
+    int _select;
+
+    async void SelectInTree(string path)
     {
-        static string Norm(string p) => p.TrimEnd('\\') + "\\";
+        var ticket = ++_select;
         var p = Norm(path);
-        var node = Tree.RootNodes.Where(n => p.StartsWith(Norm(((FolderNode)n.Content).Path), StringComparison.OrdinalIgnoreCase)).MaxBy(n => ((FolderNode)n.Content).Path.Length);
+        var node = Tree.RootNodes.Where(n => Inside(path, ((FolderNode)n.Content).Path)).MaxBy(n => ((FolderNode)n.Content).Path.Length);
         while (node != null && Norm(((FolderNode)node.Content).Path).Length < p.Length)
         {
-            Realize(node);
+            await Realize(node);
+            if (ticket != _select || _closed) return;
             node.IsExpanded = true;
-            var next = node.Children.FirstOrDefault(n => p.StartsWith(Norm(((FolderNode)n.Content).Path), StringComparison.OrdinalIgnoreCase));
+            var next = node.Children.FirstOrDefault(n => Inside(path, ((FolderNode)n.Content).Path));
             if (next == null) break;
             node = next;
         }
@@ -217,9 +266,19 @@ public sealed partial class ShellView : UserControl
         return null;
     }
 
-    void Navigate(string path, bool history, bool syncTree = true)
+    int _navigate;
+    bool _closed;
+
+    async void Navigate(string path, bool history, bool syncTree = true)
     {
-        if (!Directory.Exists(path)) path = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        var ticket = ++_navigate;
+        var (there, watch) = await Task.Run(() => Directory.Exists(path) ? (true, Watcher(path)) : (false, null));
+        if (ticket != _navigate || _closed) { watch?.Dispose(); return; }
+        if (!there)
+        {
+            path = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+            watch = Watcher(path);
+        }
         var from = _folder;
         if (history && _folder != null && _folder != path) _back.Push(_folder);
         BackBtn.IsEnabled = _back.Count > 0;
@@ -227,25 +286,33 @@ public sealed partial class ShellView : UserControl
         var crumbs = new List<string>();
         for (var d = new DirectoryInfo(path); d != null; d = d.Parent) crumbs.Insert(0, d.Name.TrimEnd('\\'));
         Crumbs.ItemsSource = crumbs;
-        if (syncTree) SelectInTree(path);
-        _watch?.Dispose(); _watch = null;
-        try
-        {
-            _watch = new FileSystemWatcher(path) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite };
-            void Bump() => DispatcherQueue.TryEnqueue(() => { _watchDelay.Stop(); _watchDelay.Start(); });
-            _watch.Created += (_, _) => Bump(); _watch.Deleted += (_, _) => Bump(); _watch.Renamed += (_, _) => Bump(); _watch.Changed += (_, _) => Bump();
-            _watch.EnableRaisingEvents = true;
-        }
-        catch { }
+        if (syncTree) SelectInTree(path); else _select++;
+        _watch?.Dispose(); _watch = watch;
         _ = LoadFolder(true, from);
     }
+
+    FileSystemWatcher? Watcher(string path)
+    {
+        try
+        {
+            var w = new FileSystemWatcher(path) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite };
+            // Waits for a pause, but shows a long copying as it goes
+            void Bump() => DispatcherQueue.TryEnqueue(() => { if (!_watchDelay.IsEnabled) _bumped = Environment.TickCount64; else if (Environment.TickCount64 - _bumped > 5000) return; _watchDelay.Start(); });
+            w.Created += (_, _) => Bump(); w.Deleted += (_, _) => Bump(); w.Renamed += (_, _) => Bump(); w.Changed += (_, _) => Bump();
+            w.EnableRaisingEvents = true;
+            return w;
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { return null; }
+    }
+    long _bumped;
+    List<MediaItem> _files = [];
 
     async Task LoadFolder(bool reset, string? cameFrom = null)
     {
         if (_folder is not { } dir) return;
         _load.Cancel();
         var ct = (_load = new CancellationTokenSource()).Token;
-        var (deep, q) = (_deep, Search.Text.Trim());
+        var (deep, q, before) = (_deep, Search.Text.Trim(), _files);
         try
         {
             var list = await Task.Run(() =>
@@ -253,13 +320,13 @@ public sealed partial class ShellView : UserControl
                 var r = new List<MediaItem>();
                 if (!deep && q.Length == 0) r.AddRange(FileScan.Folders(dir));
                 var media = FileScan.Media(dir, deep || q.Length > 0, ct).Where(m => q.Length == 0 || Match(m, q)).ToList();
+                r.AddRange(media);
+                MediaItem.Keep(r, before);
+                media = [.. r.Where(m => !m.IsFolder)]; r.RemoveAll(m => !m.IsFolder);
                 if (deep || S.FolderSort == SortBy.Date)
                 {
-                    var known = Cache.LoadMeta();
-                    var fresh = new List<MediaItem>();
-                    foreach (var m in media)
-                        if (known.TryGetValue(m.Path, out var k) && k.size == m.Size && k.mtime == m.Modified.ToUniversalTime().Ticks) { m.Taken = k.taken is { } t ? new DateTime(t) : null; m.Width = k.w; m.Height = k.h; m.Duration = k.dur; }
-                        else if (!m.Offline) fresh.Add(m);
+                    var known = Cache.LoadMeta(dir);
+                    var fresh = media.Where(m => !m.Read && !Cache.Fill(m, known) && !m.Offline).ToList();
                     Parallel.ForEach(fresh, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, MetaReader.Fill);
                     Cache.PutMeta(fresh);
                 }
@@ -268,6 +335,7 @@ public sealed partial class ShellView : UserControl
                 return r;
             }, ct);
             if (ct.IsCancellationRequested) return;
+            _files = list;
             FolderGrid.Dated = deep; FolderGrid.ShowNames = !deep;
             FolderGrid.EmptyMessage = q.Length > 0 ? Tr("Nothing found") : Tr("No photos or videos here");
             FolderGrid.SetItems([.. list.Where(Pass)], reset);
@@ -337,7 +405,7 @@ public sealed partial class ShellView : UserControl
     public void OnFilesGone(IReadOnlyList<string> p)
     {
         foreach (var x in p) S.Favorites.Remove(x);
-        _lib.Items.RemoveAll(m => p.Contains(m.Path, StringComparer.OrdinalIgnoreCase));
+        _lib.Remove(p);
         if (_page == "Folders") _ = LoadFolder(false); else if (_page != "Settings") FillGallery(false);
     }
 
@@ -369,7 +437,11 @@ public sealed partial class ShellView : UserControl
                 case "clear": g.ClearSelection(); return;
                 case "refresh": if (_page == "Folders") await LoadFolder(false); else { ThumbService.Reset(); _lib.Rescan(); } return;
                 case "up": Up(); return;
-                case "paste": if (_page == "Folders" && _folder != null && await Shell.Paste(_win.Hwnd, _folder)) await LoadFolder(false); return;
+                case "paste":
+                    if (_page != "Folders" || _folder is not { } here) return;
+                    var (files, move) = await Shell.Clipped();
+                    if (files.Count > 0) await Transfer(files, here, move);
+                    return;
             }
             if (t.Count == 0) return;
             switch (a)
@@ -378,8 +450,7 @@ public sealed partial class ShellView : UserControl
                 case "reveal": Shell.Reveal(paths[0]); break;
                 case "properties": Shell.Verb(paths[0], "properties"); break;
                 case "copy" or "cut":
-                    await Shell.CopyToClipboard(paths, a == "cut");
-                    Say(Tr(a == "cut" ? "Cut: {0}" : "Copied: {0}", paths.Count)); break;
+                    Say(Tr(a == "cut" ? "Cut: {0}" : "Copied: {0}", await Shell.CopyToClipboard(paths, a == "cut"))); break;
                 case "favorite":
                     var media = t.Where(m => !m.IsFolder).ToList();
                     var add = media.Any(m => !S.Favorites.Contains(m.Path));
@@ -400,21 +471,35 @@ public sealed partial class ShellView : UserControl
                     var to = Path.Combine(Path.GetDirectoryName(old.Path)!, name);
                     if (!string.Equals(to, old.Path, StringComparison.OrdinalIgnoreCase) && (File.Exists(to) || Directory.Exists(to))) { Say(Tr("A file with this name already exists"), InfoBarSeverity.Error); return; }
                     if (old.IsFolder) Directory.Move(old.Path, to); else File.Move(old.Path, to);
-                    if (S.Favorites.Remove(old.Path)) S.Favorites.Add(to);
+                    if (S.MoveFavorites(old.Path, to)) S.Save();
                     if (_page == "Folders") { await LoadFolder(false); g.Reveal(to); } else _lib.Rescan();
                     break;
                 case "copyto" or "moveto":
                     if (await _win.PickFolder() is not { } dir) return;
-                    if (a == "copyto") await Shell.CopyTo(_win.Hwnd, paths, dir); else
-                    {
-                        await Shell.MoveTo(_win.Hwnd, paths, dir);
-                        foreach (var p in paths.Where(p => S.Favorites.Contains(p) && !File.Exists(p) && File.Exists(Path.Combine(dir, Path.GetFileName(p))))) S.Favorites.Add(Path.Combine(dir, Path.GetFileName(p)));
-                        OnFilesGone([.. paths.Where(p => !File.Exists(p) && !Directory.Exists(p))]);
-                    }
-                    Say(Tr("Done")); break;
+                    if (await Transfer(paths, dir, a == "moveto")) Say(Tr("Done"));
+                    break;
             }
         }
         catch (Exception e) { Paths.LogError(a, e); Say(e.Message, InfoBarSeverity.Error); }
+    }
+
+    static bool Exists(string p) => File.Exists(p) || Directory.Exists(p);
+
+    /// <summary>Copies or moves files into a folder. Windows shows the progress and asks about files that are there already.</summary>
+    async Task<bool> Transfer(IReadOnlyList<string> files, string dir, bool move)
+    {
+        var ok = move ? await Shell.MoveTo(_win.Hwnd, files, dir) : await Shell.CopyTo(_win.Hwnd, files, dir);
+        if (move)
+        {
+            var gone = await Task.Run(() => files.Where(p => !Exists(p)).ToList());
+            var hearts = false;
+            foreach (var p in gone) if (Path.Combine(dir, Path.GetFileName(p.TrimEnd('\\'))) is var to && Exists(to)) hearts |= S.MoveFavorites(p, to);
+            if (hearts) S.Save();
+            OnFilesGone(gone);
+        }
+        else if (_page == "Folders") await LoadFolder(false);
+        if (!ok) Say(Tr(move ? "Not everything has been moved" : "Not everything has been copied"), InfoBarSeverity.Warning);
+        return ok;
     }
 
     void SaveTile(double v)
@@ -482,17 +567,24 @@ public sealed partial class ShellView : UserControl
     {
         var l = SettingsList.Children; l.Clear();
         void Head(string t) => l.Add(new TextBlock { Text = t, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new(0, 20, 0, 6) });
-        void Card(string title, string? note, FrameworkElement? c)
+        TextBlock? Card(string title, string? note, FrameworkElement? c)
         {
             var g = new Grid { ColumnSpacing = 16 };
             g.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             t.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap });
-            if (note != null) t.Children.Add(new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 });
+            var small = note == null ? null : new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 };
+            if (small != null) t.Children.Add(small);
             g.Children.Add(t);
             if (c != null) { c.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(c, 1); g.Children.Add(c); }
             l.Add(new Border { Child = g, Padding = new(16, 12, 16, 12), MinHeight = 60, CornerRadius = new(6), BorderThickness = new(1),
                 Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"], BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"] });
+            return small;
+        }
+        async void NoteIfGone(string p, TextBlock note)
+        {
+            note.Visibility = Visibility.Collapsed;
+            if (!await Task.Run(() => Directory.Exists(p))) note.Visibility = Visibility.Visible;
         }
         void Switch(string title, string? note, bool v, Action<bool> set)
         {
@@ -507,7 +599,7 @@ public sealed partial class ShellView : UserControl
 
         Head(Tr("Gallery folders"));
         foreach (var p in S.EffectiveSources)
-            Card(p, Directory.Exists(p) ? null : Tr("The folder is not available"), Btn(Tr("Remove"), () => { S.Sources = [.. S.EffectiveSources.Where(x => x != p)]; Sources(); }));
+            NoteIfGone(p, Card(p, Tr("The folder is not available"), Btn(Tr("Remove"), () => { S.Sources = [.. S.EffectiveSources.Where(x => x != p)]; Sources(); }))!);
         Card(Tr("Add a folder"), Tr("Photos and videos from it and all its subfolders will appear in the gallery"), Btn(Tr("Choose…"), async () =>
         {
             if (await _win.PickFolder() is { } d && !S.EffectiveSources.Contains(d, StringComparer.OrdinalIgnoreCase)) { S.Sources = [.. S.EffectiveSources, d]; Sources(); }
@@ -547,7 +639,7 @@ public sealed partial class ShellView : UserControl
         Card("Safelight 1.0", Tr("Portable: settings and cache are kept in the Data folder next to the app"), Btn(Tr("Open folder"), () => Shell.OpenFolder(Paths.App)));
     }
 
-    public void Close() { _load.Cancel(); _prev.Cancel(); Gallery.Stop(); FolderGrid.Stop(); _watch?.Dispose(); _lib.Dispose(); }
+    public void Close() { _closed = true; _load.Cancel(); _prev.Cancel(); Gallery.Stop(); FolderGrid.Stop(); _watch?.Dispose(); _lib.Dispose(); }
 }
 
 static class Ext { public static void Apply<T>(this T t, Action<T> a) => a(t); }

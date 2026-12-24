@@ -22,7 +22,7 @@ public partial class App : Application
     {
         var ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         Open(_args.FirstOrDefault());
-        Program.Listen(path => ui.TryEnqueue(() => Open(path)));
+        Program.Receive(path => ui.TryEnqueue(() => Open(path)));
     }
 
     /// <summary>A file gets its own viewer window, a folder or nothing opens the gallery.</summary>

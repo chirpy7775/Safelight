@@ -23,6 +23,7 @@ public static class Cache
                 using var c = Open();
                 Exec(c, "PRAGMA journal_mode=WAL");
                 Exec(c, "CREATE TABLE IF NOT EXISTS thumb(key INTEGER PRIMARY KEY, w INT, h INT, dur REAL, data BLOB)");
+                Exec(c, "CREATE TABLE IF NOT EXISTS seen(key INTEGER PRIMARY KEY, day INT)");   // when a thumbnail was used last
                 Exec(c, "CREATE TABLE IF NOT EXISTS meta(path TEXT PRIMARY KEY COLLATE NOCASE, size INT, mtime INT, taken INT, w INT, h INT, dur REAL)");
                 return true;
             }
@@ -44,7 +45,9 @@ public static class Cache
         return c;
     }
 
-    static void Exec(SqliteConnection c, string sql) { using var q = c.CreateCommand(); q.CommandText = sql; q.ExecuteNonQuery(); }
+    static int Exec(SqliteConnection c, string sql) { using var q = c.CreateCommand(); q.CommandText = sql; return q.ExecuteNonQuery(); }
+    static long Ask(SqliteConnection c, string sql) { using var q = c.CreateCommand(); q.CommandText = sql; return Convert.ToInt64(q.ExecuteScalar()); }
+    static long Today => DateTime.UtcNow.Ticks / TimeSpan.TicksPerDay;
 
     public static long Key(MediaItem m) =>
         BitConverter.ToInt64(MD5.HashData(Encoding.UTF8.GetBytes($"{m.Path.ToLowerInvariant()}|{m.Size}|{m.Modified.ToUniversalTime().Ticks}")));
@@ -59,9 +62,67 @@ public static class Cache
             q.CommandText = "SELECT data,w,h,dur FROM thumb WHERE key=$k";
             q.Parameters.AddWithValue("$k", key);
             using var r = q.ExecuteReader();
-            return r.Read() ? new Thumb((byte[])r[0], r.GetInt32(1), r.GetInt32(2), r.GetDouble(3)) : null;
+            if (!r.Read()) return null;
+            Touch(key);
+            return new Thumb((byte[])r[0], r.GetInt32(1), r.GetInt32(2), r.GetDouble(3));
         }
         catch { return null; }
+    }
+
+    static readonly HashSet<long> Touched = [], Noted = [];
+
+    /// <summary>Remembers that the thumbnail is still needed. Written in portions: reading must stay fast.</summary>
+    static void Touch(long key)
+    {
+        long[] write;
+        lock (Touched)
+        {
+            if (!Noted.Add(key)) return;
+            Touched.Add(key);
+            if (Touched.Count < 200) return;
+            write = [.. Touched]; Touched.Clear();
+        }
+        Seen(write);
+    }
+
+    static void Seen(long[] keys)
+    {
+        if (keys.Length == 0) return;
+        try { lock (WriteLock) { using var c = Open(); Exec(c, $"INSERT OR REPLACE INTO seen VALUES{string.Join(',', keys.Select(k => $"({k},{Today})"))}"); } }
+        catch (Exception e) { Paths.LogError("thumb", e); }
+    }
+
+    /// <summary>Forgets thumbnails that nobody has looked at for a long time, and the oldest ones when there are too many:
+    /// files are edited, moved and deleted, and their thumbnails would stay for ever.</summary>
+    public static void Tidy(long limit = 1L << 30, int days = 180)
+    {
+        if (!Ok) return;
+        try
+        {
+            long[] write;
+            lock (Touched) { write = [.. Touched]; Touched.Clear(); }
+            Seen(write);
+            lock (WriteLock)
+            {
+                using var c = Open();
+                Exec(c, $"INSERT OR IGNORE INTO seen SELECT key,{Today} FROM thumb");   // from before this table existed
+                Drop(c, $"SELECT key FROM seen WHERE day<{Today - days}");
+                long page = Ask(c, "PRAGMA page_size"), used = (Ask(c, "PRAGMA page_count") - Ask(c, "PRAGMA freelist_count")) * page;
+                if (used > limit) Drop(c, $"SELECT key FROM seen ORDER BY day LIMIT {(long)(Ask(c, "SELECT count(*) FROM seen") * (1 - limit * 0.8 / used))}");
+                // The file itself becomes smaller only after this, and it takes a while: not for trifles
+                long free = Ask(c, "PRAGMA freelist_count"), all = Ask(c, "PRAGMA page_count");
+                if (free * 4 > all && free * page > Math.Min(limit / 4, 64 << 20)) { Exec(c, "VACUUM"); Exec(c, "PRAGMA wal_checkpoint(TRUNCATE)"); }
+            }
+        }
+        catch (Exception e) { Paths.LogError("cache", e); }
+    }
+
+    static void Drop(SqliteConnection c, string keys)
+    {
+        using var tx = c.BeginTransaction();
+        foreach (var sql in new[] { $"CREATE TEMP TABLE old AS {keys}", "DELETE FROM thumb WHERE key IN (SELECT key FROM old)", "DELETE FROM seen WHERE key IN (SELECT key FROM old)", "DROP TABLE old" })
+        { using var q = c.CreateCommand(); q.Transaction = tx; q.CommandText = sql; q.ExecuteNonQuery(); }
+        tx.Commit();
     }
 
     public static void PutThumb(long key, Thumb t)
@@ -73,7 +134,7 @@ public static class Cache
             {
                 using var c = Open();
                 using var q = c.CreateCommand();
-                q.CommandText = "INSERT OR REPLACE INTO thumb VALUES($k,$w,$h,$d,$b)";
+                q.CommandText = $"INSERT OR REPLACE INTO thumb VALUES($k,$w,$h,$d,$b); INSERT OR REPLACE INTO seen VALUES($k,{Today})";
                 q.Parameters.AddWithValue("$k", key); q.Parameters.AddWithValue("$w", t.Width); q.Parameters.AddWithValue("$h", t.Height);
                 q.Parameters.AddWithValue("$d", t.Duration); q.Parameters.AddWithValue("$b", t.Data);
                 q.ExecuteNonQuery();
@@ -82,7 +143,16 @@ public static class Cache
         catch (Exception e) { Paths.LogError("thumb", e); }
     }
 
-    public static Dictionary<string, (long size, long mtime, long? taken, int w, int h, double dur)> LoadMeta()
+    /// <summary>Takes the date and the size of the picture from the records, if the file is still the same.</summary>
+    public static bool Fill(MediaItem m, Dictionary<string, (long size, long mtime, long? taken, int w, int h, double dur)> known)
+    {
+        if (!known.TryGetValue(m.Path, out var k) || k.size != m.Size || k.mtime != m.Modified.ToUniversalTime().Ticks) return false;
+        m.Taken = k.taken is { } t ? new DateTime(t) : null; m.Width = k.w; m.Height = k.h; m.Duration = k.dur;
+        return m.Read = true;
+    }
+
+    /// <param name="folder">Only for the files in it and in its subfolders.</param>
+    public static Dictionary<string, (long size, long mtime, long? taken, int w, int h, double dur)> LoadMeta(string? folder = null)
     {
         var d = new Dictionary<string, (long, long, long?, int, int, double)>(StringComparer.OrdinalIgnoreCase);
         if (!Ok) return d;
@@ -91,6 +161,11 @@ public static class Cache
             using var c = Open();
             using var q = c.CreateCommand();
             q.CommandText = "SELECT path,size,mtime,taken,w,h,dur FROM meta";
+            if (folder != null)
+            {
+                q.CommandText += " WHERE path>$a AND path<$b";   // "]" comes right after "\\"
+                q.Parameters.AddWithValue("$a", folder.TrimEnd('\\') + "\\"); q.Parameters.AddWithValue("$b", folder.TrimEnd('\\') + "]");
+            }
             using var r = q.ExecuteReader();
             while (r.Read()) d[r.GetString(0)] = (r.GetInt64(1), r.GetInt64(2), r.IsDBNull(3) ? null : r.GetInt64(3), r.GetInt32(4), r.GetInt32(5), r.GetDouble(6));
         }
@@ -124,11 +199,31 @@ public static class Cache
         catch (Exception e) { Paths.LogError("meta", e); }
     }
 
+    public static void DropMeta(IReadOnlyCollection<string> paths)
+    {
+        if (!Ok || paths.Count == 0) return;
+        try
+        {
+            lock (WriteLock)
+            {
+                using var c = Open();
+                using var tx = c.BeginTransaction();
+                using var q = c.CreateCommand();
+                q.Transaction = tx;
+                q.CommandText = "DELETE FROM meta WHERE path=$p";
+                q.Parameters.Add(new SqliteParameter("$p", null));
+                foreach (var p in paths) { q.Parameters[0].Value = p; q.ExecuteNonQuery(); }
+                tx.Commit();
+            }
+        }
+        catch (Exception e) { Paths.LogError("meta", e); }
+    }
+
     public static long Bytes => new[] { "", "-wal" }.Sum(s => { try { return new FileInfo(Paths.Cache + s).Length; } catch { return 0L; } });
 
     public static void Clear()
     {
-        try { lock (WriteLock) { using var c = Open(); Exec(c, "DELETE FROM thumb"); Exec(c, "DELETE FROM meta"); Exec(c, "VACUUM"); Exec(c, "PRAGMA wal_checkpoint(TRUNCATE)"); } }
+        try { lock (WriteLock) { using var c = Open(); Exec(c, "DELETE FROM thumb"); Exec(c, "DELETE FROM seen"); Exec(c, "DELETE FROM meta"); Exec(c, "VACUUM"); Exec(c, "PRAGMA wal_checkpoint(TRUNCATE)"); } }
         catch (Exception e) { Paths.LogError("cache", e); }
     }
 }

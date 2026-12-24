@@ -24,15 +24,23 @@ public static class ImageLoader
 
     /// <param name="box">Fit inside this square; 0 means full size.</param>
     /// <param name="cover">For a tile: the smaller side need not be larger than this.</param>
-    public static DecodedImage Load(string path, int box = 0, CancellationToken ct = default, int cover = 0)
+    /// <param name="room">Told how many bytes the decoding will take before it starts, and may wait. Not for JPEG and WebP: they decode small at once.</param>
+    public static DecodedImage Load(string path, int box = 0, CancellationToken ct = default, int cover = 0, Action<long>? room = null)
     {
         ct.ThrowIfCancellationRequested();
+        if (Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" or ".jpe" or ".jfif" or ".webp") room = null;
         double Fit(int w, int h)
         {
+            room?.Invoke((long)w * h * 4);
+            room = null;
             var k = Math.Min(1.0, (double)(box > 0 ? box : MaxTexture) / Math.Max(w, h));
             return cover > 0 ? Math.Min(k, (double)cover / Math.Min(w, h)) : k;
         }
         if (LoadFast(path, Fit, ct) is { } fast) return fast;
+        if (room != null)
+            try { NeedMagick(); var i = new MagickImageInfo(path); room((long)i.Width * i.Height * 8); }   // its own copy and ours
+            catch (MagickException) { }
+        room = null;
         var d = LoadAny(path, box, ct);
         var k = Fit(d.Width, d.Height);
         if (cover == 0 || k > 0.9) return d;
@@ -146,6 +154,7 @@ public static class ImageLoader
         var ext = Path.GetExtension(path).ToLowerInvariant();
         if (ext is ".svg" or ".svgz") { settings.BackgroundColor = MagickColors.Transparent; settings.Density = new Density(box is > 0 and < 1000 ? 96 : 288); }
         using var img = new MagickImage();
+        img.Progress += (_, e) => { if (ct.IsCancellationRequested) e.Cancel = true; };
         img.Read(path, settings);
         ct.ThrowIfCancellationRequested();
         return FromMagick(img, box, ct, ext is ".avif" or ".heic" or ".heif" or ".hif" ? HdrStill.Detect(path) : HdrStill.Transfer.Sdr);
