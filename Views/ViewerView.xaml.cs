@@ -57,7 +57,7 @@ public sealed partial class ViewerView : UserControl
         Bottom.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);   // without it the wheel passes through the empty places
         Bottom.PointerWheelChanged += (_, e) => { Flip(e.GetCurrentPoint(Bottom).Properties.MouseWheelDelta); e.Handled = true; };
         Stage.PointerMoved += (_, e) => OnMove(e);
-        Root.PointerMoved += (_, e) => { var q = e.GetCurrentPoint(Root).Position; if (_full && (Math.Abs(q.X - _at.X) + Math.Abs(q.Y - _at.Y) > 2)) WakeBars(q.Y); _at = q; };
+        Root.PointerMoved += (_, e) => { var q = e.GetCurrentPoint(Root).Position; if (_full && !Canvas.Held && (Math.Abs(q.X - _at.X) + Math.Abs(q.Y - _at.Y) > 2)) WakeBars(q.Y); _at = q; };
         Stage.PointerExited += (_, _) => { PrevBtn.Opacity = NextBtn.Opacity = 0; };
         Root.SizeChanged += (_, _) => { NameText.MaxWidth = Math.Max(60, (ActualWidth - 260) / 2 - 70); CenterStrip(false); };
         StripScroll.SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() => CenterStrip(false));   // the info pane takes a part of the width
@@ -190,7 +190,7 @@ public sealed partial class ViewerView : UserControl
 
         try
         {
-            if (Find(m) is { } hit) { Canvas.SetImage(hit.Bmp, hit.W, hit.H); }
+            if (Find(m) is { } hit) { Canvas.SetImage(hit.Bmp, hit.W, hit.H); m.Width = hit.W; m.Height = hit.H; }
             else
             {
                 // The thumbnail appears instantly and is replaced by the full picture.
@@ -481,7 +481,8 @@ public sealed partial class ViewerView : UserControl
         e.Handled = true;
         if (d == 0) return;
         var video = VideoHost.Visibility == Visibility.Visible;
-        if (Settings.Current.WheelZooms == Down(VirtualKey.Control)) Flip(d);
+        if (Canvas.Held) Canvas.MagnifyBy(Math.Pow(1.25, d / 120.0));
+        else if (Settings.Current.WheelFlips != Down(VirtualKey.Control)) Flip(d);
         else if (video) _video?.VolumeBy(d > 0 ? 5 : -5);
         else Canvas.ZoomBy(Math.Pow(1.25, d / 120.0), p.Position);
     }
@@ -497,6 +498,7 @@ public sealed partial class ViewerView : UserControl
 
     void OnMove(PointerRoutedEventArgs e)
     {
+        if (Canvas.Held) { PrevBtn.Opacity = NextBtn.Opacity = 0; return; }
         var x = e.GetCurrentPoint(Stage).Position.X; var w = Stage.ActualWidth; var zone = Math.Min(180, w / 3);
         PrevBtn.Opacity = x < zone && PrevBtn.IsEnabled ? 1 : 0; NextBtn.Opacity = x > w - zone && NextBtn.IsEnabled ? 1 : 0;
     }

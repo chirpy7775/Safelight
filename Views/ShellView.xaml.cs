@@ -663,9 +663,9 @@ public sealed partial class ShellView : UserControl
         var theme = new ComboBox { ItemsSource = new[] { Tr("Same as Windows"), Tr("Light"), Tr("Dark") }, SelectedIndex = S.Theme == "Light" ? 1 : S.Theme == "Dark" ? 2 : 0 };
         theme.SelectionChanged += (_, _) => { S.Theme = theme.SelectedIndex switch { 1 => "Light", 2 => "Dark", _ => "System" }; S.Save(); _win.ApplyTheme(); };
         Card(Tr("Theme"), null, theme);
-        var wheel = new ComboBox { ItemsSource = new[] { Tr("Zoom"), Tr("Next / previous") }, SelectedIndex = S.WheelZooms ? 0 : 1 };
-        wheel.SelectionChanged += (_, _) => { S.WheelZooms = wheel.SelectedIndex == 0; S.Save(); };
-        Card(Tr("Mouse wheel"), Tr("Over the picture. Hold Ctrl for the other action. Over the bar below it the wheel always goes to the next or previous file"), wheel);
+        var wheel = new ComboBox { ItemsSource = new[] { Tr("Next / previous"), Tr("Zoom") }, SelectedIndex = S.WheelFlips ? 0 : 1 };
+        wheel.SelectionChanged += (_, _) => { S.WheelFlips = wheel.SelectedIndex == 0; S.Save(); };
+        Card(Tr("Mouse wheel"), Tr("Over the picture. Hold Ctrl for the other action. Over the bar below it the wheel always goes to the next or previous file. While you hold the left button on a picture, it changes the zoom"), wheel);
         Switch(Tr("Show filmstrip"), Tr("Thumbnails of the other files at the bottom of the viewer. Press F to toggle"), S.ShowFilmstrip, v => S.ShowFilmstrip = v);
         Switch(Tr("Play videos automatically"), null, S.AutoplayVideo, v => S.AutoplayVideo = v);
         Switch(Tr("Ask before deleting"), Tr("Files go to the Recycle Bin. Where there is none, Safelight always asks first"), S.ConfirmDelete, v => S.ConfirmDelete = v);

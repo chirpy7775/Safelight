@@ -160,6 +160,44 @@ Test 'viewer' {
     Check (Looks $h 'Blue') 'the next picture did not come'
     [void](Shot $h 'viewer')
 }
+# Held down, the left button shows the picture one to one at the place under the mouse. The wheel goes to the next file
+Test 'magnifier' {
+    $dir = "$work\magnifier"
+    New-Item -ItemType Directory $dir | Out-Null
+    $b = New-Object Drawing.Bitmap 4800, 3000
+    $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::Yellow)
+    $g.FillRectangle([Drawing.Brushes]::Red, 0, 0, 1600, 3000); $g.FillRectangle([Drawing.Brushes]::Blue, 3200, 0, 1600, 3000); $g.Dispose()
+    $b.Save("$dir\1 stripes.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $b.Dispose()
+    Picture "$dir\2 Purple.jpg" 'Purple' 4800 3000
+    Start-Process $exe "`"$dir\1 stripes.jpg`""
+    $h = Titled '1 stripes.jpg'; Check $h 'no window'
+    Check (Looks $h 'Yellow') 'the picture is not on the screen'
+    Start-Sleep 1
+    [void][Win]::SetForegroundWindow($h); $r = [Win]::Rect($h)
+    function Mouse([double]$Part, [int]$Do = 1, [int]$Turn = 0) {
+        [void][Win]::SetCursorPos($r.L + ($r.R - $r.L) * $Part, $r.T + ($r.B - $r.T) * 0.4)
+        [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150
+        if ($Do -ne 1) { [Win]::mouse_event($Do, 0, 0, $Turn, [IntPtr]::Zero); Start-Sleep -Milliseconds 300 }
+    }
+    try {
+        Mouse 0.12 2
+        Check (Find $h '100%' 3) 'not one to one'
+        Check (Looks $h 'Red') 'not the place under the mouse'
+        [void](Shot $h 'magnifier')
+        Mouse 0.88
+        Check (Looks $h 'Blue') 'the picture does not follow the mouse'
+        Mouse 0.88 0x800 120
+        Check (Find $h '125%' 3) 'the wheel does not change the zoom'
+        Mouse 0.88 4
+        Check (Looks $h 'Yellow') 'the whole picture is not back'
+        Mouse 0.12 2
+        Check (Find $h '100%' 3) 'the zoom of the last time is still there'
+    }
+    finally { [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }
+    Start-Sleep -Milliseconds 700
+    Mouse 0.5 0x800 -120
+    Check (Titled '2 Purple.jpg') 'the wheel does not go to the next picture'
+}
 Test 'properties' {
     Start-Process $exe "`"$pics\01 Red.jpg`""
     $h = Titled '01 Red.jpg'; Check $h 'no window'

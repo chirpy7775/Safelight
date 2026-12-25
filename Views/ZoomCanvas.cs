@@ -21,6 +21,7 @@ public sealed partial class ZoomCanvas : UserControl
     Vector2 _o, _to;                 // offset of the picture centre from the view centre
     double _a, _ta;                  // rotation, degrees
     bool _fit = true, _animating;
+    Point _mouse;
     long _last;
 
     public event Action? ZoomChanged;
@@ -60,7 +61,7 @@ public sealed partial class ZoomCanvas : UserControl
             if (_fit && e.PointerDeviceType == PointerDeviceType.Touch && Math.Abs(e.Cumulative.Translation.X) > 60 && Math.Abs(e.Cumulative.Scale - 1) < 0.05)
                 Swiped?.Invoke(e.Cumulative.Translation.X < 0 ? 1 : -1);
         };
-        DoubleTapped += (_, e) => { ToggleFit(e.GetPosition(this)); e.Handled = true; };
+        DoubleTapped += (_, e) => { LetGo(); ToggleFit(e.GetPosition(this)); e.Handled = true; };
         Unloaded += (_, _) => StopAnimation();
     }
 
@@ -77,10 +78,15 @@ public sealed partial class ZoomCanvas : UserControl
     public bool IsFit => _fit;
     /// <summary>1 means one picture pixel per screen pixel.</summary>
     public double Zoom => _tz * Raster;
+    /// <summary>The left button is held down and magnifies the picture.</summary>
+    public bool Held { get; private set; }
+    /// <summary>One to one. A picture that is shown so anyway is doubled.</summary>
+    double Closer => FitZoom * Raster > 0.95 ? 2 : 1;
 
     /// <param name="keepView">The same picture in better quality: do not reset zoom.</param>
     public void SetImage(CanvasBitmap? bmp, int fullW, int fullH, bool keepView = false)
     {
+        if (!keepView) LetGo();
         _bmp = bmp;
         if (!keepView || fullW != (int)_iw || fullH != (int)_ih)
         {
@@ -122,8 +128,48 @@ public sealed partial class ZoomCanvas : UserControl
 
     public void ToggleFit(Point? at = null)
     {
-        if (_fit) ZoomTo(FitZoom * Raster > 0.95 ? 2 : 1, at); else Fit();
+        if (_fit) ZoomTo(Closer, at); else Fit();
     }
+
+    // ---- the magnifier: only while the left button is held down, and at once, without animation ----
+
+    void Magnify(double zoom)
+    {
+        double fit = FitZoom, z = Math.Clamp(zoom / Raster, fit, MaxZoom);
+        var changed = z != _tz;
+        _tz = z; _fit = false;
+        // The place under the mouse is the same as in the whole picture, so every corner can be reached without letting go
+        _to = new Vector2((float)(_mouse.X - ActualWidth / 2), (float)(_mouse.Y - ActualHeight / 2)) * (float)(1 - z / fit);
+        Clamp(true); Snap();
+        if (changed) ZoomChanged?.Invoke();
+    }
+
+    /// <summary>Only until the button is released: the next time it begins at one to one again.</summary>
+    public void MagnifyBy(double k) { if (Held) Magnify(Zoom * k); }
+
+    void LetGo()
+    {
+        if (!Held) return;
+        Held = false;
+        ReleasePointerCaptures();
+        Fit(false);
+        Cursor();
+    }
+
+    protected override void OnPointerPressed(PointerRoutedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        var p = e.GetCurrentPoint(this);
+        // A picture that is zoomed already is moved with the mouse instead
+        if (!_fit || _bmp == null || e.Pointer.PointerDeviceType != PointerDeviceType.Mouse || !p.Properties.IsLeftButtonPressed || !CapturePointer(e.Pointer)) return;
+        Held = true; _mouse = p.Position;
+        Magnify(Closer);
+        Cursor();
+    }
+
+    protected override void OnPointerReleased(PointerRoutedEventArgs e) { base.OnPointerReleased(e); LetGo(); }
+    protected override void OnPointerCanceled(PointerRoutedEventArgs e) { base.OnPointerCanceled(e); LetGo(); }
+    protected override void OnPointerCaptureLost(PointerRoutedEventArgs e) { base.OnPointerCaptureLost(e); LetGo(); }
 
     public void Rotate(bool cw)
     {
@@ -131,15 +177,18 @@ public sealed partial class ZoomCanvas : UserControl
         Fit();
     }
 
-    void Clamp()
+    /// <param name="loose">A picture smaller than the view may be anywhere in it, not only in the middle.</param>
+    void Clamp(bool loose = false)
     {
-        var mx = (float)Math.Max(0, (ViewW * _tz - ActualWidth) / 2);
-        var my = (float)Math.Max(0, (ViewH * _tz - ActualHeight) / 2);
+        double x = (ViewW * _tz - ActualWidth) / 2, y = (ViewH * _tz - ActualHeight) / 2;
+        var mx = (float)(loose ? Math.Abs(x) : Math.Max(0, x));
+        var my = (float)(loose ? Math.Abs(y) : Math.Max(0, y));
         _to = new(Math.Clamp(_to.X, -mx, mx), Math.Clamp(_to.Y, -my, my));
     }
 
     void OnManipulation(object s, ManipulationDeltaRoutedEventArgs e)
     {
+        if (Held) return;
         if (e.Delta.Scale != 1) { ZoomTo(_tz * e.Delta.Scale * Raster, e.Position); _z = _tz; _o = _to; }
         if (!_fit)
         {
@@ -154,7 +203,22 @@ public sealed partial class ZoomCanvas : UserControl
     protected override void OnPointerMoved(PointerRoutedEventArgs e)
     {
         base.OnPointerMoved(e);
-        ProtectedCursor = InputSystemCursor.Create(!_fit && (ViewW * _tz > ActualWidth + 1 || ViewH * _tz > ActualHeight + 1) ? InputSystemCursorShape.SizeAll : InputSystemCursorShape.Arrow);
+        if (Held)
+        {
+            var p = e.GetCurrentPoint(this);
+            if (p.Properties.IsLeftButtonPressed) { _mouse = p.Position; Magnify(Zoom); } else LetGo();   // another button is still down
+        }
+        Cursor();
+    }
+
+    InputSystemCursorShape _shape = InputSystemCursorShape.Arrow;
+
+    void Cursor()
+    {
+        var shape = Held ? InputSystemCursorShape.Cross
+            : !_fit && (ViewW * _tz > ActualWidth + 1 || ViewH * _tz > ActualHeight + 1) ? InputSystemCursorShape.SizeAll : InputSystemCursorShape.Arrow;
+        // A new one only when it changes, not with every move of the mouse
+        if (shape != _shape) ProtectedCursor = InputSystemCursor.Create(_shape = shape);
     }
 
     void Snap() { _z = _tz; _o = _to; _a = _ta; StopAnimation(); _c.Invalidate(); }

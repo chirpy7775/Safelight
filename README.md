@@ -101,8 +101,10 @@ GitHub builds the app from this tag, runs all the tests and publishes the releas
 | Space | Play or pause a video; next file for photos |
 | Ctrl+← / Ctrl+→ | Seek 5 seconds in a video |
 | ↑ / ↓, M | Volume and mute in a video |
+| Hold the left button on a photo | Magnifier: one picture pixel per screen pixel at the place under the mouse, the wheel changes the zoom. Released, the whole photo is back |
+| Double click on a photo | Stay at actual size, then drag to look around / fit to window |
 | Click / double click on a video | Hide or show the controls / full screen |
-| Wheel over the picture | Zoom, or the volume in a video. Can be switched to previous / next file in Settings |
+| Wheel over the picture | Previous / next file. With Ctrl: zoom, or the volume in a video. Can be swapped in Settings |
 | Wheel over the bottom bar | Previous / next file |
 
 ## Source layout

@@ -9,7 +9,8 @@ public sealed class Settings
 {
     public string Language { get; set; } = "en";
     public string Theme { get; set; } = "System";
-    public bool WheelZooms { get; set; } = true;
+    /// <summary>The wheel over the picture goes to the next file, with Ctrl it zooms. False: the other way round.</summary>
+    public bool WheelFlips { get; set; } = true;
     public bool ShowFilmstrip { get; set; } = true;
     public bool ShowInfo { get; set; }
     public bool AutoplayVideo { get; set; } = true;
