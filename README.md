@@ -114,6 +114,7 @@ GitHub builds the app from this tag, runs all the tests and publishes the releas
 | `Core/` | Formats, decoding, thumbnails and cache, gallery index, libmpv binding, Windows shell integration |
 | `Core/Loc.cs` | Translations. The English text in the code is the key |
 | `thumbnails/` | Thumbnail and icon handlers for Explorer, in C |
+| `Assets/` | The icon and `icon.py`, the script that draws it (Python with Pillow, Firefox) |
 | `Views/` | Viewer, video player, thumbnail grid, gallery, folders and settings |
 | `tests/` | Tests |
 | `Program.cs` | Entry point and single-instance handling |
