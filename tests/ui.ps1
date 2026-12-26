@@ -375,7 +375,9 @@ function SideFolders {
 # In the middle of the line, or so many pixels to the left of the name
 function Click($h, [string]$Name, [int]$Left = 0) {
     $e = Find $h $Name; Check $e "no $Name"; Start-Sleep -Milliseconds 700
-    $e = Find $h $Name; $r = $e.Current.BoundingRectangle; $x = $r.X + $r.Width / 2
+    $e = Find $h $Name; $r = $e.Current.BoundingRectangle
+    if ($r.IsEmpty) { (As $e ([Windows.Automation.ScrollItemPattern])).ScrollIntoView(); Start-Sleep -Milliseconds 500; $e = Find $h $Name; $r = $e.Current.BoundingRectangle }   # a small screen
+    $x = $r.X + $r.Width / 2
     if ($Left) {
         $c = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text)
         $x = ($e.FindAll('Descendants', $c) | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1).Current.BoundingRectangle.X - $Left
@@ -475,7 +477,7 @@ Test 'subfolders' {
     Start-Sleep 1
     Twice $h 0.7
     Check (Titled 'Safelight') 'a double click does not leave the picture'
-    Check (Find $h '01 Red.jpg') 'the files of the subfolders are not shown'
+    Check (Find $h '05 Orange.jpg') 'the files of the subfolders are not shown'
     Start-Sleep 1
     Keys $h '{ENTER}'
     Check (Titled '05 Orange.jpg') 'the file is not selected'
@@ -547,7 +549,7 @@ Test 'only folders' {
     Start-Sleep 1
     Twice $h 0.7
     Check (Titled 'Safelight') 'a double click does not leave the picture'
-    Check (Find $h '01 Red.jpg') 'the files of the subfolders are not shown'
+    Check (Find $h '02 Blue.jpg') 'the files of the subfolders are not shown'
     Start-Sleep 1
     Keys $h '{ENTER}'
     Check (Titled '02 Blue.jpg') 'the file is not selected'
