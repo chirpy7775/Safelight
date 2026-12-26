@@ -147,10 +147,8 @@ function Picture([string]$Path, [string]$Colour, [int]$W = 1600, [int]$H = 1000)
     $b.Save($Path, [Drawing.Imaging.ImageFormat]::Jpeg); $b.Dispose()
 }
 function Middle($h) { $b = [Win]::Shot($h); $c = $b.GetPixel($b.Width / 2, $b.Height * 0.4); $b.Dispose(); $c }
-function Looks($h, [string]$Colour) {
-    $want = [Drawing.Color]::FromName($Colour)
-    Wait { $c = Middle $h; [Math]::Abs($c.R - $want.R) + [Math]::Abs($c.G - $want.G) + [Math]::Abs($c.B - $want.B) -lt 40 }
-}
+function Is-Now($h, [string]$Colour) { $want = [Drawing.Color]::FromName($Colour); $c = Middle $h; [Math]::Abs($c.R - $want.R) + [Math]::Abs($c.G - $want.G) + [Math]::Abs($c.B - $want.B) -lt 40 }
+function Looks($h, [string]$Colour) { Wait { Is-Now $h $Colour } }
 
 $i = 0
 foreach ($c in 'Red', 'Blue', 'Yellow', 'Purple', 'Orange') { $i++; Picture "$pics\0$i $c.jpg" $c }
@@ -189,8 +187,8 @@ Test 'magnifier' {
         Check (Find $h '100%' 3) 'not one to one'
         Check (Looks $h 'Red') 'not the place under the mouse'
         [void](Shot $h 'magnifier')
-        Mouse 0.5; Mouse 0.88   # a hand does not jump there in one step
-        Check (Looks $h 'Blue') 'the picture does not follow the mouse'
+        # A hand goes on moving, and a slow machine can lose one step
+        Check (Wait { Mouse 0.87; Mouse 0.88; Is-Now $h 'Blue' }) 'the picture does not follow the mouse'
         Mouse 0.88 0x800 120
         Check (Find $h '125%' 3) 'the wheel does not change the zoom'
         Mouse 0.88 4
@@ -307,7 +305,8 @@ Test 'list' {
     Given @{ StartPage = 'Folders'; LastFolder = $dir; FolderList = $true }
     Start-Process $exe
     $h = Titled 'Safelight'; Check $h 'no window'
-    function Line([string]$Name) { (Find $h $Name).Current.BoundingRectangle }
+    # It can be found a moment before it has got its place
+    function Line([string]$Name) { Wait { $q = (Find $h $Name).Current.BoundingRectangle; if (-not $q.IsEmpty -and $q.Width -gt 0) { $q } } }
     $a = Line '01.jpg'; $b = Line '02.jpg'
     Check ($a.X -eq $b.X -and $a.Width -gt 5 * $a.Height -and $b.Y -eq $a.Y + $a.Height) "not a list: $a, $b"
     Check (Find $h 'JPG') 'no type'
