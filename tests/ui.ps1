@@ -601,6 +601,30 @@ Test 'gallery follows' {
     Remove-Item "$dir\1.jpg", "$dir\2.jpg"
     Check (Find $h '59 photos') 'the deleted files are still there'
 }
+Test 'lists in the settings' {
+    foreach ($page in 'Settings', 'Настройки') {
+        Given @{ StartPage = 'Folders'; Language = $(if ($page -eq 'Settings') { 'en' } else { 'ru' }) }
+        Start-Process $exe
+        $h = Titled 'Safelight'; Check $h 'no window'
+        $e = Find $h $page; Check $e 'no settings'
+        (As $e ([Windows.Automation.SelectionItemPattern])).Select()
+        $c = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ComboBox)
+        Check (Wait { [Windows.Automation.AutomationElement]::FromHandle($h).FindAll('Descendants', $c).Count -eq 4 } 10) 'there are not four lists'
+        Start-Sleep 1
+        [void][Win]::SetForegroundWindow($h)
+        foreach ($box in [Windows.Automation.AutomationElement]::FromHandle($h).FindAll('Descendants', $c)) {
+            $name = $box.Current.Name; $was = $box.Current.BoundingRectangle
+            $list = As $box ([Windows.Automation.ExpandCollapsePattern]); $list.Expand(); Start-Sleep -Milliseconds 600
+            $now = $box.Current.BoundingRectangle
+            $item = (As $box ([Windows.Automation.SelectionPattern])).Current.GetSelection()[0].Current.BoundingRectangle
+            [void](Shot $h "list $page")
+            $list.Collapse(); Start-Sleep -Milliseconds 400
+            Check ([Math]::Abs($now.Width - $was.Width) -lt 2) "$name gets $($now.Width) wide from $($was.Width) when it opens"
+            Check ($item.X -ge $was.X - 1 -and $item.Right -le $was.Right + 1) "the list of $name is from $($item.X) to $($item.Right), the box from $($was.X) to $($was.Right)"
+        }
+        Quit
+    }
+}
 Test 'large tiles' {
     $dir = "$work\large"
     New-Item -ItemType Directory $dir | Out-Null

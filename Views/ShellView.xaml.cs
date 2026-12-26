@@ -562,6 +562,12 @@ public sealed partial class ShellView : UserControl
             t.Toggled += (_, _) => { set(t.IsOn); S.Save(); };
             Card(title, note, t);
         }
+        // While its list is open, a box without a width of its own gets small, and the list opens beside its place
+        ComboBox Choice(int selected, params string[] items)
+        {
+            var widest = items.Max(x => { var b = new TextBlock { Text = x }; b.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); return b.DesiredSize.Width; });
+            return new() { ItemsSource = items, SelectedIndex = selected, MinWidth = Math.Ceiling(widest) + 52 };   // the arrow and the edges
+        }
         Button Btn(string text, Action a) { var b = new Button { Content = text }; b.Click += (_, _) => a(); return b; }
 
         l.Add(new TextBlock { Text = Tr("Settings"), Style = App.Look("TitleTextBlockStyle") });
@@ -576,7 +582,7 @@ public sealed partial class ShellView : UserControl
         void Sources() { S.Save(); _lib.Open(S.EffectiveSources); BuildSettings(); }
 
         Head(Tr("Viewing"));
-        var lang = new ComboBox { ItemsSource = new[] { "English", "Русский" }, SelectedIndex = S.Language == "ru" ? 1 : 0 };
+        var lang = Choice(S.Language == "ru" ? 1 : 0, "English", "Русский");
         lang.SelectionChanged += (_, _) =>
         {
             S.Language = lang.SelectedIndex == 1 ? "ru" : "en"; S.Save();
@@ -584,14 +590,14 @@ public sealed partial class ShellView : UserControl
             DispatcherQueue.TryEnqueue(_win.ReloadShell);
         };
         Card(Tr("Language"), null, lang);
-        var theme = new ComboBox { ItemsSource = new[] { Tr("Same as Windows"), Tr("Light"), Tr("Dark") }, SelectedIndex = S.Theme == "Light" ? 1 : S.Theme == "Dark" ? 2 : 0 };
+        var theme = Choice(S.Theme == "Light" ? 1 : S.Theme == "Dark" ? 2 : 0, Tr("Same as Windows"), Tr("Light"), Tr("Dark"));
         theme.SelectionChanged += (_, _) => { S.Theme = theme.SelectedIndex switch { 1 => "Light", 2 => "Dark", _ => "System" }; S.Save(); _win.ApplyTheme(); };
         Card(Tr("Theme"), null, theme);
-        var wheel = new ComboBox { ItemsSource = new[] { Tr("Next / previous"), Tr("Zoom") }, SelectedIndex = S.WheelFlips ? 0 : 1 };
+        var wheel = Choice(S.WheelFlips ? 0 : 1, Tr("Next / previous"), Tr("Zoom"));
         wheel.SelectionChanged += (_, _) => { S.WheelFlips = wheel.SelectedIndex == 0; S.Save(); };
         Card(Tr("Mouse wheel"), Tr("Over the picture. Hold Ctrl for the other action. Over the bar below it the wheel always goes to the next or previous file. While you hold the left button on a picture, it changes the zoom"), wheel);
         Switch(Tr("Show filmstrip"), Tr("Thumbnails of the other files at the bottom of the viewer. Press F to toggle"), S.ShowFilmstrip, v => S.ShowFilmstrip = v);
-        var side = new ComboBox { ItemsSource = new[] { Tr("Only folders"), Tr("Files inside the folders"), Tr("Folders above, files below") }, SelectedIndex = (int)S.SideShows };
+        var side = Choice((int)S.SideShows, Tr("Only folders"), Tr("Files inside the folders"), Tr("Folders above, files below"));
         side.SelectionChanged += (_, _) => { S.SideShows = (SideShows)side.SelectedIndex; S.Save(); };
         Card(Tr("Sidebar of the viewer"), Tr("To the left of the picture. Click a folder to look through it. Press B to show or hide the sidebar"), side);
         Switch(Tr("Play videos automatically"), null, S.AutoplayVideo, v => S.AutoplayVideo = v);
