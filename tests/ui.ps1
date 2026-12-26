@@ -372,16 +372,18 @@ function SideFolders {
     Copy-Item "$pics\01 Red.jpg", "$pics\02 Blue.jpg" "$dir\one"
     Copy-Item "$pics\03 Yellow.jpg", "$pics\04 Purple.jpg", "$pics\05 Orange.jpg" "$dir\two"
 }
-# In the middle of the line, or so many pixels to the left of the name
+function Label($h, [string]$Name) {
+    $c = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text)
+    $e = Find $h $Name; Check $e "no $Name"
+    $e.FindAll('Subtree', $c) | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
+}
+# On the name, because the arrow of a folder can be in the middle of its line, or so many pixels to the left of the name
 function Click($h, [string]$Name, [int]$Left = 0) {
-    $e = Find $h $Name; Check $e "no $Name"; Start-Sleep -Milliseconds 700
-    $e = Find $h $Name; $r = $e.Current.BoundingRectangle
-    if ($r.IsEmpty) { (As $e ([Windows.Automation.ScrollItemPattern])).ScrollIntoView(); Start-Sleep -Milliseconds 500; $e = Find $h $Name; $r = $e.Current.BoundingRectangle }   # a small screen
-    $x = $r.X + $r.Width / 2
-    if ($Left) {
-        $c = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text)
-        $x = ($e.FindAll('Descendants', $c) | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1).Current.BoundingRectangle.X - $Left
-    }
+    $e = Label $h $Name; Start-Sleep -Milliseconds 700
+    $e = Label $h $Name; Check $e "no text $Name"
+    if ($e.Current.BoundingRectangle.IsEmpty) { (As $e ([Windows.Automation.ScrollItemPattern])).ScrollIntoView(); Start-Sleep -Milliseconds 500; $e = Label $h $Name }   # a small screen
+    $r = $e.Current.BoundingRectangle; Check (-not $r.IsEmpty) "$Name is out of sight"
+    $x = if ($Left) { $r.X - $Left } else { $r.X + $r.Width / 2 }
     [void][Win]::SetForegroundWindow($h); [void][Win]::SetCursorPos($x, $r.Y + $r.Height / 2); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150
     [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40; [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
 }
