@@ -21,6 +21,7 @@ TILE = '''<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}"
 <clipPath id="tile"><rect width="256" height="256" rx="56"/></clipPath>
 <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a86d6"/><stop offset="1" stop-color="#6cb6e4"/></linearGradient>
 <linearGradient id="light" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3cf" stop-opacity=".85"/><stop offset="1" stop-color="#fff3cf" stop-opacity="0"/></linearGradient>
+<linearGradient id="strong" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3cf" stop-opacity=".95"/><stop offset="1" stop-color="#fff3cf" stop-opacity=".2"/></linearGradient>
 </defs>
 <g clip-path="url(#tile)">
 <rect width="256" height="256" fill="url(#sky)"/>
@@ -40,16 +41,17 @@ def large(rim, cord):
 <path d="M44 {rim - 5}C44 {rim - 52.1:.1f} 77.6 {top} 128 {top}S212 {rim - 52.1:.1f} 212 {rim - 5}q0 5 -5 5H49q-5 0 -5 -5z" fill="{LAMP}"/>'''
 
 
-def small(size, rim, half, neck, bulb):
-    """Up to 32 pixels, measured in pixels of that size. half: half the width of the shade and its height,
-    neck: half the width of the neck (0: none), bulb: radius."""
+def small(size, rim, half, neck, bulb, cord=1):
+    """Up to 32 pixels, measured in pixels of that size: the same picture as the large one, only on whole pixels.
+    half: half the width of the shade and its height, neck: half the width of the neck (0: none), bulb: radius,
+    cord: how dark it is, because it is always two pixels wide."""
     px, mid, top = 256 / size, size / 2, rim - half
 
     def at(*values):
         return ' '.join(f'{v * px:.2f}' for v in values)
 
-    parts = [f'<path d="M{at(mid - half + 2, rim)}L{at(mid + half - 2, rim)}L{at(size + .5, size)}L{at(-.5, size)}z" fill="url(#light)"/>',
-             f'<path d="M{at(mid - 1, 0)}h{at(2)}v{at(top + 1)}h{at(-2)}z" fill="{LAMP}"/>']
+    parts = [f'<path d="M{at(mid - half + 2, rim)}L{at(mid + half - 2, rim)}L{at(size - .5, size)}L{at(.5, size)}z" fill="url(#strong)"/>',
+             f'<path d="M{at(mid - 1, 0)}h{at(2)}v{at(top + 1)}h{at(-2)}z" fill="{LAMP}" opacity="{cord}"/>']
     if neck:
         parts.append(f'<path d="M{at(mid - neck, top - 1)}h{at(2 * neck)}v{at(2)}h{at(-2 * neck)}z" fill="{LAMP}"/>')
     parts.append(f'<path d="M{at(mid - bulb, rim)}a{at(bulb, bulb)} 0 0 0 {at(2 * bulb, 0)}z" fill="{BULB}"/>')
@@ -60,7 +62,7 @@ def small(size, rim, half, neck, bulb):
 
 LAMPS = {
     256: large(146, 6), 128: large(146, 8), 64: large(148, 8), 48: large(149.333, 10.667),
-    32: small(32, 21, 12, 2, 5), 24: small(24, 16, 9, 2, 3), 20: small(20, 13, 7, 0, 3), 16: small(16, 11, 6, 0, 2),
+    32: small(32, 18, 11, 2, 5, .8), 24: small(24, 14, 8, 2, 3, .7), 20: small(20, 11, 7, 0, 3, .65), 16: small(16, 9, 5, 0, 2, .6),
 }
 
 
