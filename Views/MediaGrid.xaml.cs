@@ -27,6 +27,9 @@ public sealed partial class MediaGrid : UserControl
     public bool ShowNames { get; set; }
     public bool Mosaic { get; set; }
     public bool Dated { get; set; }
+    /// <summary>In the sidebar of the viewer: a click only opens the file, and all keys belong to the viewer.</summary>
+    public bool Slim { get => _slim; set { _slim = value; Scroll.Padding = value ? new(8, 0, 12, 8) : new(20, 0, 12, 24); } }
+    bool _slim;
     /// <summary>Lines with the date, the type and the size instead of tiles.</summary>
     public bool Lines
     {
@@ -49,6 +52,8 @@ public sealed partial class MediaGrid : UserControl
     public event Action? SelectionChanged;
     public event Action<MediaItem?>? CurrentChanged;
     public event Action<double>? TileChanged;
+    /// <summary>The right button in the sidebar.</summary>
+    public event Action<MediaItem, FrameworkElement, Windows.Foundation.Point>? MenuAsked;
     /// <summary>Delete, copy, rename and the like, handled by the page.</summary>
     public event Action<string>? Action;
     public event Action<IReadOnlyList<string>, bool>? FilesDropped;
@@ -70,7 +75,7 @@ public sealed partial class MediaGrid : UserControl
         Rep.ElementIndexChanged += (_, e) => { if (e.Element is MediaCell c) { _live.Remove(e.OldIndex); c.Index = e.NewIndex; _live[e.NewIndex] = c; } };
         Root.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OnWheel), true);
         Root.PreviewKeyDown += OnKey;
-        Root.Tapped += (_, e) => { if (e.OriginalSource is not FrameworkElement { DataContext: MediaItem }) { FocusGrid(); if (!Ctrl) ClearSelection(); } };
+        Root.Tapped += (_, e) => { if (!_slim && e.OriginalSource is not FrameworkElement { DataContext: MediaItem }) { FocusGrid(); if (!Ctrl) ClearSelection(); } };
         Root.DragOver += (_, e) =>
         {
             if (FilesDropped == null || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
@@ -89,7 +94,7 @@ public sealed partial class MediaGrid : UserControl
             if (i >= 0 && i < _items.Count) e.Content = Month(_items[i] is DateHeader h ? h.Date : ((MediaItem)_items[i]).Date);
         };
         Scroll.Loaded += (_, _) => AttachDates();
-        SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(Labels);
+        SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { Labels(); if (_slim) ToMiddle(); });
     }
 
     void BuildHeads()
@@ -156,7 +161,7 @@ public sealed partial class MediaGrid : UserControl
         if (!resetScroll && items.SequenceEqual(_items))
         {
             if (Mosaic) Fit();   // the sizes may have become known
-            Empty.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ShowEmpty();
             SelectionChanged?.Invoke();
             return;
         }
@@ -175,7 +180,19 @@ public sealed partial class MediaGrid : UserControl
         SelectionChanged?.Invoke();
     }
 
+    /// <summary>The files are called differently now. The list is read again after that, but the selection has to find them.</summary>
+    /// <param name="now">The files under their new names, by the old paths.</param>
+    public void Renamed(IReadOnlyDictionary<string, MediaItem> now)
+    {
+        if (!_source.Any(m => now.ContainsKey(m.Path))) return;
+        var sel = _sel.Select(p => now.GetValueOrDefault(p)?.Path ?? p).ToList();
+        _sel.Clear(); _sel.UnionWith(sel);
+        _source = [.. _source.Select(m => now.GetValueOrDefault(m.Path, m))];
+        Show([.. _items.Select(o => o is MediaItem m ? now.GetValueOrDefault(m.Path, m) : o)]);
+    }
+
     void Rebuild() => Show(Group());
+    void ShowEmpty() => Empty.Visibility = _items.Count == 0 && !_slim ? Visibility.Visible : Visibility.Collapsed;
 
     List<object> Group()
     {
@@ -202,7 +219,7 @@ public sealed partial class MediaGrid : UserControl
         Fit();
         _live.Clear();
         Rep.ItemsSource = _items;
-        Empty.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowEmpty();
         Dates.Visibility = Dated && _items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         AttachDates();
         DispatcherQueue.TryEnqueue(Labels);
@@ -220,17 +237,26 @@ public sealed partial class MediaGrid : UserControl
     public void Relayout()
     {
         // Keep the photo at the top of the screen in place when the tile size changes.
-        var keep = TopItem();
+        // The list tells its new place with a delay, and a fast wheel does not wait for it.
+        var now = Environment.TickCount64;
+        if (now - _sized > 500) (_keep, _open) = (Scroll.VerticalOffset > 60 ? TopItem() : null, _slim && InSight);
+        _sized = now;
+        var (keep, open) = (_keep, _open);
         if (Dated && _byMonth != _tile < 120) Rebuild();
         else Fit();
-        if (keep != null && Scroll.VerticalOffset > 60)
+        if (open) DispatcherQueue.TryEnqueue(ToMiddle);   // the file that is open is more important
+        else if (keep != null)
         {
             var i = _items.IndexOf(keep);
-            DispatcherQueue.TryEnqueue(() => JumpTo(_layout.OffsetOf(i)));
+            if (i >= 0) DispatcherQueue.TryEnqueue(() => { Scroll.UpdateLayout(); JumpTo(_layout.OffsetOf(i)); });
         }
         foreach (var c in _live.Values) c.Sharpen(Pixels);
         DispatcherQueue.TryEnqueue(Labels);
     }
+
+    long _sized;
+    MediaItem? _keep;
+    bool _open;
 
     double Pixels => (Lines ? MediaLayout.LineHeight : _tile) * (XamlRoot?.RasterizationScale ?? 1);
 
@@ -314,11 +340,34 @@ public sealed partial class MediaGrid : UserControl
         FocusGrid();
     }
 
+    /// <summary>Marks the file that is open in the viewer.</summary>
+    public void Point(int i)
+    {
+        _cur = i;
+        _sel.Clear();
+        if (Current is { } m) _sel.Add(m.Path);
+        Marks();
+        DispatcherQueue.TryEnqueue(ToMiddle);   // the new rows are measured first
+    }
+
+    /// <summary>The marked file comes into the middle when it is out of sight.</summary>
+    void ToMiddle()
+    {
+        if (Current == null) return;
+        Scroll.UpdateLayout();
+        if (Scroll.ViewportHeight <= 0 || InSight) return;
+        var r = _layout.RectOf(_cur);
+        JumpTo(r.Y + r.Height / 2 - Scroll.ViewportHeight / 2);
+    }
+
+    bool InSight => Current != null && _layout.RectOf(_cur) is var r && r.Y >= Scroll.VerticalOffset && r.Bottom <= Scroll.VerticalOffset + Scroll.ViewportHeight;
+
     void Range(int a, int b) { for (int i = Math.Min(a, b), e = Math.Max(a, b); i <= e; i++) if (i >= 0 && i < _items.Count && _items[i] is MediaItem m) _sel.Add(m.Path); }
 
     void OnTapped(MediaCell c)
     {
         if (c.Item is not { } m) return;
+        if (_slim) { Opened?.Invoke(m); return; }
         FocusGrid();
         if (Shift) { if (!Ctrl) _sel.Clear(); Range(_anchor < 0 ? c.Index : _anchor, c.Index); SetCurrent(c.Index, false); Marks(); return; }
         _anchor = c.Index;
@@ -332,6 +381,7 @@ public sealed partial class MediaGrid : UserControl
     void OnRightTapped(MediaCell c, RightTappedRoutedEventArgs e)
     {
         if (c.Item is not { } m) return;
+        if (_slim) { e.Handled = true; MenuAsked?.Invoke(m, c, e.GetPosition(c)); return; }
         FocusGrid();
         if (!_sel.Contains(m.Path)) { _sel.Clear(); if (!ClickOpens) _sel.Add(m.Path); }
         SetCurrent(c.Index, false);
@@ -361,6 +411,7 @@ public sealed partial class MediaGrid : UserControl
         Add(Tr("Copy to folder…"), "\uF413", "copyto");
         Add(Tr("Move to folder…"), "\uE8DE", "moveto");
         Add(Tr("Rename"), "\uE8AC", "rename", "F2");
+        Add(Tr("Batch rename…"), "\uE8AC", "batch", "Shift+F2");
         Add(Tr("Delete"), "\uE74D", "delete", "Del");
         f.Items.Add(new MenuFlyoutSeparator());
         Add(Tr("Show in File Explorer"), "\uE8B7", "reveal");
@@ -386,6 +437,7 @@ public sealed partial class MediaGrid : UserControl
 
     void OnKey(object s, KeyRoutedEventArgs e)
     {
+        if (_slim) return;
         int dx = 0, dy = 0;
         var page = Math.Max(1, (int)(Scroll.ViewportHeight / (Lines ? MediaLayout.LineHeight : _tile + 4)) - 1);
         switch (e.Key)
@@ -426,10 +478,13 @@ public sealed partial class MediaGrid : UserControl
         Marks();
     }
 
-    async void OnDragStarting(MediaCell c, DragStartingEventArgs e)
+    void OnDragStarting(MediaCell c, DragStartingEventArgs e) =>
+        Carry(e, c.Item is not { } m ? [] : _sel.Contains(m.Path) ? [.. Selected.Select(x => x.Path)] : [m.Path]);
+
+    /// <summary>Files are dragged out of the window.</summary>
+    internal static async void Carry(DragStartingEventArgs e, List<string> paths)
     {
-        if (c.Item is not { } m) { e.Cancel = true; return; }
-        var paths = _sel.Contains(m.Path) ? Selected.Select(x => x.Path).ToList() : [m.Path];
+        if (paths.Count == 0) { e.Cancel = true; return; }
         var d = e.GetDeferral();
         try
         {
@@ -461,7 +516,7 @@ public sealed partial class MediaGrid : UserControl
             if (_cells.Count > 0) c = _cells.Pop();
             else
             {
-                c = new MediaCell { CanDrag = true };
+                c = new MediaCell { CanDrag = true, Plain = g._slim };
                 c.Tapped += (s, e) => { g.OnTapped((MediaCell)s); e.Handled = true; };
                 c.DoubleTapped += (s, e) => { if (!g.ClickOpens && ((MediaCell)s).Item is { } i) { e.Handled = true; g.Opened?.Invoke(i); } };
                 c.RightTapped += (s, e) => g.OnRightTapped((MediaCell)s, e);

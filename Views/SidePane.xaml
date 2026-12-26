@@ -1,0 +1,6 @@
+<UserControl x:Class="Safelight.Views.SidePane" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Grid ColumnDefinitions="*,8">
+    <Border x:Name="Body" Margin="8,0,0,0" CornerRadius="8" Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" />
+    <Border x:Name="Edge" Grid.Column="1" Background="Transparent" ManipulationMode="TranslateX" />
+  </Grid>
+</UserControl>

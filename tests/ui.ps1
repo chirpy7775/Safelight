@@ -324,6 +324,106 @@ Test 'list' {
     (As (Find $h 'List') ([Windows.Automation.TogglePattern])).Toggle()
     Check (Wait { (Line '60.jpg').Height -gt 2 * $a.Height } 5) 'the tiles are not back'
 }
+function SideFolders {
+    # The temporary folder is inside of a hidden folder, and the tree does not show it
+    $script:dir = "$out\sidebar"
+    if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+    New-Item -ItemType Directory "$dir\one", "$dir\two", "$dir\zero" | Out-Null
+    Copy-Item "$pics\01 Red.jpg", "$pics\02 Blue.jpg" "$dir\one"
+    Copy-Item "$pics\03 Yellow.jpg", "$pics\04 Purple.jpg", "$pics\05 Orange.jpg" "$dir\two"
+}
+function Click($h, [string]$Name) {
+    $e = Find $h $Name; Check $e "no $Name"; Start-Sleep -Milliseconds 700
+    $r = (Find $h $Name).Current.BoundingRectangle
+    [void][Win]::SetForegroundWindow($h); [void][Win]::SetCursorPos($r.X + $r.Width / 2, $r.Y + $r.Height / 2); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150
+    [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40; [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+}
+Test 'sidebar' {
+    SideFolders
+    Given @{ ShowFilmstrip = $false }   # there the files have the same names
+    Start-Process $exe "`"$dir\one\01 Red.jpg`""
+    $h = Titled '01 Red.jpg'; Check $h 'no window'
+    Check (Looks $h 'Red') 'the picture is not on the screen'
+    Keys $h 'b'
+    Click $h '02 Blue.jpg'
+    Check (Titled '02 Blue.jpg') 'a click on a file does not open it'
+    [void](Shot $h 'sidebar')
+    Click $h 'two'
+    Check (Titled '03 Yellow.jpg') 'a click on a folder does not open its first file'
+    Click $h '05 Orange.jpg'
+    Check (Titled '05 Orange.jpg') 'the files are not in their folder'
+    Keys $h '{LEFT}'
+    Check (Titled '04 Purple.jpg') 'the arrow key does not go through this folder'
+    Click $h '01 Red.jpg'
+    Check (Titled '01 Red.jpg') 'a file of another folder does not open'
+    Keys $h '{RIGHT}'
+    Check (Titled '02 Blue.jpg') 'the arrow key does not go through the other folder'
+    Click $h 'zero'
+    Check (Find $h 'No photos or videos here') 'nothing is said about an empty folder'
+    Check (Titled 'zero') 'the old file is still open'
+    Click $h 'two'
+    Check (Titled '03 Yellow.jpg') 'there is no way back from an empty folder'
+    Click $h 'two'
+    Check (Wait { -not (Find $h '04 Purple.jpg' 0) } 5) 'the folder does not close'
+    Keys $h '{RIGHT}'
+    Check (Titled '04 Purple.jpg') 'closing the folder has changed what is open'
+    Keys $h 'b'
+    Check (Wait { -not (Find $h 'two' 0) } 5) 'the sidebar does not close'
+    Quit
+    Remove-Item $dir -Recurse -Force
+}
+Test 'divided sidebar' {
+    SideFolders
+    Given @{ SideFilesInFolders = $false }
+    Start-Process $exe "`"$dir\one\01 Red.jpg`""
+    $h = Titled '01 Red.jpg'; Check $h 'no window'
+    Check (Looks $h 'Red') 'the picture is not on the screen'
+    Keys $h 'b'
+    Check (Find $h '2 photos') 'the sidebar is not open'
+    Click $h '02 Blue.jpg'
+    Check (Titled '02 Blue.jpg') 'a click on a file does not open it'
+    [void](Shot $h 'divided sidebar')
+    Click $h 'two'
+    Check (Titled '03 Yellow.jpg') 'a click on a folder does not open its first file'
+    Check (Find $h '3 photos') 'the files of the other folder are not there'
+    Keys $h '{RIGHT}'
+    Check (Titled '04 Purple.jpg') 'the arrow key does not work after that'
+    Click $h 'zero'
+    Check (Find $h 'No photos or videos here') 'nothing is said about an empty folder'
+    Check (Titled 'zero') 'the old file is still open'
+    Click $h 'one'
+    Check (Titled '01 Red.jpg') 'there is no way back from an empty folder'
+    Keys $h 'b'
+    Check (Wait { -not (Find $h '2 photos' 0) }) 'the sidebar does not close'
+    Quit
+    Remove-Item $dir -Recurse -Force
+}
+Test 'batch rename' {
+    $dir = "$work\rename"
+    New-Item -ItemType Directory $dir | Out-Null
+    Copy-Item "$pics\01 Red.jpg" "$dir\a.jpg"; Copy-Item "$pics\02 Blue.jpg" "$dir\b.jpg"; Copy-Item "$PSScriptRoot\samples\clip.mp4" "$dir\c.mp4"
+    foreach ($n in 'a.jpg', 'b.jpg') { (Get-Item "$dir\$n").LastWriteTime = '2025-09-20 19:38:00' }
+    (Get-Item "$dir\c.mp4").LastWriteTime = '2024-02-03 04:05:06'
+    function Names { (Get-ChildItem $dir | Sort-Object Name | ForEach-Object Name) -join ' ' }
+    Given @{ Favorites = @("$dir\a.jpg"); LoopVideo = $true }
+    Start-Process $exe "`"$dir\c.mp4`""   # a file that is being played has to be let go
+    $h = Titled 'c.mp4'; Check $h 'no window'
+    Start-Sleep 2
+    Keys $h '+{F2}'
+    Check (Find $h 'Rename (3)') 'no window with the new names'
+    Check (Find $h '20250920_193800_2.jpg') 'two photos of the same second'
+    [void](Shot $h 'batch rename')
+    Keys $h '{ENTER}'
+    Check (Find $h 'Renamed: 3') 'not renamed'
+    Check ((Names) -eq '20240203_040506.mp4 20250920_193800.jpg 20250920_193800_2.jpg') "names: $(Names)"
+    Check (Titled '20240203_040506.mp4') 'the viewer does not know the new name'
+    Check (Wait { (Hearts) -contains "$dir\20250920_193800.jpg" } 5) "hearts: $(Hearts)"
+    (As (Find $h 'Undo') ([Windows.Automation.InvokePattern])).Invoke()
+    Check (Find $h 'The old names are back: 3') 'not taken back'
+    Check ((Names) -eq 'a.jpg b.jpg c.mp4') "names: $(Names)"
+    Keys $h '{ESC}'
+    Check (Titled 'c.mp4') 'the viewer does not know the old name'
+}
 Test 'gallery follows' {
     $dir = "$work\follows"
     New-Item -ItemType Directory $dir | Out-Null

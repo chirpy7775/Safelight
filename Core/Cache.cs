@@ -199,6 +199,30 @@ public static class Cache
         catch (Exception e) { Paths.LogError("meta", e); }
     }
 
+    /// <summary>The files have new names: their records and thumbnails need not be made again.</summary>
+    public static void Renamed(IReadOnlyCollection<(MediaItem from, MediaItem to)> files)
+    {
+        if (!Ok || files.Count == 0) return;
+        try
+        {
+            lock (WriteLock)
+            {
+                using var c = Open();
+                using var tx = c.BeginTransaction();
+                using var q = c.CreateCommand();
+                q.Transaction = tx;
+                q.CommandText = "UPDATE OR REPLACE thumb SET key=$n WHERE key=$o; UPDATE OR REPLACE seen SET key=$n WHERE key=$o";
+                foreach (var p in new[] { "$n", "$o" }) q.Parameters.Add(new SqliteParameter(p, null));
+                foreach (var (a, b) in files)
+                    foreach (var large in new[] { false, true }) { q.Parameters[0].Value = ThumbService.Key(b, large); q.Parameters[1].Value = ThumbService.Key(a, large); q.ExecuteNonQuery(); }
+                tx.Commit();
+            }
+            DropMeta([.. files.Select(x => x.from.Path)]);
+            PutMeta([.. files.Where(x => x.to.Read).Select(x => x.to)]);
+        }
+        catch (Exception e) { Paths.LogError("cache", e); }
+    }
+
     public static void DropMeta(IReadOnlyCollection<string> paths)
     {
         if (!Ok || paths.Count == 0) return;

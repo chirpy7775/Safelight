@@ -6,7 +6,7 @@ A portable photo and video viewer for Windows with a native Windows 11 look.
 
 It covers three ways of looking at pictures in one app:
 
-- **Viewer.** Open a file, flip through the rest of the folder with the arrow keys, press Esc to close. If the folder is open in File Explorer, the order of files is the same as there.
+- **Viewer.** Open a file, flip through the rest of the folder with the arrow keys, press Esc to close. If the folder is open in File Explorer, the order of files is the same as there. A sidebar next to the picture shows the folder tree with the photos and videos inside the folders; Settings can also divide it into folders above and files below.
 - **Folders.** A folder tree, thumbnails with file names or a list with dates and sizes, and a preview pane, plus copy, move, rename and delete to the Recycle Bin.
 - **Gallery.** All photos and videos from the chosen folders and their subfolders in one timeline, sorted by the date they were taken, like the gallery on a phone.
 
@@ -15,8 +15,12 @@ It covers three ways of looking at pictures in one app:
 | ![A photo in the viewer with the filmstrip below](docs/viewer.jpg) | ![A video with its controls and the info pane](docs/video.jpg) |
 | **Folders** | **Folders as a list** |
 | ![The folder tree, thumbnails and the preview pane](docs/folders.jpg) | ![The same folder as a list with dates, types and sizes](docs/list.jpg) |
+| **Sidebar in the viewer** | **Batch rename** |
+| ![A photo in the viewer, on the left the folder tree with the files inside](docs/sidebar.jpg) | ![The batch rename window with the old and the new names](docs/rename.jpg) |
 
-There is no editor: the only change Safelight makes to a picture is lossless rotation of JPEG files.
+Many files can be renamed at once after a template, for example by the date the photos were taken: `$Y$M$D_$H$N$S` gives `20250920_193800.jpg`. The new names are shown before anything happens, nothing is ever overwritten, and the old names can be brought back with one click.
+
+There is no editor: the only change Safelight makes to the picture itself is lossless rotation of JPEG files.
 
 ## Formats
 
@@ -95,9 +99,11 @@ GitHub builds the app from this tag, runs all the tests and publishes the releas
 | + / − | Zoom |
 | Ctrl+R / Ctrl+Shift+R | Rotate right / left |
 | F | Show or hide the filmstrip |
+| B | Show or hide the sidebar with folders and files |
 | I | File info |
 | F5 | Slideshow |
 | Del | Delete to the Recycle Bin |
+| Shift+F2 | Batch rename, also on the pages with folders and the gallery |
 | Space | Play or pause a video; next file for photos |
 | Ctrl+← / Ctrl+→ | Seek 5 seconds in a video |
 | ↑ / ↓, M | Volume and mute in a video |
@@ -115,7 +121,7 @@ GitHub builds the app from this tag, runs all the tests and publishes the releas
 | `Core/Loc.cs` | Translations. The English text in the code is the key |
 | `thumbnails/` | Thumbnail and icon handlers for Explorer, in C |
 | `Assets/` | The icon and `icon.py`, the script that draws it (Python with Pillow, Firefox) |
-| `Views/` | Viewer, video player, thumbnail grid, gallery, folders and settings |
+| `Views/` | Viewer with its sidebar, video player, thumbnail grid, gallery, folders, batch rename and settings |
 | `tests/` | Tests |
 | `Program.cs` | Entry point and single-instance handling |
 

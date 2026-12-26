@@ -31,7 +31,7 @@ public static class ThumbService
 
     /// <summary>Is the usual thumbnail too small for this many pixels on the screen?</summary>
     public static bool NeedsLarge(double pixels) => pixels > Side * 1.1;
-    static long Key(MediaItem m, bool large) => Cache.Key(m) ^ (large ? 0x5AFE_1167_0000_0001 : 0);
+    public static long Key(MediaItem m, bool large) => Cache.Key(m) ^ (large ? 0x5AFE_1167_0000_0001 : 0);
 
     static void Start()
     {

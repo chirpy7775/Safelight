@@ -56,7 +56,7 @@ public sealed partial class MainWindow : Window
 
     // ---- views ----
 
-    void View(List<MediaItem>? list, int index, string? file)
+    void View(List<MediaItem>? list, int index, string? file, (SortBy, bool)? order = null)
     {
         _viewer?.Close(); ViewerHost.Children.Clear();
         var v = _viewer = new ViewerView(this, file);
@@ -65,29 +65,30 @@ public sealed partial class MainWindow : Window
         ViewerHost.Children.Add(v);
         ShellHost.Visibility = Visibility.Collapsed;
         SetTitleBar(v.TitleBar);
-        if (file != null) v.OpenFile(file); else v.OpenList(list!, index);
+        if (file != null) v.OpenFile(file); else v.OpenList(list!, index, order);
     }
 
-    public void OpenViewer(List<MediaItem> list, int index) => View(list, index, null);
+    /// <param name="order">When the list is a whole folder: how it is sorted.</param>
+    public void OpenViewer(List<MediaItem> list, int index, (SortBy, bool)? order = null) => View(list, index, null, order);
 
     void CloseViewer()
     {
         if (_viewer == null) return;
         if (_full) ToggleFullScreen();
-        var last = _viewer.Current?.Path;
+        var (last, folder) = (_viewer.Current?.Path, _viewer.Folder);
         _viewer.Close(); _viewer = null;
         ViewerHost.Children.Clear();
         ShellHost.Visibility = Visibility.Visible;
         Title = "Safelight";
         SetTitleBar(_shell!.TitleBar);
-        _shell.Returned(last);
+        _shell.Returned(last, folder);
     }
 
     /// <param name="folder">Open the folder view here; null shows the start page.</param>
     public void ShowShell(string? folder = null)
     {
-        var last = _viewer?.Current?.Path;
-        if (_shell == null) { _shell = new ShellView(this, folder ?? (last != null ? Path.GetDirectoryName(last) : null), folder != null); ShellHost.Children.Add(_shell); }
+        var last = _viewer?.Folder ?? Path.GetDirectoryName(_viewer?.Current?.Path);
+        if (_shell == null) { _shell = new ShellView(this, folder ?? last, folder != null); ShellHost.Children.Add(_shell); }
         if (_viewer != null) CloseViewer(); else SetTitleBar(_shell.TitleBar);
         Title = "Safelight";
     }
@@ -216,6 +217,19 @@ public sealed partial class MainWindow : Window
         box.Loaded += (_, _) => { box.Focus(FocusState.Programmatic); var dot = value.LastIndexOf('.'); box.Select(0, dot > 0 ? dot : value.Length); };
         var d = new ContentDialog { XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme, Title = title, Content = box, PrimaryButtonText = ok, CloseButtonText = Tr("Cancel"), DefaultButton = ContentDialogButton.Primary };
         return await d.ShowAsync() == ContentDialogResult.Primary ? box.Text.Trim() : null;
+    }
+
+    /// <param name="scopes">What can be renamed: the first one is suggested.</param>
+    /// <param name="before">Lets go of the files.</param>
+    public async Task BatchRename(IReadOnlyList<(string text, IReadOnlyList<MediaItem> files)> scopes, Func<Task>? before = null)
+    {
+        var d = new BatchRenameDialog(scopes, before) { XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme };
+        d.Renamed += now =>
+        {
+            if (Settings.Current.MoveFavorites(now.ToDictionary(x => x.Key, x => x.Value.Path, StringComparer.OrdinalIgnoreCase))) Settings.Current.Save();
+            _viewer?.OnRenamed(now); _shell?.OnRenamed(now);
+        };
+        await d.ShowAsync();
     }
 
     public async Task<string?> PickFolder()

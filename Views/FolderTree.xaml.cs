@@ -1,0 +1,142 @@
+using Safelight.Core;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using static Safelight.Core.Loc;
+
+namespace Safelight.Views;
+
+public sealed partial class FolderNode(string path, string name, string glyph, int order = 0)
+{
+    public int Order { get; } = order;
+    /// <summary>The subfolders are being read.</summary>
+    public Task? Filling;
+    public string Path { get; } = path;
+    public string Name { get; } = name;
+    public string Glyph { get; } = glyph;
+    public override string ToString() => Name;
+}
+
+/// <summary>Pictures, videos, downloads, the desktop and the drives with all their folders. Shared by the folder page and the divided sidebar of the viewer.</summary>
+public sealed partial class FolderTree : UserControl
+{
+    string? _shown;
+    int _select;
+    bool _closed;
+
+    /// <summary>The user has chosen a folder.</summary>
+    public event Action<string>? Picked;
+
+    public FolderTree()
+    {
+        InitializeComponent();
+        Tree.LayoutUpdated += WheelInTree;
+        // When less of the tree is to be seen, the chosen folder stays in sight, unless it was scrolled away
+        SizeChanged += (_, _) => { if (Tree.SelectedNode is { } n && Inner<ListViewBase>(Tree) is { } l && l.ContainerFromItem(n) != null) l.ScrollIntoView(n); };
+        BuildRoots();
+    }
+
+    public void Close() => _closed = true;
+
+    /// <summary>Opens the way to a folder and selects it.</summary>
+    public void Show(string path)
+    {
+        if (_shown != null && Place.Same(_shown, path)) return;
+        _shown = path;
+        Select(path);
+    }
+
+    void BuildRoots()
+    {
+        // Each one appears when its drive has answered: a sleeping drive must not hold the others or the window
+        async void Add(Place p, int order)
+        {
+            var (there, title, more) = await Task.Run(() => Directory.Exists(p.Path) ? (true, p.Name(), FileScan.HasSubfolders(p.Path)) : (false, "", false));
+            if (!there || _closed) return;
+            var at = Tree.RootNodes.Count(n => ((FolderNode)n.Content).Order < order);
+            Tree.RootNodes.Insert(at, new TreeViewNode { Content = new FolderNode(p.Path, title, p.Glyph, order), HasUnrealizedChildren = more });
+            if (_shown != null && Place.Inside(_shown, p.Path)) Select(_shown);
+        }
+        var i = 0;
+        foreach (var p in Place.All()) Add(p, i++);
+    }
+
+    static Task Realize(TreeViewNode n)
+    {
+        if (!n.HasUnrealizedChildren) return Task.CompletedTask;
+        var f = (FolderNode)n.Content;
+        return f.Filling ??= Fill();
+        async Task Fill()
+        {
+            var inside = await Task.Run(() => FileScan.Folders(f.Path).AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(x => (x.Path, x.Name, More: FileScan.HasSubfolders(x.Path))).ToList());
+            foreach (var x in inside) n.Children.Add(new TreeViewNode { Content = new FolderNode(x.Path, x.Name, "\uE8B7"), HasUnrealizedChildren = x.More });
+            n.HasUnrealizedChildren = false;
+        }
+    }
+
+    void Tree_Expanding(TreeView s, TreeViewExpandingEventArgs e) => _ = Realize(e.Node);
+
+    void Tree_ItemInvoked(TreeView s, TreeViewItemInvokedEventArgs e)
+    {
+        if (e.InvokedItem is not TreeViewNode { Content: FolderNode f }) return;
+        _select++; _shown = f.Path;
+        Picked?.Invoke(f.Path);
+    }
+
+    async void Select(string path)
+    {
+        var ticket = ++_select;
+        var node = Tree.RootNodes.Where(n => Place.Inside(path, ((FolderNode)n.Content).Path)).MaxBy(n => ((FolderNode)n.Content).Path.Length);
+        while (node != null && !Place.Same(((FolderNode)node.Content).Path, path))
+        {
+            await Realize(node);
+            if (ticket != _select || _closed) return;
+            node.IsExpanded = true;
+            var next = node.Children.FirstOrDefault(n => Place.Inside(path, ((FolderNode)n.Content).Path));
+            if (next == null) break;
+            node = next;
+        }
+        if (node == null) { Tree.SelectedNode = null; return; }
+        Tree.SelectedNode = node;
+        _ = ScrollTree(node);
+    }
+
+    /// <summary>The list inside the tree appears and fills with a delay.</summary>
+    async Task ScrollTree(TreeViewNode node)
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            await Task.Delay(60);
+            if (Tree.SelectedNode != node) return;
+            if (Inner<ListViewBase>(Tree) is not { ActualHeight: > 0 } l || !l.Items.Contains(node)) continue;
+            l.UpdateLayout();
+            l.ScrollIntoView(node, ScrollIntoViewAlignment.Leading);
+            return;
+        }
+    }
+
+    /// <summary>The list inside the tree is there only after the first layout.</summary>
+    void WheelInTree(object? s, object e)
+    {
+        if (Inner<ListViewBase>(Tree) is not { ItemsPanelRoot: { } rows } l || Inner<ScrollViewer>(l) is not { } v) return;
+        Tree.LayoutUpdated -= WheelInTree;
+        var wheel = new Wheel(() => v.VerticalOffset, () => v.ScrollableHeight, y => v.ChangeView(null, y, null, true));
+        rows.PointerWheelChanged += (_, a) => a.Handled = wheel.Turn(a.GetCurrentPoint(rows), v.ViewportHeight, 32);
+        // The very first click of the wheel does not come here when the mouse has not moved yet. Without inertia it is not smooth either; only a finger needs that
+        v.IsScrollInertiaEnabled = false;
+        PointerEventHandler who = (_, a) => v.IsScrollInertiaEnabled = a.Pointer.PointerDeviceType == PointerDeviceType.Touch;
+        v.AddHandler(PointerEnteredEvent, who, true); v.AddHandler(PointerPressedEvent, who, true);
+    }
+
+    static T? Inner<T>(DependencyObject o) where T : class
+    {
+        for (int i = 0, n = VisualTreeHelper.GetChildrenCount(o); i < n; i++)
+        {
+            var c = VisualTreeHelper.GetChild(o, i);
+            if ((c as T ?? Inner<T>(c)) is { } l) return l;
+        }
+        return null;
+    }
+}

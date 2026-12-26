@@ -33,6 +33,15 @@ public sealed class MediaItem
         for (var i = 0; i < fresh.Count; i++) if (have.TryGetValue(fresh[i].Path, out var m) && m.Same(fresh[i])) fresh[i] = m;
     }
 
+    /// <summary>The same file under a new name. A date that may have come from the old name has to be looked up again.</summary>
+    public MediaItem At(string path)
+    {
+        var m = (MediaItem)MemberwiseClone();
+        m.Path = path;
+        if (Taken != null && MetaReader.DateFromName(Name) == Taken) m.Read = false;
+        return m;
+    }
+
     public static MediaItem? FromFile(string path)
     {
         try

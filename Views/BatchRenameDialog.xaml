@@ -1,0 +1,32 @@
+<ContentDialog x:Class="Safelight.Views.BatchRenameDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="using:Safelight.Core" xmlns:v="using:Safelight.Views"
+               Style="{StaticResource DefaultContentDialogStyle}" Title="{c:T S='Batch rename'}" CloseButtonText="{c:T S='Cancel'}" DefaultButton="Primary">
+  <ContentDialog.Resources><x:Double x:Key="ContentDialogMaxWidth">960</x:Double></ContentDialog.Resources>
+  <Grid x:Name="Root" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12">
+    <ComboBox x:Name="Scope" HorizontalAlignment="Stretch" AutomationProperties.Name="{c:T S='Files'}" />
+    <Grid x:Name="Form" Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+      <TextBox x:Name="NameBox" Header="{c:T S='New name'}" IsSpellCheckEnabled="False" MaxLength="200" TextChanged="Changed" />
+      <Button x:Name="ExamplesBtn" Grid.Column="1" Height="32" VerticalAlignment="Bottom" ToolTipService.ToolTip="{c:T S='Examples'}" AutomationProperties.Name="{c:T S='Examples'}"><FontIcon Glyph="&#xE70D;" FontSize="12" /><Button.Flyout><MenuFlyout x:Name="Examples" Placement="BottomEdgeAlignedRight" /></Button.Flyout></Button>
+      <NumberBox x:Name="First" Grid.Column="2" Width="120" Header="{c:T S='First number'}" Value="1" Minimum="0" Maximum="999999999" SpinButtonPlacementMode="Compact" ValueChanged="First_Changed" />
+      <ComboBox x:Name="Extension" Grid.Column="3" Width="130" Header="{c:T S='Extension'}" SelectionChanged="Extension_Changed" />
+    </Grid>
+    <TextBlock x:Name="Signs" Grid.Row="2" Style="{StaticResource Label}" TextWrapping="Wrap" LineHeight="18" />
+    <ListView x:Name="List" Grid.Row="3" SelectionMode="None" IsItemClickEnabled="False" BorderThickness="1" CornerRadius="6" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+      <ListView.ItemContainerTransitions><TransitionCollection /></ListView.ItemContainerTransitions>
+      <ListView.ItemContainerStyle><Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}"><Setter Property="MinHeight" Value="30" /><Setter Property="Padding" Value="12,0" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="IsTabStop" Value="False" /></Style></ListView.ItemContainerStyle>
+      <ListView.ItemTemplate>
+        <DataTemplate x:DataType="v:RenameRow">
+          <Grid ColumnDefinitions="3*,28,3*,2*">
+            <TextBlock Text="{x:Bind From}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="{x:Bind From}" />
+            <FontIcon Grid.Column="1" Glyph="&#xE72A;" FontSize="10" Opacity="{x:Bind Arrow}" />
+            <TextBlock Grid.Column="2" Text="{x:Bind To}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind To}" />
+            <TextBlock Grid.Column="3" Margin="12,0,0,0" Text="{x:Bind Note}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Style="{StaticResource Label}" ToolTipService.ToolTip="{x:Bind Note}" />
+          </Grid>
+        </DataTemplate>
+      </ListView.ItemTemplate>
+    </ListView>
+    <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="8" MinHeight="20">
+      <ProgressRing x:Name="Ring" Width="16" Height="16" IsActive="False" Visibility="Collapsed" />
+      <TextBlock x:Name="StatusText" TextWrapping="Wrap" VerticalAlignment="Center" />
+    </StackPanel>
+  </Grid>
+</ContentDialog>

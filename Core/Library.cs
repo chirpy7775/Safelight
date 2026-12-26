@@ -166,6 +166,45 @@ public sealed class Library : IDisposable
         }
     }
 
+    /// <summary>Renamed by Safelight itself.</summary>
+    /// <param name="now">The files under their new names, by the old paths.</param>
+    public void Renamed(IReadOnlyDictionary<string, MediaItem> now)
+    {
+        lock (_all)
+        {
+            var moved = now.Where(x => _all.Remove(x.Key)).Select(x => x.Value).ToList();
+            foreach (var m in moved) _all[m.Path] = m;
+            Items = [.. Items.Select(m => now.GetValueOrDefault(m.Path, m))];
+        }
+    }
+
+    /// <summary>The photos and videos of one folder.</summary>
+    public static List<MediaItem> Folder(string dir, SortBy by, bool desc)
+    {
+        var list = FileScan.Media(dir, false);
+        if (by == SortBy.Date) ReadDates(list);
+        FileScan.Sort(list, by, desc);
+        return list;
+    }
+
+    /// <summary>The same, and the order is as in Explorer if the folder is open there, or else as on the page with the folders. Empty when the drive is gone.</summary>
+    public static (List<MediaItem> files, (SortBy by, bool desc) sort) Folder(string dir)
+    {
+        var sort = ExplorerSort.For(dir) ?? (Settings.Current.FolderSort, Settings.Current.FolderSortDesc);
+        try { return (Folder(dir, sort.by, sort.desc), sort); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Paths.LogError(dir, e); return ([], sort); }
+    }
+
+    /// <summary>The dates of files that nobody has looked at yet: from the records, or else from the files.</summary>
+    public static void ReadDates(IReadOnlyCollection<MediaItem> files, CancellationToken ct = default)
+    {
+        if (files.All(m => m.Read || m.Offline)) return;
+        var known = Cache.LoadMeta();
+        var unread = files.Where(m => !m.Read && !Cache.Fill(m, known) && !m.Offline).ToList();
+        Parallel.ForEach(unread, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, MetaReader.Fill);
+        Cache.PutMeta(unread);
+    }
+
     // ---- everything ----
 
     /// <summary>With a backslash at the end. Nested ones must not give duplicates.</summary>

@@ -31,6 +31,8 @@ public sealed partial class MediaCell : UserControl
     public MediaItem? Item { get; private set; }
     public int Index { get; set; }
     public event Action<MediaCell, bool>? Checked;
+    /// <summary>Without the box for selecting.</summary>
+    public bool Plain { get; init; }
 
     public MediaCell()
     {
@@ -207,6 +209,6 @@ public sealed partial class MediaCell : UserControl
     {
         _box.Style = Item?.IsFolder == true && !_over ? null : Tile;
         _hover.Opacity = _over ? 1 : 0;
-        _check.Visibility = Item != null && (_over || _selected) ? Visibility.Visible : Visibility.Collapsed;
+        _check.Visibility = Item != null && !Plain && (_over || _selected) ? Visibility.Visible : Visibility.Collapsed;
     }
 }

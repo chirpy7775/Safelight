@@ -41,6 +41,7 @@
               </DropDownButton>
               <Button x:Name="SortBtn" Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='Sort'}" AutomationProperties.Name="{c:T S='Sort'}" Click="Sort_Click"><FontIcon Glyph="&#xE8CB;" FontSize="16" /></Button>
               <Button x:Name="NewFolderBtn" Style="{StaticResource IconButton}" ToolTipService.ToolTip="{c:T S='New folder'}" AutomationProperties.Name="{c:T S='New folder'}" Click="NewFolder_Click"><FontIcon Glyph="&#xE8F4;" FontSize="16" /></Button>
+              <Button x:Name="BatchBtn" Style="{StaticResource IconButton}" Tag="batch" Click="Cmd_Click" ToolTipService.ToolTip="{c:T S='Batch rename (Shift+F2)'}" AutomationProperties.Name="{c:T S='Batch rename'}"><FontIcon Glyph="&#xE8AC;" FontSize="16" /></Button>
               <ToggleButton x:Name="PreviewBtn" Style="{StaticResource IconToggle}" ToolTipService.ToolTip="{c:T S='Preview'}" AutomationProperties.Name="{c:T S='Preview'}" Click="Preview_Click"><FontIcon Glyph="&#xE8FF;" FontSize="16" /></ToggleButton>
               <ToggleButton x:Name="MosaicBtn" Style="{StaticResource IconToggle}" ToolTipService.ToolTip="{c:T S='Mosaic: photos are not cropped'}" AutomationProperties.Name="{c:T S='Mosaic'}" Click="Mosaic_Click"><FontIcon Glyph="&#xF0E2;" FontSize="16" /></ToggleButton>
               <ToggleButton x:Name="ListBtn" Style="{StaticResource IconToggle}" ToolTipService.ToolTip="{c:T S='List with dates and sizes'}" AutomationProperties.Name="{c:T S='List'}" Click="List_Click"><FontIcon Glyph="&#xE8FD;" FontSize="16" /></ToggleButton>
@@ -51,6 +52,7 @@
               <Button Style="{StaticResource IconButton}" Tag="favorite" Click="Cmd_Click" ToolTipService.ToolTip="{c:T S='Add to or remove from favorites'}" AutomationProperties.Name="{c:T S='Favorites'}"><FontIcon Glyph="&#xEB51;" FontSize="16" /></Button>
               <Button Style="{StaticResource IconButton}" Tag="copyto" Click="Cmd_Click" ToolTipService.ToolTip="{c:T S='Copy to folder…'}" AutomationProperties.Name="{c:T S='Copy to folder'}"><FontIcon Glyph="&#xF413;" FontSize="16" /></Button>
               <Button Style="{StaticResource IconButton}" Tag="moveto" Click="Cmd_Click" ToolTipService.ToolTip="{c:T S='Move to folder…'}" AutomationProperties.Name="{c:T S='Move to folder'}"><FontIcon Glyph="&#xE8DE;" FontSize="16" /></Button>
+              <Button Style="{StaticResource IconButton}" Tag="batch" Click="Cmd_Click" ToolTipService.ToolTip="{c:T S='Batch rename (Shift+F2)'}" AutomationProperties.Name="{c:T S='Batch rename'}"><FontIcon Glyph="&#xE8AC;" FontSize="16" /></Button>
               <Button Style="{StaticResource IconButton}" Tag="delete" Click="Cmd_Click" ToolTipService.ToolTip="{c:T S='Delete (Del)'}" AutomationProperties.Name="{c:T S='Delete'}"><FontIcon Glyph="&#xE74D;" FontSize="16" /></Button>
               <Button Style="{StaticResource IconButton}" Tag="clear" Click="Cmd_Click" ToolTipService.ToolTip="{c:T S='Clear selection (Esc)'}" AutomationProperties.Name="{c:T S='Clear selection'}"><FontIcon Glyph="&#xE711;" FontSize="16" /></Button>
             </StackPanel>
@@ -61,9 +63,7 @@
           <Grid x:Name="FolderHost" Grid.Row="1" Visibility="Collapsed">
             <Grid.ColumnDefinitions><ColumnDefinition x:Name="TreeCol" Width="280" MinWidth="160" MaxWidth="640" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
             <Grid RowDefinitions="*,Auto">
-              <TreeView x:Name="Tree" SelectionMode="Single" CanDragItems="False" AllowDrop="False" Expanding="Tree_Expanding" ItemInvoked="Tree_ItemInvoked" Margin="8,0,0,0">
-                <TreeView.ItemTemplate><DataTemplate x:DataType="TreeViewNode"><TreeViewItem><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="{Binding Content.Glyph}" FontSize="16" /><TextBlock Text="{Binding Content.Name}" /></StackPanel></TreeViewItem></DataTemplate></TreeView.ItemTemplate>
-              </TreeView>
+              <v:FolderTree x:Name="Tree" Margin="8,0,0,0" />
               <Border x:Name="Preview" Grid.Row="1" Height="240" Margin="12,8,0,12" CornerRadius="8" Background="{ThemeResource ControlFillColorDefaultBrush}">
                 <Grid RowDefinitions="*,Auto"><v:ZoomCanvas x:Name="PreviewCanvas" Margin="6,6,6,0" IsHitTestVisible="False" />
                   <TextBlock x:Name="PreviewText" Grid.Row="1" Margin="8,4,8,6" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></Grid>

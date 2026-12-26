@@ -27,6 +27,16 @@ public sealed class Settings
     public bool FolderList { get; set; }
     public bool FolderPreview { get; set; } = true;
     public double TreeWidth { get; set; } = 280;
+    /// <summary>The sidebar of the viewer: is it open, its width, the part of the height that the folders have, and the size of the tiles.</summary>
+    public bool ShowSidebar { get; set; }
+    public double SideWidth { get; set; } = 280;
+    public double SideFolders { get; set; } = 0.4;
+    public double SideTile { get; set; } = 110;
+    /// <summary>The sidebar is one tree with the files inside of their folders, otherwise it is divided. And the height of a file in the tree.</summary>
+    public bool SideFilesInFolders { get; set; } = true;
+    public double SideRow { get; set; } = 36;
+    public string RenameTemplate { get; set; } = BatchRename.ByDate;
+    public NewExtension RenameExtension { get; set; }
     public string? LastFolder { get; set; }
     public string StartPage { get; set; } = "Gallery";
     public List<string>? Sources { get; set; }
@@ -102,6 +112,15 @@ public sealed class Settings
         var inside = from.TrimEnd('\\') + "\\";
         var moved = Favorites.Where(p => string.Equals(p, from, StringComparison.OrdinalIgnoreCase) || p.StartsWith(inside, StringComparison.OrdinalIgnoreCase)).ToList();
         foreach (var p in moved) { Favorites.Remove(p); Favorites.Add(to.TrimEnd('\\') + p[(inside.Length - 1)..]); }
+        return moved.Count > 0;
+    }
+
+    /// <summary>Many files at once. They may take over each other's names, so not one after another.</summary>
+    public bool MoveFavorites(IReadOnlyDictionary<string, string> to)
+    {
+        var moved = Favorites.Where(to.ContainsKey).ToList();
+        foreach (var p in moved) Favorites.Remove(p);
+        foreach (var p in moved) Favorites.Add(to[p]);
         return moved.Count > 0;
     }
 }
