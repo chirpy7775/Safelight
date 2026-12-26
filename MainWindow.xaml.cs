@@ -56,39 +56,42 @@ public sealed partial class MainWindow : Window
 
     // ---- views ----
 
-    void View(List<MediaItem>? list, int index, string? file, (SortBy, bool)? order = null)
+    void View(List<MediaItem>? list, int index, string? file, (SortBy, bool)? order = null, string? whole = null)
     {
         _viewer?.Close(); ViewerHost.Children.Clear();
         var v = _viewer = new ViewerView(this, file);
         v.BackRequested += () => { if (v.Standalone && _shell == null) Close(); else CloseViewer(); };
+        // A little later: the click is still being worked on
+        v.Left += () => DispatcherQueue.TryEnqueue(() => { if (v != _viewer) return; if (_shell == null) ShowShell(v.Back); else CloseViewer(true); });
         v.Deleted += p => _shell?.OnFilesGone(p);
         ViewerHost.Children.Add(v);
         ShellHost.Visibility = Visibility.Collapsed;
         SetTitleBar(v.TitleBar);
-        if (file != null) v.OpenFile(file); else v.OpenList(list!, index, order);
+        if (file != null) v.OpenFile(file); else v.OpenList(list!, index, order, whole);
     }
 
     /// <param name="order">When the list is a whole folder: how it is sorted.</param>
-    public void OpenViewer(List<MediaItem> list, int index, (SortBy, bool)? order = null) => View(list, index, null, order);
+    /// <param name="whole">The files come from this folder and all its subfolders.</param>
+    public void OpenViewer(List<MediaItem> list, int index, (SortBy, bool)? order, string? whole) => View(list, index, null, order, whole);
 
-    void CloseViewer()
+    /// <param name="toFolder">Also from the gallery to the folder that was chosen in the sidebar.</param>
+    void CloseViewer(bool toFolder = false)
     {
         if (_viewer == null) return;
         if (_full) ToggleFullScreen();
-        var (last, folder) = (_viewer.Current?.Path, _viewer.Folder);
+        var (last, folder, deep) = (_viewer.Current?.Path, _viewer.Folder, _viewer.Deep);
         _viewer.Close(); _viewer = null;
         ViewerHost.Children.Clear();
         ShellHost.Visibility = Visibility.Visible;
         Title = "Safelight";
         SetTitleBar(_shell!.TitleBar);
-        _shell.Returned(last, folder);
+        _shell.Returned(last, folder, deep, toFolder);
     }
 
     /// <param name="folder">Open the folder view here; null shows the start page.</param>
     public void ShowShell(string? folder = null)
     {
-        var last = _viewer?.Folder ?? Path.GetDirectoryName(_viewer?.Current?.Path);
-        if (_shell == null) { _shell = new ShellView(this, folder ?? last, folder != null); ShellHost.Children.Add(_shell); }
+        if (_shell == null) { _shell = new ShellView(this, folder ?? _viewer?.Back, folder != null, null, _viewer?.Current?.Path, _viewer?.Deep == true); ShellHost.Children.Add(_shell); }
         if (_viewer != null) CloseViewer(); else SetTitleBar(_shell.TitleBar);
         Title = "Safelight";
     }

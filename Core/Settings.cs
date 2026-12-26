@@ -5,6 +5,9 @@ namespace Safelight.Core;
 
 public enum SortBy { Name, Date, Size, Type }
 
+/// <summary>What the sidebar of the viewer shows: only the folders, also the files inside of them, or the files below all folders.</summary>
+public enum SideShows { OnlyFolders, FilesInside, FilesBelow }
+
 public sealed class Settings
 {
     public string Language { get; set; } = "en";
@@ -32,8 +35,8 @@ public sealed class Settings
     public double SideWidth { get; set; } = 280;
     public double SideFolders { get; set; } = 0.4;
     public double SideTile { get; set; } = 110;
-    /// <summary>The sidebar is one tree with the files inside of their folders, otherwise it is divided. And the height of a file in the tree.</summary>
-    public bool SideFilesInFolders { get; set; } = true;
+    public SideShows SideShows { get; set; }
+    /// <summary>The height of a file in the tree.</summary>
     public double SideRow { get; set; } = 36;
     public string RenameTemplate { get; set; } = BatchRename.ByDate;
     public NewExtension RenameExtension { get; set; }

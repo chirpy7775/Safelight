@@ -19,6 +19,8 @@ public sealed partial class VideoView : UserControl
     readonly DispatcherTimer _hide = new() { Interval = TimeSpan.FromSeconds(2.5) };
 
     public event Action? FullScreenRequested;
+    /// <summary>On an animated picture. On a video it asks for the full screen.</summary>
+    public event Action? DoubleClicked;
     public event Action? Ended;
     public bool Failed { get; private set; }
     /// <summary>Leaves room for the viewer's own bar, which lies over the video in full screen.</summary>
@@ -39,7 +41,12 @@ public sealed partial class VideoView : UserControl
         Root.PointerExited += (_, _) => { if (!_paused) { _hide.Stop(); _hide.Start(); } };
         Panel.Tapped += (_, _) => { _barBefore = Bar.Opacity > 0; ToggleBar(); };
         // The first click of the two has already hidden or shown the bar: undo that.
-        Panel.DoubleTapped += (_, _) => { if (_barBefore) Wake(); else if (!_plain) HideBar(); FullScreenRequested?.Invoke(); };
+        Panel.DoubleTapped += (_, e) =>
+        {
+            if (_plain && e.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse) { DoubleClicked?.Invoke(); return; }
+            if (_barBefore) Wake(); else if (!_plain) HideBar();
+            FullScreenRequested?.Invoke();
+        };
         Panel.SizeChanged += (_, _) => { Resize(); Subtitles(); };
         Bar.SizeChanged += (_, _) => Subtitles();
         Panel.CompositionScaleChanged += (_, _) => Resize();

@@ -6,7 +6,7 @@ A portable photo and video viewer for Windows with a native Windows 11 look.
 
 It covers three ways of looking at pictures in one app:
 
-- **Viewer.** Open a file, flip through the rest of the folder with the arrow keys, press Esc to close. If the folder is open in File Explorer, the order of files is the same as there. A sidebar next to the picture shows the folder tree with the photos and videos inside the folders; Settings can also divide it into folders above and files below.
+- **Viewer.** Open a file, flip through the rest of the folder with the arrow keys, press Esc to close. If the folder is open in File Explorer, the order of files is the same as there. A sidebar next to the picture shows the folder tree: click a folder to look through it. With “Include subfolders” switched on, that goes through everything inside it. Settings can also show the files in the sidebar, inside their folders or below them. A double click on the picture leads back to its folder.
 - **Folders.** A folder tree, thumbnails with file names or a list with dates and sizes, and a preview pane, plus copy, move, rename and delete to the Recycle Bin.
 - **Gallery.** All photos and videos from the chosen folders and their subfolders in one timeline, sorted by the date they were taken, like the gallery on a phone.
 
@@ -16,7 +16,7 @@ It covers three ways of looking at pictures in one app:
 | **Folders** | **Folders as a list** |
 | ![The folder tree, thumbnails and the preview pane](docs/folders.jpg) | ![The same folder as a list with dates, types and sizes](docs/list.jpg) |
 | **Sidebar in the viewer** | **Batch rename** |
-| ![A photo in the viewer, on the left the folder tree with the files inside](docs/sidebar.jpg) | ![The batch rename window with the old and the new names](docs/rename.jpg) |
+| ![A photo in the viewer, on the left the folder tree](docs/sidebar.jpg) | ![The batch rename window with the old and the new names](docs/rename.jpg) |
 
 Many files can be renamed at once after a template, for example by the date the photos were taken: `$Y$M$D_$H$N$S` gives `20250920_193800.jpg`. The new names are shown before anything happens, nothing is ever overwritten, and the old names can be brought back with one click.
 
@@ -99,7 +99,7 @@ GitHub builds the app from this tag, runs all the tests and publishes the releas
 | + / − | Zoom |
 | Ctrl+R / Ctrl+Shift+R | Rotate right / left |
 | F | Show or hide the filmstrip |
-| B | Show or hide the sidebar with folders and files |
+| B | Show or hide the sidebar with the folders |
 | I | File info |
 | F5 | Slideshow |
 | Del | Delete to the Recycle Bin |
@@ -108,7 +108,7 @@ GitHub builds the app from this tag, runs all the tests and publishes the releas
 | Ctrl+← / Ctrl+→ | Seek 5 seconds in a video |
 | ↑ / ↓, M | Volume and mute in a video |
 | Hold the left button on a photo | Magnifier: one picture pixel per screen pixel at the place under the mouse, the wheel changes the zoom. Released, the whole photo is back |
-| Double click on a photo | Stay at actual size, then drag to look around / fit to window |
+| Double click on a photo | Back to its folder |
 | Click / double click on a video | Hide or show the controls / full screen |
 | Wheel over the picture | Previous / next file. With Ctrl: zoom, or the volume in a video. Can be swapped in Settings |
 | Wheel over the bottom bar | Previous / next file |

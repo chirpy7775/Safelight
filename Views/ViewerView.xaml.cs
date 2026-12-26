@@ -37,6 +37,8 @@ public sealed partial class ViewerView : UserControl
     readonly string? _solo;
 
     public event Action? BackRequested;
+    /// <summary>To the folder of the file.</summary>
+    public event Action? Left;
     public event Action<IReadOnlyList<string>>? Deleted;
     public MediaItem? Current => _i >= 0 && _i < _list.Count ? _list[_i] : null;
     /// <summary>Opened from Explorer, not from the gallery.</summary>
@@ -51,6 +53,7 @@ public sealed partial class ViewerView : UserControl
         Strip.ItemTemplate = new StripFactory(this);
         Canvas.ZoomChanged += OnZoom;
         Canvas.Swiped += d => Go(d);
+        Canvas.DoubleClicked += () => Left?.Invoke();
         Canvas.DeviceLost += () => { _ready.Clear(); if (_i >= 0) DispatcherQueue.TryEnqueue(() => _ = ShowAsync(_i, 1)); };
         ZoomSlider.ValueChanged += (_, e) => { if (!_slider) Canvas.ZoomTo(Math.Pow(2, e.NewValue)); };
         Stage.PointerWheelChanged += OnWheel;
@@ -135,9 +138,10 @@ public sealed partial class ViewerView : UserControl
     static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     /// <param name="order">When the list is a whole folder: how it is sorted.</param>
-    public void OpenList(List<MediaItem> list, int index, (SortBy, bool)? order = null)
+    /// <param name="whole">The files come from this folder and all its subfolders.</param>
+    public void OpenList(List<MediaItem> list, int index, (SortBy, bool)? order, string? whole)
     {
-        _list = list; _order = order;
+        _list = list; _order = order; _folder = whole; _deep = whole != null;
         _ = ShowAsync(index, 1);
         FillStrip();
         _ = StartSide(list[index]);
@@ -147,19 +151,75 @@ public sealed partial class ViewerView : UserControl
     /// <param name="reading">The files, when the sidebar is reading them already.</param>
     async Task OpenFolder(string dir, Task<(List<MediaItem>, (SortBy, bool))>? reading)
     {
-        var ticket = ++_asked;
-        _folder = dir; _reading = true;
-        var ask = reading ?? Task.Run(() => Library.Folder(dir));
-        // The drive is asleep or gone. The picture from another folder does not stay
-        if (await Task.WhenAny(ask, Task.Delay(400)) != ask && ticket == _asked && !_gone && !(Current is { } old && Place.Same(Path.GetDirectoryName(old.Path)!, dir))) ShowNothing(dir, true);
-        var (list, order) = await ask;
+        var ticket = Ask();
+        _folder = dir; _reading = true; _deleted.Clear();
+        _side?.Include(_deep ? dir : null);
+        Task<(List<MediaItem> files, Dictionary<string, (SortBy, bool)>? sorts, List<MediaItem> unread)>? whole = null;
+        var ct = CancellationToken.None;
+        if (_deep)
+        {
+            var asInTree = _side?.AsInTree == true;
+            ct = (_scan = new()).Token;
+            whole = Task.Run(() => Library.Deep(dir, asInTree, ct));
+        }
+        else reading ??= Task.Run(() => Library.Folder(dir));
+        Task ask = whole ?? (Task)reading!;
+        // Very many subfolders, or the drive is asleep or gone. The picture from another folder does not stay
+        if (await Task.WhenAny(ask, Task.Delay(400)) != ask && ticket == _asked && !_gone)
+        {
+            if (_pane != null) _pane.Busy = true;
+            if (Current is not { } old || !Belongs(old)) ShowNothing(dir, true);
+        }
+        await ask;
         if (ticket != _asked || _gone) return;
-        _reading = false; _order = order;
+        if (_pane != null) _pane.Busy = false;
+        _reading = false;
+        List<MediaItem> list, unread = [];
+        if (whole != null) { (list, _sorts, unread) = whole.Result; _order = null; } else { (list, _order) = reading!.Result; _sorts = null; list = [.. list]; }
+        list.RemoveAll(m => _deleted.Contains(m.Path));
+        var cur = Current;
+        var i = cur == null ? -1 : list.FindIndex(x => Same(x.Path, cur.Path));
+        if (i >= 0) list[i] = cur!;
+        else if (cur != null && Belongs(cur) && File.Exists(cur.Path)) list.Insert(i = 0, cur);   // in a hidden folder
         if (list.Count == 0) { ShowNothing(dir, false); return; }
-        var i = Current is { } c ? list.FindIndex(x => Same(x.Path, c.Path)) : -1;
-        list = [.. list];
-        if (i >= 0) { list[i] = Current!; _list = list; _i = i; MarkStrip(); } else { _list = list; _ = ShowAsync(0, 1); }
+        _list = list;
+        if (i >= 0) { _i = i; MarkStrip(); if (!_work.ContainsKey(Key(cur!))) Preload(1); } else _ = ShowAsync(0, 1);
         FillStrip();
+        if (Side) ShowPlace();
+        if (unread.Count > 0) _ = Dates(unread, ct);
+
+        bool Belongs(MediaItem m) => Place.Same(Path.GetDirectoryName(m.Path)!, dir) || whole != null && Place.Inside(m.Path, dir);
+    }
+
+    /// <summary>The files are shown already. When their dates are known, some of them get another place.</summary>
+    async Task Dates(List<MediaItem> unread, CancellationToken ct)
+    {
+        if (_pane != null) _pane.Busy = true;
+        try { await Task.Run(() => Library.ReadDates(unread, ct), ct); }
+        catch (OperationCanceledException) { return; }
+        catch (Exception e) { Paths.LogError("dates", e); }
+        if (ct.IsCancellationRequested || _gone) return;
+        if (_pane != null) _pane.Busy = false;
+        var list = Library.Order(_list, _sorts);
+        if (Current is not { } cur || list.SequenceEqual(_list)) return;
+        _list = list; _i = list.IndexOf(cur);
+        FillStrip();
+    }
+
+    /// <summary>What was asked for before is not wanted any more.</summary>
+    int Ask()
+    {
+        _scan?.Cancel(); _scan = null;
+        if (_pane != null) _pane.Busy = false;
+        return ++_asked;
+    }
+
+    /// <summary>With the subfolders or without them: the file that is open stays.</summary>
+    void Include(bool deep)
+    {
+        if (deep == _deep || Here is not { } dir) return;
+        _deep = deep;
+        _ = OpenFolder(dir, null);
     }
 
     /// <summary>The folder of the current file has been read again.</summary>
@@ -194,6 +254,7 @@ public sealed partial class ViewerView : UserControl
         InfoList.Children.Clear();
         Usable(false);
         FillStrip();
+        if (_deep && !wait && Side) ShowPlace();
     }
 
     void Usable(bool on) { foreach (var b in new Control[] { RotLBtn, RotRBtn, DeleteBtn, CopyBtn, MoreBtn, FavBtn }) b.IsEnabled = on; }
@@ -235,6 +296,7 @@ public sealed partial class ViewerView : UserControl
             {
                 _video = new VideoView();
                 _video.FullScreenRequested += () => _win.ToggleFullScreen();
+                _video.DoubleClicked += () => Left?.Invoke();
                 _video.Ended += () => { if (_slides.IsEnabled) Go(1, true); };
                 VideoHost.Children.Add(_video);
             }
@@ -532,15 +594,23 @@ public sealed partial class ViewerView : UserControl
 
     // ---- sidebar ----
 
+    SidePane? _pane;
     ISide? _side;
     readonly DispatcherTimer _follow = new() { Interval = TimeSpan.FromMilliseconds(200) };
     bool _sideReady, _reading;
     int _asked;
     string? _folder;
-    (SortBy by, bool desc)? _order;
+    (SortBy by, bool desc)? _order;   // null: not the files of one folder
+    bool _deep;                       // the files of the folder and of all its subfolders
+    Dictionary<string, (SortBy by, bool desc)>? _sorts;   // of these folders, when the files are listed as in the tree
+    CancellationTokenSource? _scan;
+    readonly HashSet<string> _deleted = new(StringComparer.OrdinalIgnoreCase);   // while the files are being read
 
-    /// <summary>Chosen in the sidebar, if anything was.</summary>
+    /// <summary>Chosen in the sidebar, if anything was, or the one that is open with its subfolders.</summary>
     public string? Folder => _folder;
+    public bool Deep => _deep;
+    /// <summary>The folder to go to from here.</summary>
+    public string? Back => Here ?? Path.GetDirectoryName(_solo);
     bool Side => _side != null && SideHost.Visibility == Visibility.Visible;
 
     /// <summary>The first picture does not wait for the sidebar, but it keeps the place for it.</summary>
@@ -561,8 +631,10 @@ public sealed partial class ViewerView : UserControl
         if (!_sideReady) return;
         if (_side == null)
         {
-            var pane = new SidePane();
+            var pane = _pane = new SidePane { Deep = _deep };
             _side = pane.Inside;
+            _side.Include(_deep ? _folder : null);
+            pane.DeepAsked += Include;
             _side.FolderPicked += (p, files) => _ = OpenFolder(p, files);
             _side.Opened += Open;
             _side.Refreshed += Fresh;
@@ -593,8 +665,9 @@ public sealed partial class ViewerView : UserControl
     /// <param name="folder">The files are flipped through as they are in this folder. Null: the list stays the same.</param>
     void Open(MediaItem m, TreeFolder? folder)
     {
+        if (_deep) { OpenDeep(m, folder); return; }
         var waited = _reading && _folder != null;
-        if (waited || folder != null) { _asked++; _reading = false; }   // a folder that is still being read is not wanted any more
+        if (waited || folder != null) { Ask(); _reading = false; }   // a folder that is still being read is not wanted any more
         if (folder == null)
         {
             if (waited && Current is { } c) { _folder = Path.GetDirectoryName(c.Path); ShowPlace(); }
@@ -613,6 +686,26 @@ public sealed partial class ViewerView : UserControl
         FillStrip();
 
         void Go(int n) { if (n >= 0 && n != _i) _ = ShowAsync(n, Math.Sign(n - _i)); }
+    }
+
+    /// <summary>The same with the subfolders. A file from elsewhere opens at once, and then its folder is the one that is shown.</summary>
+    void OpenDeep(MediaItem m, TreeFolder? folder)
+    {
+        var inside = _folder != null && Place.Inside(m.Path, _folder);
+        var n = _list.FindIndex(x => Same(x.Path, m.Path));
+        var known = n >= 0;
+        if (known) { if (n != _i) _ = ShowAsync(n, Math.Sign(n - _i)); }
+        else
+        {
+            _list = folder == null ? [m] : [.. folder.Files.Select(x => x.Item)];
+            _order = null; _sorts = null;
+            n = _list.FindIndex(x => Same(x.Path, m.Path));
+            if (n < 0) { _list = [m]; n = 0; }
+            _ = ShowAsync(n, 1);
+        }
+        if (known && inside) return;
+        if (!inside || !_reading) _ = OpenFolder(inside ? _folder! : Path.GetDirectoryName(m.Path)!, null);   // or a file that has come since then
+        FillStrip();
     }
 
     // ---- input ----
@@ -741,10 +834,10 @@ public sealed partial class ViewerView : UserControl
             return;
         }
         if (i < 0) return;
-        _list = [.. _list]; _list.RemoveAt(i);
+        _list = [.. _list]; _list.RemoveAt(i); _deleted.Add(m.Path);
         Deleted?.Invoke([m.Path]);
         _side?.Gone(m.Path);
-        if (_list.Count == 0) { if (Side && _order != null) ShowNothing(Path.GetDirectoryName(m.Path)!, false); else BackRequested?.Invoke(); return; }
+        if (_list.Count == 0) { if (Side && (_order != null || _deep)) ShowNothing(_deep ? _folder! : Path.GetDirectoryName(m.Path)!, false); else BackRequested?.Invoke(); return; }
         FillStrip();
         await ShowAsync(Math.Min(i, _list.Count - 1), 1);
     }
@@ -763,7 +856,9 @@ public sealed partial class ViewerView : UserControl
             if (_gone || Current != m) return;
         }
         var again = false;
-        await _win.BatchRename(all.Count > 1 ? [(Tr("All files in the folder ({0:N0})", all.Count), all), (Tr("Only this file"), [m])] : [(m.Name, [m])], async () =>
+        List<(string, IReadOnlyList<MediaItem>)> scopes = all.Count > 1 ? [(Tr("All files in the folder ({0:N0})", all.Count), all), (Tr("Only this file"), [m])] : [(m.Name, [m])];
+        if (_deep && _list.Count > all.Count) scopes.Insert(1, (Tr("With all subfolders ({0:N0})", _list.Count), _list));
+        await _win.BatchRename(scopes, async () =>
         {
             // What is open cannot be renamed
             var playing = VideoHost.Visibility == Visibility.Visible;
@@ -783,13 +878,14 @@ public sealed partial class ViewerView : UserControl
     {
         var cur = Current is { } c ? now.GetValueOrDefault(c.Path, c) : null;
         _list = [.. _list.Select(m => now.GetValueOrDefault(m.Path, m))];
-        if (_order is { by: SortBy.Name or SortBy.Type } o) FileScan.Sort(_list, o.by, o.desc);
+        if (_order is { by: SortBy.Name or SortBy.Type } o) FileScan.Sort(_list, o.by, o.desc); else if (_deep) _list = Library.Order(_list, _sorts);
         _side?.Renamed(now);
         if (cur == null) return;
         _i = _list.IndexOf(cur);
         NameText.Text = _win.Title = cur.Name;
         FillStrip();
         _ = Info(cur, _cts.Token);
+        if (_deep && _reading) _ = OpenFolder(_folder!, null);   // the old names have been read already
     }
 
     public void Say(string s) { ToastText.Text = s; Toast.Opacity = 1; _toast.Stop(); _toast.Start(); }
@@ -896,7 +992,7 @@ public sealed partial class ViewerView : UserControl
     public void Close()
     {
         _gone = true;
-        _show++; _cts.Cancel(); _anim?.Cancel(); _idle.Stop(); _slides.Stop(); _toast.Stop(); _follow.Stop(); _side?.Close();
+        _show++; _cts.Cancel(); _anim?.Cancel(); _idle.Stop(); _slides.Stop(); _toast.Stop(); _follow.Stop(); _scan?.Cancel(); _side?.Close();
         foreach (var w in _work.Values.ToList()) w.Stop.Cancel();
         for (var i = 0; i < _list.Count; i++) if (Strip.TryGetElement(i) is StripCell c) c.Unbind();
         _work.Clear(); _video?.Close(); Strip.ItemsSource = null; Canvas.SetImage(null, 0, 0); Canvas.Colours = null;

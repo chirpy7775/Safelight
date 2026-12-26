@@ -36,6 +36,11 @@ public sealed partial class SideSplit : UserControl, ISide
         FoldersRow.Height = new(folders, GridUnitType.Star); FilesRow.Height = new(1 - folders, GridUnitType.Star);
     }
 
+    string? _whole;
+
+    public void Include(string? folder) { _whole = folder; if (folder != null) Tree.Show(folder); }
+    public bool AsInTree => false;
+
     public void SetFiles(string? folder, List<MediaItem> files, (SortBy, bool) sort)
     {
         CountText.Text = ShellView.Count(files);
@@ -43,7 +48,7 @@ public sealed partial class SideSplit : UserControl, ISide
     }
 
     public void Point(int i, MediaItem? m) => Files.Point(i);
-    public void ShowPlace(string folder, MediaItem? m) => Tree.Show(folder);
+    public void ShowPlace(string folder, MediaItem? m) => Tree.Show(_whole ?? folder);
     public void Changed(MediaItem m) => Files.Repaint();
     // The viewer sends the new list after these
     public void Gone(string path) { }

@@ -28,10 +28,13 @@ public sealed partial class ShellView : UserControl
     Settings S => Settings.Current;
     MediaGrid ActiveGrid => _page == "Folders" ? FolderGrid : Gallery;
 
-    public ShellView(MainWindow win, string? folder, bool openFolder, string? page = null)
+    /// <param name="file">Selected in the folder when it is shown.</param>
+    /// <param name="deep">With the subfolders.</param>
+    public ShellView(MainWindow win, string? folder, bool openFolder, string? page = null, string? file = null, bool deep = false)
     {
         InitializeComponent();
-        _win = win;
+        _win = win; _select = file;
+        DeepBtn.IsChecked = _deep = deep;
         _folder = folder ?? S.LastFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
         Gallery.Tile = S.GalleryTile; Gallery.Mosaic = S.Mosaic; FolderGrid.Tile = S.FolderTile;
         PreviewBtn.IsChecked = S.FolderPreview; MosaicBtn.IsChecked = S.Mosaic;
@@ -99,7 +102,7 @@ public sealed partial class ShellView : UserControl
         TileSlider.IsEnabled = !folders || !S.FolderList;
         if (settings) { BuildSettings(); return; }
         _tileBusy = true; TileSlider.Value = ActiveGrid.Tile; _tileBusy = false;
-        if (folders) Navigate(_folder!, false);
+        if (folders) { Navigate(_folder!, false, true, _select); _select = null; }
         else { TitleText.Text = page == "Gallery" ? Tr("Gallery") : Tr("Favorites"); FillGallery(true); }
         SelectionBar();
         // Arrow keys should move over the photos right away, not over the menu.
@@ -171,6 +174,7 @@ public sealed partial class ShellView : UserControl
 
     int _navigate;
     bool _closed;
+    string? _select;
 
     /// <param name="file">Select this one when the folder is open.</param>
     async void Navigate(string path, bool history, bool syncTree = true, string? file = null)
@@ -238,7 +242,7 @@ public sealed partial class ShellView : UserControl
                     // The list can be shown before the dates in it are known, unless it is sorted by them
                     if (deep && !lines || by == SortBy.Date) { ReadDates(unread, ct); unread = []; }
                 }
-                if (deep && !lines) media = [.. media.OrderByDescending(m => m.Date)]; else FileScan.Sort(media, by, S.FolderSortDesc);
+                if (deep) media = Library.Together(media); else FileScan.Sort(media, by, S.FolderSortDesc);
                 r.AddRange(media);
                 return r;
             }, ct);
@@ -253,7 +257,7 @@ public sealed partial class ShellView : UserControl
                 PreviewCanvas.SetImage(null, 0, 0);
                 PreviewText.Text = list.Any(m => !m.IsFolder) ? Count(list) : Tr("Select a photo");
                 // Going up puts the cursor on the folder we came from, closing the viewer on the last file.
-                if (cameFrom != null && string.Equals(Path.GetDirectoryName(cameFrom), dir, StringComparison.OrdinalIgnoreCase)) FolderGrid.Reveal(cameFrom);
+                if (cameFrom != null) FolderGrid.Reveal(cameFrom);
                 Preview.Visibility = S.FolderPreview ? Visibility.Visible : Visibility.Collapsed;
             }
             else if (FolderGrid.Current == null) PreviewText.Text = list.Any(m => !m.IsFolder) ? Count(list) : Tr("Select a photo");
@@ -309,17 +313,25 @@ public sealed partial class ShellView : UserControl
         var i = list.IndexOf(m);
         if (i < 0) { list = [.. g.Media]; i = list.IndexOf(m); }
         var whole = g == FolderGrid && g.SelectedCount <= 1 && !_deep && _filter == 0 && Search.Text.Trim().Length == 0;
-        if (i >= 0) _win.OpenViewer(list, i, whole ? (S.FolderSort, S.FolderSortDesc) : null);
+        if (i >= 0) _win.OpenViewer(list, i, whole ? (S.FolderSort, S.FolderSortDesc) : null, g == FolderGrid && _deep ? _folder : null);
     }
 
     /// <param name="last">The file that was open.</param>
     /// <param name="folder">The folder chosen in the sidebar of the viewer.</param>
-    public void Returned(string? last, string? folder)
+    /// <param name="deep">With its subfolders.</param>
+    /// <param name="toFolder">Go there also from the gallery.</param>
+    public void Returned(string? last, string? folder, bool deep, bool toFolder)
     {
         Loaded1(() =>
         {
             _win.Passthrough(Search);
-            if (_page == "Folders" && folder != null && folder != _folder) { Navigate(folder, true, true, last); FolderGrid.FocusGrid(); return; }
+            if (folder != null && (_page == "Folders" ? deep != _deep || !Place.Same(folder, _folder!) : toFolder))
+            {
+                DeepBtn.IsChecked = _deep = deep;
+                if (_page == "Folders") { Navigate(folder, true, true, last); FolderGrid.FocusGrid(); }
+                else { (_folder, _select) = (folder, last); Go("Folders"); }
+                return;
+            }
             if (_page is "Gallery" or "Favorites") FillGallery(false);
             ActiveGrid.Repaint();
             if (last != null) ActiveGrid.Reveal(last);
@@ -579,9 +591,9 @@ public sealed partial class ShellView : UserControl
         wheel.SelectionChanged += (_, _) => { S.WheelFlips = wheel.SelectedIndex == 0; S.Save(); };
         Card(Tr("Mouse wheel"), Tr("Over the picture. Hold Ctrl for the other action. Over the bar below it the wheel always goes to the next or previous file. While you hold the left button on a picture, it changes the zoom"), wheel);
         Switch(Tr("Show filmstrip"), Tr("Thumbnails of the other files at the bottom of the viewer. Press F to toggle"), S.ShowFilmstrip, v => S.ShowFilmstrip = v);
-        var side = new ComboBox { ItemsSource = new[] { Tr("Files inside the folders"), Tr("Folders above, files below") }, SelectedIndex = S.SideFilesInFolders ? 0 : 1 };
-        side.SelectionChanged += (_, _) => { S.SideFilesInFolders = side.SelectedIndex == 0; S.Save(); };
-        Card(Tr("Sidebar of the viewer"), Tr("Folders and files to the left of the picture. Press B to show or hide it"), side);
+        var side = new ComboBox { ItemsSource = new[] { Tr("Only folders"), Tr("Files inside the folders"), Tr("Folders above, files below") }, SelectedIndex = (int)S.SideShows };
+        side.SelectionChanged += (_, _) => { S.SideShows = (SideShows)side.SelectedIndex; S.Save(); };
+        Card(Tr("Sidebar of the viewer"), Tr("To the left of the picture. Click a folder to look through it. Press B to show or hide the sidebar"), side);
         Switch(Tr("Play videos automatically"), null, S.AutoplayVideo, v => S.AutoplayVideo = v);
         Switch(Tr("Ask before deleting"), Tr("Files go to the Recycle Bin. Where there is none, Safelight always asks first"), S.ConfirmDelete, v => S.ConfirmDelete = v);
 

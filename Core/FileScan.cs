@@ -58,15 +58,21 @@ public static class FileScan
         try { return new DirectoryInfo(folder).EnumerateDirectories("*", Opt(false)).Any(); } catch { return false; }
     }
 
-    /// <summary>Are there subfolders, photos or videos?</summary>
-    public static bool HasContent(string folder)
+    /// <summary>Are there subfolders? And if not, are there photos or videos?</summary>
+    public static (bool folders, bool files) Has(string folder)
     {
+        var files = false;
         try
         {
-            return new FileSystemEnumerable<bool>(folder, (ref FileSystemEntry f) => true, Opt(false))
-            { ShouldIncludePredicate = (ref FileSystemEntry f) => f.IsDirectory || Formats.IsMedia(f.FileName.ToString()) }.Any();
+            foreach (var isFolder in new FileSystemEnumerable<bool>(folder, (ref FileSystemEntry f) => f.IsDirectory, Opt(false))
+                { ShouldIncludePredicate = (ref FileSystemEntry f) => f.IsDirectory || Formats.IsMedia(f.FileName.ToString()) })
+            {
+                if (isFolder) return (true, files);
+                files = true;
+            }
         }
-        catch { return false; }
+        catch { }
+        return (false, files);
     }
 
     public static void Sort(List<MediaItem> list, SortBy by, bool desc)

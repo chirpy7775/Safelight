@@ -195,14 +195,73 @@ public sealed class Library : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Paths.LogError(dir, e); return ([], sort); }
     }
 
+    /// <summary>The photos and videos of a folder and of all its subfolders. Empty when the drive is gone or nobody waits for them any more.</summary>
+    /// <param name="asInTree">Folder after folder, and the answer tells how those that are open in Explorer are sorted.</param>
+    /// <returns>Also the files whose dates have to be read before the order is quite right: nobody should wait for that with thousands of them.</returns>
+    public static (List<MediaItem> files, Dictionary<string, (SortBy by, bool desc)>? sorts, List<MediaItem> unread) Deep(string dir, bool asInTree, CancellationToken ct)
+    {
+        try
+        {
+            var list = FileScan.Media(dir, true, ct);
+            var sorts = asInTree ? ExplorerSort.All() : null;
+            var dated = sorts != null ? [.. list.Where(m => SortOf(m, sorts).by == SortBy.Date)] : !Settings.Current.FolderList || Settings.Current.FolderSort == SortBy.Date ? list : [];
+            List<MediaItem> unread = [];
+            if (dated.Count > 0)
+            {
+                var known = Cache.LoadMeta(dir);
+                unread = [.. dated.Where(m => !m.Read && !Cache.Fill(m, known) && !m.Offline)];
+            }
+            return (Order(list, sorts), sorts, unread);
+        }
+        catch (OperationCanceledException) { return ([], null, []); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Paths.LogError(dir, e); return ([], null, []); }
+    }
+
+    /// <param name="sorts">Null: as on the page with the folders.</param>
+    public static List<MediaItem> Order(IEnumerable<MediaItem> files, Dictionary<string, (SortBy by, bool desc)>? sorts) => sorts == null ? Together(files) : AsInTree(files, sorts);
+
+    /// <summary>The order of files from many folders: the newest first, but on the page with the folders the list can be sorted in another way.</summary>
+    public static List<MediaItem> Together(IEnumerable<MediaItem> files)
+    {
+        if (!Settings.Current.FolderList) return [.. files.OrderByDescending(m => m.Date)];
+        List<MediaItem> list = [.. files];
+        FileScan.Sort(list, Settings.Current.FolderSort, Settings.Current.FolderSortDesc);
+        return list;
+    }
+
+    static string FolderOf(MediaItem m) => Path.GetDirectoryName(m.Path)!.TrimEnd('\\');
+    static (SortBy by, bool desc) SortOf(MediaItem m, Dictionary<string, (SortBy, bool)> sorts) => sorts.TryGetValue(FolderOf(m), out var s) ? s : (Settings.Current.FolderSort, Settings.Current.FolderSortDesc);
+
+    /// <summary>Folder after folder like the lines of the tree: the subfolders come before the files, and each folder has its own order.</summary>
+    static List<MediaItem> AsInTree(IEnumerable<MediaItem> files, Dictionary<string, (SortBy by, bool desc)> sorts)
+    {
+        var folders = files.GroupBy(FolderOf, StringComparer.OrdinalIgnoreCase).Select(g => (way: g.Key.Split('\\'), files: g.ToList())).ToList();
+        foreach (var (_, l) in folders) if (SortOf(l[0], sorts) is var s) FileScan.Sort(l, s.by, s.desc);
+        folders.Sort((a, b) =>
+        {
+            for (var i = 0; i < Math.Min(a.way.Length, b.way.Length); i++)
+            {
+                if (string.Equals(a.way[i], b.way[i], StringComparison.OrdinalIgnoreCase)) continue;
+                var r = NaturalComparer.Instance.Compare(a.way[i], b.way[i]);
+                return r != 0 ? r : string.CompareOrdinal(a.way[i], b.way[i]);
+            }
+            return b.way.Length - a.way.Length;
+        });
+        return [.. folders.SelectMany(f => f.files)];
+    }
+
     /// <summary>The dates of files that nobody has looked at yet: from the records, or else from the files.</summary>
     public static void ReadDates(IReadOnlyCollection<MediaItem> files, CancellationToken ct = default)
     {
         if (files.All(m => m.Read || m.Offline)) return;
         var known = Cache.LoadMeta();
         var unread = files.Where(m => !m.Read && !Cache.Fill(m, known) && !m.Offline).ToList();
-        Parallel.ForEach(unread, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, MetaReader.Fill);
-        Cache.PutMeta(unread);
+        // In parts: when nobody waits any more, the work is not lost
+        foreach (var part in unread.Chunk(500))
+        {
+            Parallel.ForEach(part, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, MetaReader.Fill);
+            Cache.PutMeta(part);
+        }
     }
 
     // ---- everything ----

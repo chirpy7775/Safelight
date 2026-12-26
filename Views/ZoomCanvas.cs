@@ -28,6 +28,8 @@ public sealed partial class ZoomCanvas : UserControl
     /// <summary>A swipe: +1 is the next picture.</summary>
     public event Action<int>? Swiped;
     public event Action? DeviceLost;
+    /// <summary>With the mouse. Two taps of a finger zoom.</summary>
+    public event Action? DoubleClicked;
     readonly TaskCompletionSource _drawn = new(TaskCreationOptions.RunContinuationsAsynchronously);
     /// <summary>The first picture is on the screen.</summary>
     public Task Drawn => _drawn.Task;
@@ -61,8 +63,15 @@ public sealed partial class ZoomCanvas : UserControl
             if (_fit && e.PointerDeviceType == PointerDeviceType.Touch && Math.Abs(e.Cumulative.Translation.X) > 60 && Math.Abs(e.Cumulative.Scale - 1) < 0.05)
                 Swiped?.Invoke(e.Cumulative.Translation.X < 0 ? 1 : -1);
         };
-        DoubleTapped += (_, e) => { LetGo(); ToggleFit(e.GetPosition(this)); e.Handled = true; };
-        Unloaded += (_, _) => StopAnimation();
+        DoubleTapped += (_, e) =>
+        {
+            LetGo(); e.Handled = true;
+            if (e.PointerDeviceType != PointerDeviceType.Mouse) ToggleFit(e.GetPosition(this));
+            // The first click may have been on something else, like the tile that opened this picture, and who holds the button down looks through the magnifier
+            else if (_pressed - _before < 1000 && Environment.TickCount64 - _pressed < 500) DoubleClicked?.Invoke();
+        };
+        _hold.Tick += (_, _) => Hold();
+        Unloaded += (_, _) => { StopAnimation(); _hold.Stop(); };
     }
 
     double Raster => XamlRoot?.RasterizationScale ?? 1;
@@ -131,7 +140,19 @@ public sealed partial class ZoomCanvas : UserControl
         if (_fit) ZoomTo(Closer, at); else Fit();
     }
 
-    // ---- the magnifier: only while the left button is held down, and at once, without animation ----
+    // ---- the magnifier: only while the left button is held down, and without animation ----
+
+    /// <summary>A click is shorter than this: the picture must not jump at every one.</summary>
+    readonly DispatcherTimer _hold = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    long _pressed, _before;   // the last two times
+
+    void Hold()
+    {
+        _hold.Stop();
+        Held = true;
+        Magnify(Closer);
+        Cursor();
+    }
 
     void Magnify(double zoom)
     {
@@ -149,7 +170,8 @@ public sealed partial class ZoomCanvas : UserControl
 
     void LetGo()
     {
-        if (!Held) return;
+        var waiting = _hold.IsEnabled; _hold.Stop();
+        if (!Held) { if (waiting) ReleasePointerCaptures(); return; }
         Held = false;
         ReleasePointerCaptures();
         Fit(false);
@@ -160,11 +182,12 @@ public sealed partial class ZoomCanvas : UserControl
     {
         base.OnPointerPressed(e);
         var p = e.GetCurrentPoint(this);
+        if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse || !p.Properties.IsLeftButtonPressed) return;
+        (_before, _pressed) = (_pressed, Environment.TickCount64);
         // A picture that is zoomed already is moved with the mouse instead
-        if (!_fit || _bmp == null || e.Pointer.PointerDeviceType != PointerDeviceType.Mouse || !p.Properties.IsLeftButtonPressed || !CapturePointer(e.Pointer)) return;
-        Held = true; _mouse = p.Position;
-        Magnify(Closer);
-        Cursor();
+        if (!_fit || _bmp == null || !CapturePointer(e.Pointer)) return;
+        _mouse = p.Position;
+        _hold.Start();
     }
 
     protected override void OnPointerReleased(PointerRoutedEventArgs e) { base.OnPointerReleased(e); LetGo(); }
@@ -203,9 +226,14 @@ public sealed partial class ZoomCanvas : UserControl
     protected override void OnPointerMoved(PointerRoutedEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (Held)
+        if (Held || _hold.IsEnabled)
         {
             var p = e.GetCurrentPoint(this);
+            if (!Held && p.Properties.IsLeftButtonPressed)
+            {
+                if (Math.Abs(p.Position.X - _mouse.X) + Math.Abs(p.Position.Y - _mouse.Y) < 5) return;
+                Hold();   // who moves the mouse is not clicking
+            }
             if (p.Properties.IsLeftButtonPressed) { _mouse = p.Position; Magnify(Zoom); } else LetGo();   // another button is still down
         }
         Cursor();

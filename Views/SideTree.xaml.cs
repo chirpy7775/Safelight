@@ -12,14 +12,15 @@ using Windows.UI.Core;
 
 namespace Safelight.Views;
 
-/// <summary>The sidebar as one tree: the folders and in them their photos and videos. Only the lines on the screen exist, so a folder can have thousands of files.</summary>
+/// <summary>The sidebar as one tree: the folders and in them their photos and videos, or only the folders. Only the lines on the screen exist, so a folder can have thousands of files.</summary>
 public sealed partial class SideTree : UserControl, ISide
 {
     /// <summary>The names are what matters here: the pictures stay small also with Ctrl and the wheel.</summary>
     const double FolderHeight = 32, Least = 28, Most = 64;
     static Settings S => Settings.Current;
 
-    readonly FileTree _tree = new(Place.All());
+    readonly FileTree _tree;
+    readonly bool _onlyFolders;
     readonly TreeLayout _layout = new();
     readonly Dictionary<int, TreeCell> _live = [];
     readonly Wheel _wheel;
@@ -32,9 +33,10 @@ public sealed partial class SideTree : UserControl, ISide
     public event Action<MediaItem, TreeFolder?, FrameworkElement, Point>? MenuAsked;
     public event Action<TreeFolder>? Refreshed;
 
-    public SideTree()
+    public SideTree(bool onlyFolders)
     {
         InitializeComponent();
+        _tree = new(Place.All(), _onlyFolders = onlyFolders);
         _wheel = new(() => Scroll.VerticalOffset, () => Scroll.ScrollableHeight, JumpTo);
         _layout.File = S.SideRow = Math.Clamp(S.SideRow, Least, Most);
         Rep.Layout = _layout;
@@ -62,7 +64,9 @@ public sealed partial class SideTree : UserControl, ISide
     public void SetFiles(string? folder, List<MediaItem> files, (SortBy, bool) sort) => _tree.SetFiles(folder, files, sort);
     void ISide.Point(int i, MediaItem? m) => _tree.Point(m?.Path);
     public void ShowPlace(string folder, MediaItem? m) => _ = _tree.Show(folder, m?.Path);
-    public void Changed(MediaItem m) { _tree.Touch(m); foreach (var (i, c) in _live) if (i < _rows.Count) c.Bind(_rows[i], i == _tree.Marked, _step); }
+    public void Include(string? folder) => _ = _tree.Include(folder);
+    public bool AsInTree => !_onlyFolders;
+    public void Changed(MediaItem m) { _tree.Touch(m); foreach (var (i, c) in _live) if (i < _rows.Count) c.Bind(_rows[i], i == _tree.Marked, _step, Opens(_rows[i]), IsWhole(_rows[i])); }
     public void Gone(string path) => _tree.Gone(path);
     public void Renamed(IReadOnlyDictionary<string, MediaItem> now) => _tree.Renamed(now);
     public void Close() { _tree.Close(); foreach (var c in _live.Values) c.Unbind(); }
@@ -93,9 +97,13 @@ public sealed partial class SideTree : UserControl, ISide
                 if (n >= 0) { Scroll.UpdateLayout(); if (Math.Abs(_layout.Top(n) + over - y) > 0.5) JumpTo(_layout.Top(n) + over); }
             }
         }
-        foreach (var (k, c) in _live) { c.State(); c.Mark(k == _tree.Marked); }
+        foreach (var (k, c) in _live) { if (k < _rows.Count) c.State(Opens(_rows[k]), IsWhole(_rows[k])); c.Mark(k == _tree.Marked); }
         if (point) DispatcherQueue.TryEnqueue(ToMiddle);
     }
+
+    bool Opens(object row) => row is TreeFolder f && _tree.Opens(f);
+    /// <summary>The folder that is shown with its subfolders has a sign when the mark is on a file inside.</summary>
+    bool IsWhole(object row) => !_onlyFolders && row is TreeFolder f && _tree.Whole is { } w && Place.Same(f.Path, w);
 
     int IndexOf(object row)
     {
@@ -173,7 +181,7 @@ public sealed partial class SideTree : UserControl, ISide
         if (row is TreeFile t) { if (!twice) { _tree.Choose(t); Opened?.Invoke(t.Item, t.In); } }
         else if (row is TreeFolder f)
         {
-            if (f.Full && c.OnArrow(e.GetCurrentPoint(c).Position.X)) { _last = null; _ = _tree.Toggle(f); }
+            if (_tree.Opens(f) && c.OnArrow(e.GetCurrentPoint(c).Position.X)) { _last = null; _ = _tree.Toggle(f); }
             else if (!twice && _tree.Choose(f) is { } files) FolderPicked?.Invoke(f.Path, files);
         }
     }
@@ -191,7 +199,7 @@ public sealed partial class SideTree : UserControl, ISide
                 c.RightTapped += (s, e) => { if (((TreeCell)s).Row is TreeFile t) { e.Handled = true; v._tree.Choose(t); v.MenuAsked?.Invoke(t.Item, t.In, (TreeCell)s, e.GetPosition((TreeCell)s)); } };
                 c.DragStarting += (s, e) => { v._down = null; MediaGrid.Carry(e, ((TreeCell)s).Row is TreeFile t ? [t.Item.Path] : []); };
             }
-            c.Bind(a.Data, v._tree.Marked is >= 0 and var i && i < v._rows.Count && v._rows[i] == a.Data, v._step);
+            c.Bind(a.Data, v._tree.Marked is >= 0 and var i && i < v._rows.Count && v._rows[i] == a.Data, v._step, v.Opens(a.Data), v.IsWhole(a.Data));
             return c;
         }
         public void RecycleElement(ElementFactoryRecycleArgs a) { if (a.Element is TreeCell c) { c.Unbind(); _pool.Push(c); } }
@@ -271,6 +279,7 @@ sealed partial class TreeCell : UserControl
     readonly FontIcon _play = new() { Glyph = "\uF5B0", FontSize = 11, IsHitTestVisible = false, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) };
     readonly TextBlock _name = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new(8, 0, 6, 1) };
     readonly FontIcon _heart = new() { Glyph = "\uEB52", FontSize = 11, Margin = new(0, 0, 8, 0), Visibility = Visibility.Collapsed };
+    readonly FontIcon _whole = new() { Glyph = "\uE81E", FontSize = 13, Opacity = 0.7, Margin = new(0, 0, 8, 0), Visibility = Visibility.Collapsed };
     CancellationTokenSource? _cts;
     double _step;
     bool _over, _marked;
@@ -283,7 +292,7 @@ sealed partial class TreeCell : UserControl
         IsTabStop = false;
         foreach (var c in new ColumnDefinition[] { _pad, new() { Width = GridLength.Auto }, _lead, new() { Width = new(1, GridUnitType.Star) }, new() { Width = GridLength.Auto } }) _root.ColumnDefinitions.Add(c);
         _box.Child = _img;
-        foreach (var (e, column) in new (FrameworkElement, int)[] { (_back, 0), (_pill, 0), (_arrow, 1), (_box, 2), (_icon, 2), (_play, 2), (_name, 3), (_heart, 4) }) { Grid.SetColumn(e, column); _root.Children.Add(e); }
+        foreach (var (e, column) in new (FrameworkElement, int)[] { (_back, 0), (_pill, 0), (_arrow, 1), (_box, 2), (_icon, 2), (_play, 2), (_name, 3), (_heart, 4), (_whole, 4) }) { Grid.SetColumn(e, column); _root.Children.Add(e); }
         Grid.SetColumnSpan(_back, 5); Grid.SetColumnSpan(_pill, 5);
         Content = _root;
         SizeChanged += (_, e) => { if (Row is TreeFile) Fit(e.NewSize.Height); };
@@ -299,20 +308,26 @@ sealed partial class TreeCell : UserControl
     void Visual() { _back.Opacity = _marked ? 1 : _over ? 0.7 : 0; _pill.Visibility = _marked ? Visibility.Visible : Visibility.Collapsed; }
 
     public bool OnArrow(double x) => x > _pad.Width.Value - 4 && x < _pad.Width.Value + Arrow + 2;
-    public void State() { if (Row is TreeFolder f) { _arrow.Glyph = f.IsOpen ? "\uE70D" : "\uE76C"; _arrow.Opacity = f.Full ? 0.7 : 0; } }
+    /// <param name="opens">There is something inside.</param>
+    /// <param name="whole">Shown with its subfolders.</param>
+    public void State(bool opens, bool whole)
+    {
+        _whole.Visibility = whole ? Visibility.Visible : Visibility.Collapsed;
+        if (Row is TreeFolder f) { _arrow.Glyph = f.IsOpen ? "\uE70D" : "\uE76C"; _arrow.Opacity = opens ? 0.7 : 0; }
+    }
     public void Mark(bool on) { _marked = on; Visual(); }
     /// <summary>A file begins under the arrow of its folder's subfolders.</summary>
     public void Indent(double step) { _step = step; _pad.Width = new(Row is TreeFile t ? (t.In.Depth + 1) * step + 6 : ((Row as TreeFolder)?.Depth ?? 0) * step); }
 
-    public void Bind(object row, bool marked, double step)
+    public void Bind(object row, bool marked, double step, bool opens, bool whole)
     {
         if (Row != row) Unbind();
         Row = row;
-        Indent(step); Mark(marked);
+        Indent(step); Mark(marked); State(opens, whole);
         if (row is TreeFolder f)
         {
             CanDrag = false;
-            State(); _arrow.Visibility = Visibility.Visible;
+            _arrow.Visibility = Visibility.Visible;
             _icon.Glyph = f.Glyph; _icon.Opacity = 1; _icon.Visibility = Visibility.Visible;
             _box.Visibility = _play.Visibility = _heart.Visibility = Visibility.Collapsed;
             Name(f.Name);

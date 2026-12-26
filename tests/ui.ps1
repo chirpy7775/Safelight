@@ -201,6 +201,42 @@ Test 'magnifier' {
     Mouse 0.5 0x800 -120
     Check (Titled '2 Purple.jpg') 'the wheel does not go to the next picture'
 }
+# Two quick clicks at one place of the window
+function Twice($h, [double]$X = 0.5, [double]$Y = 0.5) {
+    $r = [Win]::Rect($h); [void][Win]::SetForegroundWindow($h)
+    [void][Win]::SetCursorPos($r.L + ($r.R - $r.L) * $X, $r.T + ($r.B - $r.T) * $Y); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 300
+    foreach ($n in 1, 2) { [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40; [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 60 }
+}
+Test 'double click' {
+    Given @{ StartPage = 'Gallery'; Sources = @($pics) }
+    # From Explorer to the folder of the file, also out of the full screen
+    Start-Process $exe "`"$pics\02 Blue.jpg`""
+    $h = Titled '02 Blue.jpg'; Check $h 'no window'
+    Check (Looks $h 'Blue') 'the picture is not on the screen'
+    Start-Sleep 1
+    Keys $h '{RIGHT}'; Check (Looks $h 'Yellow') 'the next picture did not come'
+    Keys $h '{F11}'; Start-Sleep 1
+    Twice $h
+    Check (Titled 'Safelight') 'a double click does not leave the picture'
+    Check (Find $h '05 Orange.jpg') 'the folder is not shown'
+    Start-Sleep 2
+    [void](Shot $h 'double click')
+    Keys $h '{ENTER}'
+    Check (Titled '03 Yellow.jpg') 'the file is not selected in the folder'
+    Start-Sleep 1
+    Twice $h
+    Check (Titled 'Safelight') 'a double click does not go back to the folder'
+    # In the gallery one click opens a file. Who clicks twice must not be thrown out again
+    (As (Find $h 'Gallery') ([Windows.Automation.SelectionItemPattern])).Select()
+    Start-Sleep 2
+    $e = (Find $h '04 Purple.jpg').Current.BoundingRectangle; $r = [Win]::Rect($h)
+    Twice $h (($e.X + $e.Width / 2 - $r.L) / ($r.R - $r.L)) (($e.Y + $e.Height / 2 - $r.T) / ($r.B - $r.T))
+    Check (Titled '04 Purple.jpg') 'the tile does not open'
+    Start-Sleep 2
+    Check ([Win]::Title($h) -eq '04 Purple.jpg') 'two clicks on a tile open the file and close it again'
+    Twice $h
+    Check (Titled 'Safelight') 'a double click does not go back to the gallery'
+}
 Test 'properties' {
     Start-Process $exe "`"$pics\01 Red.jpg`""
     $h = Titled '01 Red.jpg'; Check $h 'no window'
@@ -349,7 +385,7 @@ function Click($h, [string]$Name, [int]$Left = 0) {
 }
 Test 'sidebar' {
     SideFolders
-    Given @{ ShowFilmstrip = $false }   # there the files have the same names
+    Given @{ SideShows = 1; ShowFilmstrip = $false }   # in the filmstrip the files have the same names
     Start-Process $exe "`"$dir\one\01 Red.jpg`""
     $h = Titled '01 Red.jpg'; Check $h 'no window'
     Check (Looks $h 'Red') 'the picture is not on the screen'
@@ -383,7 +419,7 @@ Test 'sidebar' {
 }
 Test 'divided sidebar' {
     SideFolders
-    Given @{ SideFilesInFolders = $false }
+    Given @{ SideShows = 2 }
     Start-Process $exe "`"$dir\one\01 Red.jpg`""
     $h = Titled '01 Red.jpg'; Check $h 'no window'
     Check (Looks $h 'Red') 'the picture is not on the screen'
@@ -404,6 +440,125 @@ Test 'divided sidebar' {
     Check (Titled '01 Red.jpg') 'there is no way back from an empty folder'
     Keys $h 'b'
     Check (Wait { -not (Find $h '2 photos' 0) }) 'the sidebar does not close'
+    Quit
+    Remove-Item $dir -Recurse -Force
+}
+# The switch above the folders
+function Subfolders($h) { (As (Find $h 'Include subfolders') ([Windows.Automation.TogglePattern])).Toggle() }
+function Nested {
+    SideFolders
+    New-Item -ItemType Directory "$dir\two\deep" | Out-Null
+    Copy-Item "$pics\02 Blue.jpg" "$dir\two\deep\06 deep.jpg"
+    $day = 1; foreach ($n in 'one\01 Red.jpg', 'two\deep\06 deep.jpg', 'one\02 Blue.jpg', 'two\03 Yellow.jpg', 'two\04 Purple.jpg', 'two\05 Orange.jpg') { (Get-Item "$dir\$n").LastWriteTime = "2026-01-0$day"; $day++ }
+}
+Test 'subfolders' {
+    Nested
+    Given @{ SideShows = 1; ShowFilmstrip = $false; ShowSidebar = $true }
+    Start-Process $exe "`"$dir\two\03 Yellow.jpg`""
+    $h = Titled '03 Yellow.jpg'; Check $h 'no window'
+    Check (Looks $h 'Yellow') 'the picture is not on the screen'
+    Check (Find $h '05 Orange.jpg') 'the sidebar is not open'
+    Subfolders $h
+    Start-Sleep 1
+    Keys $h '{LEFT}'
+    Check (Titled '06 deep.jpg') 'the file in the subfolder does not come before those of the folder'
+    Check (Looks $h 'Blue') 'and it is not on the screen'
+    [void](Shot $h 'subfolders')
+    # The folder above: the file that is open is in it and stays
+    Click $h 'sidebar'
+    Start-Sleep 1
+    Check ([Win]::Title($h) -eq '06 deep.jpg') 'the file of the chosen folder does not stay'
+    Keys $h '{LEFT}'; Check (Titled '02 Blue.jpg') 'the files of the folder before are missing'
+    Keys $h '{HOME}'; Check (Titled '01 Red.jpg') 'it does not begin with the first folder'
+    Keys $h '{END}'; Check (Titled '05 Orange.jpg') 'it does not end with the last folder'
+    # Back to the page with the folders: all of them are there too
+    Start-Sleep 1
+    Twice $h 0.7
+    Check (Titled 'Safelight') 'a double click does not leave the picture'
+    Check (Find $h '01 Red.jpg') 'the files of the subfolders are not shown'
+    Start-Sleep 1
+    Keys $h '{ENTER}'
+    Check (Titled '05 Orange.jpg') 'the file is not selected'
+    Keys $h '{RIGHT}'
+    Check (Titled '04 Purple.jpg') 'the order is not that of the page'
+    # Without them again
+    Check (Find $h 'one') 'the sidebar is not there'
+    Subfolders $h
+    Start-Sleep 1
+    Keys $h '{HOME}'; Check (Titled '03 Yellow.jpg') 'the subfolders are still there'
+    Quit
+    Remove-Item $dir -Recurse -Force
+}
+Test 'subfolders in the divided sidebar' {
+    Nested
+    Given @{ SideShows = 2; ShowFilmstrip = $false; ShowSidebar = $true }
+    Start-Process $exe "`"$dir\two\03 Yellow.jpg`""
+    $h = Titled '03 Yellow.jpg'; Check $h 'no window'
+    Check (Find $h '3 photos') 'the sidebar is not open'
+    Subfolders $h
+    Check (Find $h '4 photos') 'the files of the subfolders are not there'
+    Check ([Win]::Title($h) -eq '03 Yellow.jpg') 'the file does not stay'
+    Start-Sleep 1
+    Keys $h '{RIGHT}'; Check (Titled '06 deep.jpg') 'they are not listed by date'
+    [void](Shot $h 'subfolders in the divided sidebar')
+    Click $h 'one'
+    Check (Find $h '2 photos') 'the files of the other folder are not there'
+    Click $h 'two'
+    Check (Find $h '4 photos') 'the subfolders do not come with the next folder'
+    Check (Titled '05 Orange.jpg') 'it does not begin with the newest file'
+    Subfolders $h
+    Check (Find $h '3 photos') 'the files are not those of one folder'
+    Check ([Win]::Title($h) -eq '05 Orange.jpg') 'the file has changed'
+    Quit
+    Remove-Item $dir -Recurse -Force
+}
+function Gone($h, [string]$Name) { Wait { -not (Find $h $Name 0) } 5 }
+Test 'only folders' {
+    Nested
+    Given @{ ShowFilmstrip = $false; ShowSidebar = $true }
+    Start-Process $exe "`"$dir\one\01 Red.jpg`""
+    $h = Titled '01 Red.jpg'; Check $h 'no window'
+    Check (Find $h 'two') 'the sidebar is not open'
+    Start-Sleep 1
+    Check (Gone $h '02 Blue.jpg') 'there are files in the sidebar'
+    Click $h 'two'
+    Check (Titled '03 Yellow.jpg') 'a click on a folder does not open its first file'
+    Keys $h '{RIGHT}'; Check (Titled '04 Purple.jpg') 'the arrow key does not go through this folder'
+    Click $h 'zero'
+    Check (Find $h 'No photos or videos here') 'nothing is said about an empty folder'
+    Click $h 'two'
+    Check (Titled '03 Yellow.jpg') 'there is no way back from an empty folder'
+    # All of its subfolders too, in the order of the page with the folders
+    Subfolders $h
+    Start-Sleep 1
+    Check ([Win]::Title($h) -eq '03 Yellow.jpg') 'the file does not stay'
+    Keys $h '{END}'; Check (Titled '06 deep.jpg') 'the file in the subfolder is missing'
+    Check (Looks $h 'Blue') 'and it is not on the screen'
+    Click $h 'sidebar'
+    Start-Sleep 1
+    Check ([Win]::Title($h) -eq '06 deep.jpg') 'the file of the chosen folder does not stay'
+    Keys $h '{END}'; Check (Titled '01 Red.jpg') 'the oldest file is not the last one'
+    Keys $h '{HOME}'; Check (Titled '05 Orange.jpg') 'the newest file is not the first one'
+    Check (Gone $h '04 Purple.jpg') 'there are files in the sidebar with the subfolders'
+    [void](Shot $h 'only folders')
+    Click $h 'one'
+    Check (Titled '02 Blue.jpg') 'the newest file of another folder does not open'
+    Click $h 'sidebar'
+    Start-Sleep 1
+    Twice $h 0.7
+    Check (Titled 'Safelight') 'a double click does not leave the picture'
+    Check (Find $h '01 Red.jpg') 'the files of the subfolders are not shown'
+    Start-Sleep 1
+    Keys $h '{ENTER}'
+    Check (Titled '02 Blue.jpg') 'the file is not selected'
+    Keys $h '{RIGHT}'; Check (Titled '06 deep.jpg') 'the order is not that of the page'
+    # Without them again: only the folder of this file
+    Check (Find $h 'sidebar') 'the sidebar is not there'
+    Subfolders $h
+    Check (Find $h 'deep') 'the way to the folder of the file is not open'
+    Start-Sleep 1
+    Keys $h '{LEFT}'; Keys $h '{RIGHT}'
+    Check ([Win]::Title($h) -eq '06 deep.jpg') 'the other folders are still there'
     Quit
     Remove-Item $dir -Recurse -Force
 }

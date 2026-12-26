@@ -24,35 +24,40 @@ public static unsafe class ExplorerSort
     static void** V(nint p) => *(void***)p;
     static void Free(nint p) { if (p != 0) Marshal.Release(p); }
 
-    public static (SortBy by, bool desc)? For(string folder)
+    public static (SortBy by, bool desc)? For(string folder) => Read(folder.TrimEnd('\\')).TryGetValue(folder.TrimEnd('\\'), out var s) ? s : null;
+
+    /// <summary>All folders that are open in Explorer, without a backslash at the end.</summary>
+    public static Dictionary<string, (SortBy by, bool desc)> All() => Read(null);
+
+    /// <param name="only">Stop at this folder.</param>
+    static Dictionary<string, (SortBy, bool)> Read(string? only)
     {
-        (SortBy, bool)? result = null;
-        var t = new Thread(() => { try { result = Find(folder); } catch { } }) { IsBackground = true };
+        var found = new Dictionary<string, (SortBy, bool)>(StringComparer.OrdinalIgnoreCase);
+        var t = new Thread(() => { try { Find(only, found); } catch { } }) { IsBackground = true };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
         // An Explorer window that hangs must not hold the viewer
-        return t.Join(1500) ? result : null;
+        return t.Join(1500) ? found : [];
     }
 
-    static (SortBy, bool)? Find(string folder)
+    static void Find(string? only, Dictionary<string, (SortBy, bool)> found)
     {
-        if (CoCreateInstance(ShellWindows, 0, 4, IShellWindows, out var all) < 0) return null;
+        if (CoCreateInstance(ShellWindows, 0, 4, IShellWindows, out var all) < 0) return;
         try
         {
             int n;
-            if (((delegate* unmanaged<nint, int*, int>)V(all)[7])(all, &n) < 0) return null;
+            if (((delegate* unmanaged<nint, int*, int>)V(all)[7])(all, &n) < 0) return;
             for (var i = 0; i < n; i++)
             {
                 nint w = 0;
                 if (((delegate* unmanaged<nint, Variant, nint*, int>)V(all)[8])(all, new() { Type = 3, Value = i }, &w) != 0 || w == 0) continue;
-                try { if (Window(w, folder) is { } r) return r; } finally { Free(w); }
+                try { if (Window(w, only) is { } r && found.TryAdd(r.folder, r.sort) && only != null) return; } finally { Free(w); }
             }
-            return null;
         }
         finally { Free(all); }
     }
 
-    static (SortBy, bool)? Window(nint w, string folder)
+    static (string folder, (SortBy, bool) sort)? Window(nint w, string? only)
     {
         nint sp = 0, browser = 0, view = 0, fv = 0, pf = 0, pidl = 0;
         try
@@ -65,7 +70,9 @@ public static unsafe class ExplorerSort
             if (((delegate* unmanaged<nint, Guid*, nint*, int>)V(fv)[5])(fv, &persist, &pf) < 0) return null;
             if (((delegate* unmanaged<nint, nint*, int>)V(pf)[5])(pf, &pidl) != 0) return null;
             var path = stackalloc char[2048];
-            if (!SHGetPathFromIDListEx(pidl, path, 2048, 0) || !string.Equals(new string(path).TrimEnd('\\'), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return null;
+            if (!SHGetPathFromIDListEx(pidl, path, 2048, 0)) return null;
+            var folder = new string(path).TrimEnd('\\');
+            if (only != null && !string.Equals(folder, only, StringComparison.OrdinalIgnoreCase)) return null;
             int count;
             if (((delegate* unmanaged<nint, int*, int>)V(fv)[26])(fv, &count) < 0 || count < 1) return null;
             var many = stackalloc SortColumn[count];
@@ -73,7 +80,7 @@ public static unsafe class ExplorerSort
             var c = many[0];
             SortBy? by = c.Set == Storage ? c.Id switch { 10 => SortBy.Name, 12 => SortBy.Size, 4 => SortBy.Type, 14 or 15 => SortBy.Date, _ => null }
                 : c.Set == ItemDate && c.Id == 100 || c.Set == Photo && c.Id == 36867 ? SortBy.Date : null;
-            return by is { } b ? (b, c.Direction < 0) : null;
+            return by is { } b ? (folder, (b, c.Direction < 0)) : null;
         }
         finally { CoTaskMemFree(pidl); Free(pf); Free(fv); Free(view); Free(browser); Free(sp); }
     }

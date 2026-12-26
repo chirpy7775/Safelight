@@ -3,11 +3,11 @@
     <Grid x:Name="Stage" Grid.Row="1" Grid.Column="1">
       <v:ZoomCanvas x:Name="Canvas" />
       <Grid x:Name="VideoHost" Visibility="Collapsed" />
-      <StackPanel x:Name="ErrorPanel" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
+      <StackPanel x:Name="ErrorPanel" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
         <FontIcon x:Name="ErrorIcon" Glyph="&#xE7BA;" FontSize="40" Opacity="0.6" />
         <TextBlock x:Name="ErrorText" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="480" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
       </StackPanel>
-      <ProgressRing x:Name="Ring" Width="40" Height="40" IsActive="False" HorizontalAlignment="Center" VerticalAlignment="Center" />
+      <ProgressRing x:Name="Ring" IsHitTestVisible="False" Width="40" Height="40" IsActive="False" HorizontalAlignment="Center" VerticalAlignment="Center" />
       <Button x:Name="PrevBtn" Click="Prev_Click" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12" Width="40" Height="56" Padding="0" Opacity="0" AllowFocusOnInteraction="False" IsTabStop="False"
               Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" ToolTipService.ToolTip="{c:T S='Previous (←)'}" AutomationProperties.Name="{c:T S='Previous'}"><Button.OpacityTransition><ScalarTransition /></Button.OpacityTransition><FontIcon Glyph="&#xE76B;" FontSize="16" /></Button>
       <Button x:Name="NextBtn" Click="Next_Click" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12" Width="40" Height="56" Padding="0" Opacity="0" AllowFocusOnInteraction="False" IsTabStop="False"
