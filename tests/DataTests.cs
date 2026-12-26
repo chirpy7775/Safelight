@@ -68,6 +68,20 @@ public class SettingsTests : Files
     }
 
     [Fact]
+    public void SavesAlsoWhenSomebodyKeepsTheFileOpen()
+    {
+        var s = Saved("a");
+        using (new FileStream(File_, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            s.Favorites.Add(Heart("b"));
+            s.Save();
+        }
+        Assert.Equal([Heart("a"), Heart("b")], Settings.Load(File_).Favorites.Order());
+        Assert.Equal([Heart("a")], Settings.Load(At("settings.backup.json")).Favorites);
+        Assert.False(File.Exists(File_ + ".tmp"));
+    }
+
+    [Fact]
     public void HeartsMoveWithTheirFolder()
     {
         var s = new Settings();

@@ -95,18 +95,18 @@ public sealed class Settings
                 JsonSerializer.Serialize(f, this, Writer.Settings);
                 f.Flush(true);   // otherwise a power cut can leave a file full of zeros
             }
+            var kept = !File.Exists(_file);
             for (var attempt = 0; ; attempt++)
                 try
                 {
-                    if (File.Exists(_file))
-                    {
-                        if (_unread) File.Move(_file, Beside(_file, "broken"), true);
-                        else File.Copy(_file, Beside(_file, "backup"), true);
-                    }
-                    File.Move(tmp, _file, true);
+                    if (!kept && _unread) File.Move(_file, Beside(_file, "broken"), true);
+                    else if (!kept) File.Copy(_file, Beside(_file, "backup"), true);
+                    kept = true;
+                    // Who is reading the file does not let it be replaced, but mostly lets it be written. If that goes wrong, there is the copy
+                    if (attempt < 10) File.Move(tmp, _file, true); else { File.WriteAllBytes(_file, File.ReadAllBytes(tmp)); File.Delete(tmp); }
                     break;
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 10) { Thread.Sleep(50); }   // somebody is reading it, see above
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 15) { Thread.Sleep(50); }
             _unread = false;
         }
         catch (Exception e) { Paths.LogError("settings", e); }

@@ -135,7 +135,12 @@ function Given([hashtable]$Settings) {
     New-Item -ItemType Directory -Force "$copy\Data" | Out-Null
     $Settings | ConvertTo-Json | Set-Content "$copy\Data\settings.json" -Encoding UTF8
 }
-function Hearts { @((Get-Content "$copy\Data\settings.json" -Raw -Encoding UTF8 | ConvertFrom-Json).Favorites) }
+# The file is closed again before anything else is done: the app has to write it
+function Hearts {
+    $r = New-Object IO.StreamReader ([IO.File]::Open("$copy\Data\settings.json", 'Open', 'Read', 'ReadWrite, Delete'))
+    try { $text = $r.ReadToEnd() } finally { $r.Dispose() }
+    @((ConvertFrom-Json $text).Favorites)
+}
 function Picture([string]$Path, [string]$Colour, [int]$W = 1600, [int]$H = 1000) {
     $b = New-Object Drawing.Bitmap $W, $H
     $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::FromName($Colour)); $g.Dispose()
@@ -184,7 +189,7 @@ Test 'magnifier' {
         Check (Find $h '100%' 3) 'not one to one'
         Check (Looks $h 'Red') 'not the place under the mouse'
         [void](Shot $h 'magnifier')
-        Mouse 0.88
+        Mouse 0.5; Mouse 0.88   # a hand does not jump there in one step
         Check (Looks $h 'Blue') 'the picture does not follow the mouse'
         Mouse 0.88 0x800 120
         Check (Find $h '125%' 3) 'the wheel does not change the zoom'
@@ -275,7 +280,7 @@ Test 'folders' {
     Start-Sleep 1
     Keys $h '^a'; Keys $h 'renamed{ENTER}'
     Check (Wait { Test-Path "$dir\renamed\inside.jpg" }) 'the folder is not renamed'
-    Check (Wait { (Hearts) -contains "$dir\renamed\inside.jpg" } 5) "hearts: $(Hearts)"
+    Check (Wait { (Hearts) -contains "$dir\renamed\inside.jpg" }) "hearts: $(Hearts)"
     Check (Find $h 'renamed') 'the new name is not shown'
 
     # Cut and paste into another folder: beta, renamed, blue, yellow
@@ -287,7 +292,7 @@ Test 'folders' {
     Start-Sleep 1
     Keys $h '^v'
     Check (Wait { (Test-Path "$dir\beta\blue.jpg") -and -not (Test-Path "$dir\blue.jpg") }) 'the file is not moved'
-    Check (Wait { (Hearts) -contains "$dir\beta\blue.jpg" } 5) "hearts: $(Hearts)"
+    Check (Wait { (Hearts) -contains "$dir\beta\blue.jpg" }) "hearts: $(Hearts)"
     Check (Find $h 'blue.jpg') 'the moved file is not shown'
 
     # A file from another program appears by itself
@@ -422,7 +427,7 @@ Test 'batch rename' {
     Check (Find $h 'Renamed: 3') 'not renamed'
     Check ((Names) -eq '20240203_040506.mp4 20250920_193800.jpg 20250920_193800_2.jpg') "names: $(Names)"
     Check (Titled '20240203_040506.mp4') 'the viewer does not know the new name'
-    Check (Wait { (Hearts) -contains "$dir\20250920_193800.jpg" } 5) "hearts: $(Hearts)"
+    Check (Wait { (Hearts) -contains "$dir\20250920_193800.jpg" }) "hearts: $(Hearts)"
     (As (Find $h 'Undo') ([Windows.Automation.InvokePattern])).Invoke()
     Check (Find $h 'The old names are back: 3') 'not taken back'
     Check ((Names) -eq 'a.jpg b.jpg c.mp4') "names: $(Names)"
