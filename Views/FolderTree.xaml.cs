@@ -76,6 +76,15 @@ public sealed partial class FolderTree : UserControl
         }
     }
 
+    void Item_Loaded(object s, RoutedEventArgs e) => Arrow((TreeViewItem)s);
+    void Item_Entered(object s, PointerRoutedEventArgs e) => Arrow((TreeViewItem)s);
+
+    /// <summary>Without subfolders the arrow cannot be seen, but it would still take the clicks that are meant for the folder.</summary>
+    static void Arrow(TreeViewItem i)
+    {
+        if (i.DataContext is TreeViewNode n && Inner<Grid>(i, "ExpandCollapseChevron") is { } a) a.IsHitTestVisible = n.HasChildren || n.HasUnrealizedChildren;
+    }
+
     void Tree_Expanding(TreeView s, TreeViewExpandingEventArgs e) => _ = Realize(e.Node);
 
     void Tree_ItemInvoked(TreeView s, TreeViewItemInvokedEventArgs e)
@@ -130,12 +139,13 @@ public sealed partial class FolderTree : UserControl
         v.AddHandler(PointerEnteredEvent, who, true); v.AddHandler(PointerPressedEvent, who, true);
     }
 
-    static T? Inner<T>(DependencyObject o) where T : class
+    static T? Inner<T>(DependencyObject o, string? name = null) where T : class
     {
         for (int i = 0, n = VisualTreeHelper.GetChildrenCount(o); i < n; i++)
         {
             var c = VisualTreeHelper.GetChild(o, i);
-            if ((c as T ?? Inner<T>(c)) is { } l) return l;
+            if (c is T t && (name == null || c is FrameworkElement { Name: var x } && x == name)) return t;
+            if (Inner<T>(c, name) is { } l) return l;
         }
         return null;
     }

@@ -332,10 +332,15 @@ function SideFolders {
     Copy-Item "$pics\01 Red.jpg", "$pics\02 Blue.jpg" "$dir\one"
     Copy-Item "$pics\03 Yellow.jpg", "$pics\04 Purple.jpg", "$pics\05 Orange.jpg" "$dir\two"
 }
-function Click($h, [string]$Name) {
+# In the middle of the line, or so many pixels to the left of the name
+function Click($h, [string]$Name, [int]$Left = 0) {
     $e = Find $h $Name; Check $e "no $Name"; Start-Sleep -Milliseconds 700
-    $r = (Find $h $Name).Current.BoundingRectangle
-    [void][Win]::SetForegroundWindow($h); [void][Win]::SetCursorPos($r.X + $r.Width / 2, $r.Y + $r.Height / 2); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150
+    $e = Find $h $Name; $r = $e.Current.BoundingRectangle; $x = $r.X + $r.Width / 2
+    if ($Left) {
+        $c = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text)
+        $x = ($e.FindAll('Descendants', $c) | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1).Current.BoundingRectangle.X - $Left
+    }
+    [void][Win]::SetForegroundWindow($h); [void][Win]::SetCursorPos($x, $r.Y + $r.Height / 2); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150
     [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40; [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
 }
 Test 'sidebar' {
@@ -388,7 +393,7 @@ Test 'divided sidebar' {
     Check (Find $h '3 photos') 'the files of the other folder are not there'
     Keys $h '{RIGHT}'
     Check (Titled '04 Purple.jpg') 'the arrow key does not work after that'
-    Click $h 'zero'
+    Click $h 'zero' 44   # where the arrow would be if the folder had subfolders
     Check (Find $h 'No photos or videos here') 'nothing is said about an empty folder'
     Check (Titled 'zero') 'the old file is still open'
     Click $h 'one'
