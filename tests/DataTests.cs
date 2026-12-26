@@ -186,6 +186,25 @@ public class LibraryTests : Files
     }
 
     [Fact]
+    public async Task AFolderThatAnswersIsShownWhileAnotherIsStillAwaited()
+    {
+        Put(@"slow\a.jpg"); Put(@"late\b.jpg");
+        // A drive that wakes up in a second, and one that takes much longer
+        using var gate = new ManualResetEventSlim();
+        using var lib = new Library { There = p => { if (p.Contains("late")) gate.Wait(); else Thread.Sleep(1000); return Directory.Exists(p); } };
+        async Task Shows(bool loading, params string[] names)
+        {
+            string[] Now() => [.. lib.Items.Select(m => m.Name).Order(StringComparer.Ordinal)];
+            for (var until = Environment.TickCount64 + 15000; Environment.TickCount64 < until; await Task.Delay(20)) if (lib.Loading == loading && Now().SequenceEqual(names)) return;
+            Assert.Equal(names, Now()); Assert.Equal(loading, lib.Loading);
+        }
+        lib.Open([At("late"), At("slow")]);
+        await Shows(true, "a.jpg");
+        gate.Set();
+        await Shows(false, "a.jpg", "b.jpg");
+    }
+
+    [Fact]
     public async Task FolderWithADotInItsName()
     {
         _lib.Open([Dir]);

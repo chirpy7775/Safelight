@@ -214,21 +214,25 @@ public sealed class Library : IDisposable
         return roots.Where(r => !roots.Any(o => o.Length < r.Length && r.StartsWith(o, StringComparison.OrdinalIgnoreCase))).ToList();
     }
 
-    /// <summary>A sleeping drive or a lost network folder answers after many seconds. The folders that answer at once are shown meanwhile.</summary>
+    /// <summary>A sleeping drive or a lost network folder answers after many seconds. The others do not wait for it: each folder is shown when it has answered.</summary>
     void Scan(CancellationToken ct)
     {
         Loading = true;
         var roots = Roots(_roots);
         lock (_watchers) foreach (var r in _watchers.Keys.Except(roots, StringComparer.OrdinalIgnoreCase).ToList()) { _watchers[r].Dispose(); _watchers.Remove(r); }
-        var asked = roots.Select(r => Task.Run(() => Directory.Exists(r))).ToArray();
-        List<string> There(IEnumerable<string> of) => [.. of.Where(r => asked[roots.IndexOf(r)].Result)];
-        if (Task.WaitAll(asked, Prompt, ct)) { Read(There(roots), [], true, ct); return; }
-        var late = roots.Where((_, i) => !asked[i].IsCompleted).ToList();
-        var first = roots.Except(late).ToList();
-        Read(There(first), late, false, ct);
-        Task.WaitAll(asked, ct);
-        Read(There(late), first, true, ct);
+        var waiting = roots.Select(r => (path: r, there: Task.Run(() => There(r)))).ToList();
+        Task.WaitAll([.. waiting.Select(x => x.there)], Prompt, ct);   // mostly all of them answer at once, and then there is only one pass
+        do
+        {
+            if (waiting.Count > 0) Task.WaitAny([.. waiting.Select(x => x.there)], ct);
+            var now = waiting.Where(x => x.there.IsCompleted).ToList();
+            waiting = [.. waiting.Except(now)];
+            Read([.. now.Where(x => x.there.Result).Select(x => x.path)], [.. roots.Except(now.Select(x => x.path))], waiting.Count == 0, ct);
+        } while (waiting.Count > 0);
     }
+
+    /// <summary>For the tests: a folder that answers late.</summary>
+    internal Func<string, bool> There { get; init; } = Directory.Exists;
 
     /// <summary>Reads these folders. What is known about the others stays.</summary>
     void Read(List<string> roots, List<string> others, bool last, CancellationToken ct)
