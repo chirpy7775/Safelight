@@ -54,6 +54,19 @@ public class SettingsTests : Files
         Assert.Contains(Heart("a"), s.Favorites);
     }
 
+    [Theory]
+    [InlineData("settings.json")] [InlineData("settings.backup.json")]
+    public async Task SavesAlsoWhenTheFileIsBeingRead(string read)
+    {
+        var s = Saved("a");
+        s.Save();   // now there is a copy too
+        var held = new FileStream(At(read), FileMode.Open, FileAccess.Read, FileShare.Read);
+        new Thread(() => { Thread.Sleep(200); held.Dispose(); }).Start();
+        s.Favorites.Add(Heart("b"));
+        await Task.Run(s.Save);
+        Assert.Contains(Heart("b"), Settings.Load(File_).Favorites);
+    }
+
     [Fact]
     public void HeartsMoveWithTheirFolder()
     {
