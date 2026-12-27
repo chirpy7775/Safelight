@@ -446,7 +446,11 @@ Test 'drives' {
     $h = Titled 'Safelight'; Check $h 'no window'
     Check (Find $h 'blue.jpg') 'no tile'
     $text = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text)
-    function Line { [Windows.Automation.AutomationElement]::FromHandle($h).FindAll('Descendants', $text) | Where-Object { $_.Current.Name -like "*(${z}:)" } | Select-Object -First 1 }
+    # The drives are at the end, and in a small window the tree has to be scrolled there
+    function Line {
+        $r = [Win]::Rect($h); [void][Win]::SetCursorPos($r.L + 200, $r.T + 220); [Win]::mouse_event(0x800, 0, 0, -12000, [IntPtr]::Zero); Start-Sleep -Milliseconds 200
+        [Windows.Automation.AutomationElement]::FromHandle($h).FindAll('Descendants', $text) | Where-Object { $_.Current.Name -like "*(${z}:)" } | Select-Object -First 1
+    }
     Check (-not (Line)) 'the drive is there already'
     subst "${z}:" "$dir\disk"
     try {
