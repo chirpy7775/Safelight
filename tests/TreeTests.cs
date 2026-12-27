@@ -54,6 +54,41 @@ public class TreeTests : Files
     });
 
     [Fact]
+    public void DrivesComeAndGo() => Run(async () =>
+    {
+        Trip(); Put(@"Disk\in\1.jpg");
+        var t = Tree(Root(At("Trip"), "Trip"), Root(At("Other"), "Other"));
+        await t.Show(At("Trip"), At(@"Trip\a.jpg")); await t.Ready;
+        var before = See(t);
+        await t.DriveChanged(Root(At("Disk"), "Disk"), true);
+        Assert.Contains("Disk", See(t));
+        await t.DriveChanged(Root(At("Disk"), "Disk"), true);   // told twice
+        Assert.Single(t.Rows.OfType<TreeFolder>(), f => f.Name == "Disk");
+        Assert.Equal("a.jpg", ((TreeFile)t.Rows[t.Marked]).Item.Name);
+        await t.Show(At(@"Disk\in"), At(@"Disk\in\1.jpg"));
+        Assert.Equal("1.jpg", ((TreeFile)t.Rows[t.Marked]).Item.Name);
+        await t.DriveChanged(Root(At("Disk"), "Disk"), false);
+        Assert.DoesNotContain("Disk", See(t)); Assert.Equal(-1, t.Marked);
+        await t.Show(At("Trip"), At(@"Trip\a.jpg"));
+        Assert.Equal(before, See(t));
+        Assert.Equal(["A:\\", "C:\\", "Z:\\"], DriveWatch.Letters(1 | 4 | 1 << 25));
+    });
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool SetFileTime(Microsoft.Win32.SafeHandles.SafeFileHandle f, in long made, in long read, in long written);
+
+    [Fact]
+    public void OneFileWithAnImpossibleTimeDoesNotSpoilTheFolder()
+    {
+        Trip();
+        using (var f = File.OpenHandle(At(@"Trip\b.jpg"), FileMode.Open, FileAccess.Write)) Assert.True(SetFileTime(f, long.MaxValue - 9, long.MaxValue - 9, long.MaxValue - 9));
+        Assert.Equal(["a.jpg", "b.jpg"], FileScan.Media(At("Trip"), false).Select(m => m.Name).Order());
+        Assert.Equal(1970, FileScan.Media(At("Trip"), false).First(m => m.Name == "b.jpg").Modified.ToUniversalTime().Year);
+        Assert.Equal(["Day 2", "Day 10"], FileScan.Folders(At("Trip")).Select(m => m.Name));
+        Assert.Throws<DirectoryNotFoundException>(() => FileScan.Open(At("nothing")));
+        FileScan.Open(At("Trip"));
+    }
+
+    [Fact]
     public void FoldersOpenedOnTheWayCloseAgain() => Run(async () =>
     {
         Trip();

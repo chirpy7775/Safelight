@@ -27,6 +27,7 @@ interface ISide
     void Changed(MediaItem m);
     void Gone(string path);
     void Renamed(IReadOnlyDictionary<string, MediaItem> now);
+    void DriveChanged(string path, bool there);
     void Close();
 }
 

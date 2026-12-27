@@ -51,7 +51,7 @@ public sealed class MediaItem
             return new MediaItem
             {
                 Path = fi.FullName, Kind = Formats.IsVideo(path) ? MediaKind.Video : MediaKind.Image,
-                Size = fi.Length, Modified = fi.LastWriteTime, Created = fi.CreationTime,
+                Size = fi.Length, Modified = FileScan.Time(() => fi.LastWriteTime), Created = FileScan.Time(() => fi.CreationTime),
                 Offline = FileScan.IsOffline(fi.Attributes)
             };
         }

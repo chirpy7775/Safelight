@@ -50,17 +50,36 @@ public sealed partial class FolderTree : UserControl
 
     void BuildRoots()
     {
-        // Each one appears when its drive has answered: a sleeping drive must not hold the others or the window
-        async void Add(Place p, int order)
-        {
-            var (there, title, more) = await Task.Run(() => Directory.Exists(p.Path) ? (true, p.Name(), FileScan.HasSubfolders(p.Path)) : (false, "", false));
-            if (!there || _closed) return;
-            var at = Tree.RootNodes.Count(n => ((FolderNode)n.Content).Order < order);
-            Tree.RootNodes.Insert(at, new TreeViewNode { Content = new FolderNode(p.Path, title, p.Glyph, order), HasUnrealizedChildren = more });
-            if (_shown != null && Place.Inside(_shown, p.Path)) Select(_shown);
-        }
         var i = 0;
-        foreach (var p in Place.All()) Add(p, i++);
+        foreach (var p in Place.All()) _ = Add(p, Math.Max(i++, p.Order), false);
+    }
+
+    /// <summary>Each one appears when its drive has answered: a sleeping drive must not hold the others or the window.</summary>
+    async Task Add(Place p, int order, bool late)
+    {
+        var (there, title, more) = await Task.Run(() => p.There(late) ? (true, p.Name(), FileScan.HasSubfolders(p.Path)) : (false, "", false));
+        if (!there || _closed || RootOf(p.Path) != null) return;
+        var at = Tree.RootNodes.Count(n => ((FolderNode)n.Content).Order < order);
+        Tree.RootNodes.Insert(at, new TreeViewNode { Content = new FolderNode(p.Path, title, p.Glyph, order), HasUnrealizedChildren = more });
+        if (_shown != null && Place.Inside(_shown, p.Path)) Select(_shown);
+    }
+
+    TreeViewNode? RootOf(string path) => Tree.RootNodes.FirstOrDefault(n => Place.Same(((FolderNode)n.Content).Path, path));
+
+    /// <summary>A drive has been connected or removed.</summary>
+    public Task DriveChanged(string path, bool there)
+    {
+        // Also the old one with the same letter: it can be another disk now
+        if (RootOf(path) is { } old) { _select++; Tree.RootNodes.Remove(old); }
+        return there && Place.Drive(new(path)) is var p ? Add(p, p.Order, true) : Task.CompletedTask;
+    }
+
+    /// <summary>What Windows has not told, such as a drive that has been unlocked.</summary>
+    public Task CheckDrives()
+    {
+        var now = DriveInfo.GetDrives().Select(d => d.Name).ToList();
+        foreach (var n in Tree.RootNodes.Select(n => ((FolderNode)n.Content).Path).Where(p => p.Length == 3 && !now.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList()) _ = DriveChanged(n, false);
+        return Task.WhenAll(now.Where(d => RootOf(d) == null).Select(d => Place.Drive(new(d))).Select(p => Add(p, p.Order, false)).ToList());
     }
 
     static Task Realize(TreeViewNode n)

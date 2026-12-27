@@ -613,6 +613,7 @@ public sealed partial class ViewerView : UserControl
     public bool Deep => _deep;
     /// <summary>The folder to go to from here.</summary>
     public string? Back => Here ?? Path.GetDirectoryName(_solo);
+    public void DriveChanged(string path, bool there) => _side?.DriveChanged(path, there);
     bool Side => _side != null && SideHost.Visibility == Visibility.Visible;
 
     /// <summary>The first picture does not wait for the sidebar, but it keeps the place for it.</summary>

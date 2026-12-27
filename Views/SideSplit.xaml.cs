@@ -53,5 +53,6 @@ public sealed partial class SideSplit : UserControl, ISide
     // The viewer sends the new list after these
     public void Gone(string path) { }
     public void Renamed(IReadOnlyDictionary<string, MediaItem> now) { }
+    public void DriveChanged(string path, bool there) => _ = Tree.DriveChanged(path, there);
     public void Close() { Tree.Close(); Files.Stop(); }
 }

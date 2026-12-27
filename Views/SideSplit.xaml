@@ -6,6 +6,6 @@
       <Border Height="1" VerticalAlignment="Top" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
       <TextBlock x:Name="CountText" Margin="12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Style="{StaticResource Label}" />
     </Grid>
-    <v:MediaGrid x:Name="Files" Grid.Row="2" Slim="True" ClickOpens="True" ShowNames="True" />
+    <v:MediaGrid x:Name="Files" Grid.Row="2" Slim="True" ShowNames="True" />
   </Grid>
 </UserControl>

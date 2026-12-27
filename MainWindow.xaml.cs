@@ -18,6 +18,7 @@ public sealed partial class MainWindow : Window
     ViewerView? _viewer;
     FrameworkElement[] _pass = [];
     MonitorColours? _colours;
+    readonly DriveWatch _drives;
     bool _noColours;
     bool _full;
 
@@ -40,6 +41,8 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        _drives = new(Hwnd);
+        _drives.Changed += (path, there) => DispatcherQueue.TryEnqueue(() => { _viewer?.DriveChanged(path, there); _shell?.DriveChanged(path, there); });
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         try { AppWindow.SetIcon(Path.Combine(Paths.App, "Assets", "Safelight.ico")); } catch { }
@@ -47,7 +50,7 @@ public sealed partial class MainWindow : Window
         Root.Loaded += (_, _) => ApplyTheme();
         Restore();
         Root.SizeChanged += (_, _) => UpdatePassthrough();
-        Closed += (_, _) => { SavePlacement(); _viewer?.Close(); _shell?.Close(); _colours?.Dispose(); _noColours = true; };
+        Closed += (_, _) => { _drives.Dispose(); SavePlacement(); _viewer?.Close(); _shell?.Close(); _colours?.Dispose(); _noColours = true; };
 
         if (!string.IsNullOrEmpty(path) && Directory.Exists(path)) ShowShell(path);
         else if (!string.IsNullOrEmpty(path)) { View(null, 0, path); }

@@ -22,8 +22,6 @@ public sealed partial class MediaGrid : UserControl
     int _cur = -1, _anchor = -1;
     double _tile = 168;
 
-    /// <summary>One click opens a photo (gallery) or only selects it (folders).</summary>
-    public bool ClickOpens { get; set; }
     public bool ShowNames { get; set; }
     public bool Mosaic { get; set; }
     public bool Dated { get; set; }
@@ -152,6 +150,26 @@ public sealed partial class MediaGrid : UserControl
     public IEnumerable<MediaItem> Media => _items.OfType<MediaItem>().Where(m => !m.IsFolder);
     public int Count => _source.Count;
     public string EmptyMessage { set { EmptyText.Text = value; } }
+    /// <summary>Nothing is there yet, but it is being looked for.</summary>
+    public bool Waiting
+    {
+        set
+        {
+            EmptyRing.IsActive = value;
+            if (value) ShowEmpty();
+            EmptyRing.Visibility = value ? Visibility.Visible : Visibility.Collapsed; EmptyIcon.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    /// <summary>The same files in another order. What the user is looking at stays in sight.</summary>
+    public void Reorder(IReadOnlyList<MediaItem> source)
+    {
+        var chosen = Current is { } c && InSight ? c : null;
+        var keep = chosen ?? (Scroll.VerticalOffset > 60 ? TopItem() : null);
+        SetItems(source, false);
+        if (keep == null || _items.IndexOf(keep) is not (>= 0 and var i)) return;
+        DispatcherQueue.TryEnqueue(() => { if (chosen != null) ToMiddle(); else { Scroll.UpdateLayout(); JumpTo(_layout.OffsetOf(i)); } });
+    }
 
     public void SetItems(IReadOnlyList<MediaItem> source, bool resetScroll)
     {
@@ -335,7 +353,7 @@ public sealed partial class MediaGrid : UserControl
         var i = _items.FindIndex(o => o is MediaItem m && string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase));
         if (i < 0) return;
         SetCurrent(i, true);
-        if (!ClickOpens) { _sel.Clear(); _sel.Add(path); _anchor = i; }
+        _sel.Clear(); _sel.Add(path); _anchor = i;
         Marks();
         FocusGrid();
     }
@@ -371,9 +389,8 @@ public sealed partial class MediaGrid : UserControl
         FocusGrid();
         if (Shift) { if (!Ctrl) _sel.Clear(); Range(_anchor < 0 ? c.Index : _anchor, c.Index); SetCurrent(c.Index, false); Marks(); return; }
         _anchor = c.Index;
-        if (Ctrl || (ClickOpens && _sel.Count > 0)) { if (!_sel.Remove(m.Path)) _sel.Add(m.Path); SetCurrent(c.Index, false); Marks(); return; }
+        if (Ctrl) { if (!_sel.Remove(m.Path)) _sel.Add(m.Path); SetCurrent(c.Index, false); Marks(); return; }
         SetCurrent(c.Index, false);
-        if (ClickOpens) { Marks(); Opened?.Invoke(m); return; }
         _sel.Clear(); _sel.Add(m.Path);
         Marks();
     }
@@ -383,7 +400,7 @@ public sealed partial class MediaGrid : UserControl
         if (c.Item is not { } m) return;
         if (_slim) { e.Handled = true; MenuAsked?.Invoke(m, c, e.GetPosition(c)); return; }
         FocusGrid();
-        if (!_sel.Contains(m.Path)) { _sel.Clear(); if (!ClickOpens) _sel.Add(m.Path); }
+        if (!_sel.Contains(m.Path)) { _sel.Clear(); _sel.Add(m.Path); }
         SetCurrent(c.Index, false);
         Marks();
         Menu(m).ShowAt(c, e.GetPosition(c));
@@ -473,8 +490,7 @@ public sealed partial class MediaGrid : UserControl
         if (i < 0 || i >= _items.Count) return;
         SetCurrent(i, true);
         if (Shift) { if (_anchor < 0) _anchor = i; _sel.Clear(); Range(_anchor, i); }
-        else if (!ClickOpens) { _sel.Clear(); _sel.Add(Current!.Path); _anchor = i; }
-        else _anchor = i;
+        else { _sel.Clear(); _sel.Add(Current!.Path); _anchor = i; }
         Marks();
     }
 
@@ -518,7 +534,7 @@ public sealed partial class MediaGrid : UserControl
             {
                 c = new MediaCell { CanDrag = true, Plain = g._slim };
                 c.Tapped += (s, e) => { g.OnTapped((MediaCell)s); e.Handled = true; };
-                c.DoubleTapped += (s, e) => { if (!g.ClickOpens && ((MediaCell)s).Item is { } i) { e.Handled = true; g.Opened?.Invoke(i); } };
+                c.DoubleTapped += (s, e) => { if (!g._slim && ((MediaCell)s).Item is { } i) { e.Handled = true; g.Opened?.Invoke(i); } };
                 c.RightTapped += (s, e) => g.OnRightTapped((MediaCell)s, e);
                 c.DragStarting += (s, e) => g.OnDragStarting((MediaCell)s, e);
                 c.Checked += (x, on) => { if (x.Item is not { } i) return; if (on) g._sel.Add(i.Path); else g._sel.Remove(i.Path); g._anchor = x.Index; g.SetCurrent(x.Index, false); g.Marks(); };

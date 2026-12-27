@@ -18,7 +18,17 @@ public static class FileScan
         AttributesToSkip = FileAttributes.Hidden | FileAttributes.System, BufferSize = 65536
     };
 
-    public static List<MediaItem> Media(string folder, bool recurse, CancellationToken ct = default)
+    // Some programs leave times that do not exist. One such file must not spoil the whole folder
+    static readonly DateTime NoTime = DateTime.UnixEpoch.ToLocalTime();
+    static DateTime Written(ref FileSystemEntry f) { try { return f.LastWriteTimeUtc.LocalDateTime; } catch (ArgumentOutOfRangeException) { return NoTime; } }
+    static DateTime Made(ref FileSystemEntry f) { try { return f.CreationTimeUtc.LocalDateTime; } catch (ArgumentOutOfRangeException) { return NoTime; } }
+    public static DateTime Time(Func<DateTime> read) { try { return read(); } catch (ArgumentOutOfRangeException) { return NoTime; } }
+
+    /// <summary>Throws when the folder is gone or must not be read. All that follows here is only empty then.</summary>
+    public static void Open(string folder) { using var e = Directory.EnumerateFileSystemEntries(folder).GetEnumerator(); e.MoveNext(); }
+
+    /// <param name="found">How many there are so far.</param>
+    public static List<MediaItem> Media(string folder, bool recurse, CancellationToken ct = default, Action<int>? found = null)
     {
         var res = new List<MediaItem>();
         if (!Directory.Exists(folder)) return res;
@@ -26,7 +36,7 @@ public static class FileScan
         {
             Path = f.ToFullPath(),
             Kind = Formats.IsVideo(f.FileName.ToString()) ? MediaKind.Video : MediaKind.Image,
-            Size = f.Length, Modified = f.LastWriteTimeUtc.LocalDateTime, Created = f.CreationTimeUtc.LocalDateTime,
+            Size = f.Length, Modified = Written(ref f), Created = Made(ref f),
             Offline = IsOffline(f.Attributes)
         }, Opt(recurse))
         {
@@ -37,7 +47,7 @@ public static class FileScan
         foreach (var m in e)
         {
             ct.ThrowIfCancellationRequested();
-            if (Formats.LooksLikeMedia(m.Path, m.Size)) res.Add(m);
+            if (Formats.LooksLikeMedia(m.Path, m.Size)) { res.Add(m); found?.Invoke(res.Count); }
         }
         return res;
     }
@@ -46,9 +56,8 @@ public static class FileScan
     {
         try
         {
-            return new DirectoryInfo(folder).EnumerateDirectories("*", Opt(false))
-                .Select(d => new MediaItem { Path = d.FullName, Kind = MediaKind.Folder, Modified = d.LastWriteTime, Created = d.CreationTime })
-                .OrderBy(d => d.Name, NaturalComparer.Instance).ToList();
+            return new FileSystemEnumerable<MediaItem>(folder, (ref FileSystemEntry f) => new MediaItem { Path = f.ToFullPath(), Kind = MediaKind.Folder, Modified = Written(ref f), Created = Made(ref f) }, Opt(false))
+                { ShouldIncludePredicate = (ref FileSystemEntry f) => f.IsDirectory }.OrderBy(d => d.Name, NaturalComparer.Instance).ToList();
         }
         catch { return []; }
     }
@@ -78,9 +87,12 @@ public static class FileScan
     public static void Sort(List<MediaItem> list, SortBy by, bool desc)
     {
         var n = NaturalComparer.Instance;
+        // The dates may still be coming in on another thread, and an order that changes meanwhile is an error
+        var dates = new Dictionary<MediaItem, DateTime>();
+        if (by == SortBy.Date) foreach (var m in list) dates[m] = m.Date;
         Comparison<MediaItem> c = by switch
         {
-            SortBy.Date => (a, b) => a.Date.CompareTo(b.Date),
+            SortBy.Date => (a, b) => dates[a].CompareTo(dates[b]),
             SortBy.Size => (a, b) => a.Size.CompareTo(b.Size),
             SortBy.Type => (a, b) => string.Compare(Path.GetExtension(a.Path), Path.GetExtension(b.Path), StringComparison.OrdinalIgnoreCase),
             _ => (a, b) => 0

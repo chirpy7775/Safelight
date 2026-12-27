@@ -62,7 +62,8 @@ public sealed partial class ShellView : UserControl
         Splitter.PointerEntered += (_, _) => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
         Splitter.PointerExited += (_, _) => ProtectedCursor = null;
         _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); if (_page == "Folders") _ = LoadFolder(false); else FillGallery(false); };
-        _watchDelay.Tick += (_, _) => { _watchDelay.Stop(); if (_page == "Folders") _ = LoadFolder(false); };
+        // A folder in which something is always being written must be read to the end all the same
+        _watchDelay.Tick += (_, _) => { _watchDelay.Stop(); if (_page != "Folders") return; if (_listing) _again = true; else _ = LoadFolder(false); };
         _lib.Changed += () => DispatcherQueue.TryEnqueue(() => { if (_page is "Gallery" or "Favorites") FillGallery(false); });
         Loaded += (_, _) => { _win.Passthrough(Search); ActiveGrid.FocusGrid(); };
         _ = MatchMonitor();
@@ -181,11 +182,10 @@ public sealed partial class ShellView : UserControl
     {
         var ticket = ++_navigate;
         var ask = Task.Run(() => Directory.Exists(path) ? (true, Watcher(path)) : (false, null));
-        if (await Task.WhenAny(ask, Task.Delay(400)) != ask && ticket == _navigate && !_closed) FolderBusy.IsActive = true;   // the drive is asleep or gone
+        if (await Task.WhenAny(ask, Task.Delay(300)) != ask && ticket == _navigate && !_closed) { _load.Cancel(); _listing = true; Waiting(path, 0); }   // the drive is asleep or gone
         var (there, watch) = await ask;
         if (ticket != _navigate || _closed) { watch?.Dispose(); return; }
-        FolderBusy.IsActive = false;
-        if (!there)
+        if (!there && _watch == null && _listed == null && !history)   // the last folder of the day before
         {
             path = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
             watch = Watcher(path);
@@ -218,64 +218,130 @@ public sealed partial class ShellView : UserControl
     long _bumped;
     List<MediaItem> _files = [];
 
+    bool _listing, _again;   // the folder is being read, and something in it has changed since then
+    bool _fresh;             // the next list begins at the top, also when it comes only after an interruption
+    string? _from, _listed;  // the folder on the screen
+
+    /// <summary>Nothing of the folder before may stay on the screen, or it looks as if the click had not worked.</summary>
+    void Waiting(string dir, int found)
+    {
+        if (_listed != null && Place.Same(_listed, dir)) { FolderBusy.IsActive = true; return; }   // the same folder, but in another way
+        FolderGrid.EmptyMessage = found > 0 ? Tr("Reading the folder… {0:N0}", found) : Tr("Reading the folder…");
+        FolderGrid.Waiting = true;
+        if (_listed != null || FolderGrid.Count > 0) Empty();
+    }
+
+    void Empty()
+    {
+        _prev.Cancel(); PreviewCanvas.SetImage(null, 0, 0); PreviewText.Text = "";
+        _listed = null; _files = [];
+        FolderGrid.SetItems([], true);
+        FolderCount.Text = "";
+    }
+
+    /// <param name="reset">From the top. Otherwise the list stays where it is.</param>
+    /// <param name="cameFrom">Selected then.</param>
     async Task LoadFolder(bool reset, string? cameFrom = null)
     {
         if (_folder is not { } dir) return;
         _load.Cancel();
         var ct = (_load = new CancellationTokenSource()).Token;
+        if (reset) (_fresh, _from) = (true, cameFrom);
+        _listing = true; _again = false; DatesBusy.IsActive = false;
         var (deep, q, before, lines, by) = (_deep, Search.Text.Trim(), _files, S.FolderList, S.FolderSort);
-        List<MediaItem> unread = [];
+        var byDate = deep && !lines || by == SortBy.Date;
+        var found = 0;
         try
         {
-            var list = await Task.Run(() =>
+            var listing = Task.Run(() =>
             {
+                FileScan.Open(dir);
                 var r = new List<MediaItem>();
                 if (!deep && q.Length == 0) r.AddRange(FileScan.Folders(dir));
-                var media = FileScan.Media(dir, deep || q.Length > 0, ct).Where(m => q.Length == 0 || Match(m, q)).ToList();
-                r.AddRange(media);
+                r.AddRange(FileScan.Media(dir, deep || q.Length > 0, ct, n => found = n).Where(m => q.Length == 0 || Match(m, q)));
                 MediaItem.Keep(r, before);
-                media = [.. r.Where(m => !m.IsFolder)]; r.RemoveAll(m => !m.IsFolder);
-                if (deep || lines || by == SortBy.Date)
+                List<MediaItem> unread = [];
+                if (deep || lines || byDate)
                 {
                     var known = Cache.LoadMeta(dir);
-                    unread = media.Where(m => !m.Read && !Cache.Fill(m, known) && !m.Offline).ToList();
-                    // The list can be shown before the dates in it are known, unless it is sorted by them
-                    if (deep && !lines || by == SortBy.Date) { ReadDates(unread, ct); unread = []; }
+                    unread = r.Where(m => !m.IsFolder && !m.Read && !Cache.Fill(m, known) && !m.Offline).ToList();
                 }
-                if (deep) media = Library.Together(media); else FileScan.Sort(media, by, S.FolderSortDesc);
-                r.AddRange(media);
-                return r;
+                return (Sorted(r), unread);
             }, ct);
+            while (await Task.WhenAny(listing, Task.Delay(300, ct)) != listing) { if (ct.IsCancellationRequested) return; if (_fresh) Waiting(dir, found); }
+            var (list, unread) = await listing;
             if (ct.IsCancellationRequested) return;
-            _files = list;
+            // The files do not wait for their dates, unless these come at once
+            var dates = unread.Count == 0 ? Task.CompletedTask : Task.Run(() => Library.ReadDates(unread, ct), ct);
+            if (byDate && unread.Count > 0 && await Task.WhenAny(dates, Task.Delay(400, ct)) == dates && dates.IsCompletedSuccessfully) list = Sorted(list);
+            if (ct.IsCancellationRequested) return;
+            Show(list);
+            _listing = false;
+            if (_again) _watchDelay.Start();
+            if (dates.IsCompleted) return;
+            DatesBusy.IsActive = true;
+            while (await Task.WhenAny(dates, Task.Delay(500, ct)) != dates) { if (ct.IsCancellationRequested) return; if (lines) FolderGrid.ShowDetails(); }
+            await dates;
+            if (ct.IsCancellationRequested) return;
+            DatesBusy.IsActive = false;
+            if (lines) FolderGrid.ShowDetails();
+            if (byDate) { _files = Sorted(_files); FolderGrid.Reorder([.. _files.Where(Pass)]); }
+        }
+        catch (Exception) when (ct.IsCancellationRequested) { }
+        catch (Exception e)
+        {
+            if (e is not (UnauthorizedAccessException or DirectoryNotFoundException or DriveNotFoundException)) Paths.LogError("folder", e);
+            DatesBusy.IsActive = false;
+            if (!_listing) return;   // the files are there
+            (_listing, _fresh) = (false, false);
+            FolderBusy.IsActive = FolderGrid.Waiting = false;
+            FolderGrid.EmptyMessage = e switch
+            {
+                UnauthorizedAccessException => Tr("Windows does not allow this folder to be opened"),
+                DirectoryNotFoundException or DriveNotFoundException => Tr("The folder is not available"),
+                _ => Tr("The folder could not be read: {0}", e.Message)
+            };
+            Empty();
+        }
+
+        List<MediaItem> Sorted(List<MediaItem> all)
+        {
+            var media = all.Where(m => !m.IsFolder).ToList();
+            if (deep) media = Library.Together(media); else FileScan.Sort(media, by, S.FolderSortDesc);
+            return [.. all.Where(m => m.IsFolder), .. media];
+        }
+
+        void Show(List<MediaItem> list)
+        {
+            var top = _fresh || _listed == null;
+            _files = list; _listed = dir; _fresh = false;
+            FolderBusy.IsActive = FolderGrid.Waiting = false;
             FolderGrid.Dated = deep && !lines; FolderGrid.ShowNames = !deep;
             FolderGrid.ShowSort(by, S.FolderSortDesc);
             FolderGrid.EmptyMessage = q.Length > 0 ? Tr("Nothing found") : Tr("No photos or videos here");
-            FolderGrid.SetItems([.. list.Where(Pass)], reset);
-            if (reset)
+            List<MediaItem> seen = [.. list.Where(Pass)];
+            FolderGrid.SetItems(seen, top);
+            FolderCount.Text = Count(seen);
+            if (top)
             {
                 PreviewCanvas.SetImage(null, 0, 0);
-                PreviewText.Text = list.Any(m => !m.IsFolder) ? Count(list) : Tr("Select a photo");
+                PreviewText.Text = Tr("Select a photo");
                 // Going up puts the cursor on the folder we came from, closing the viewer on the last file.
-                if (cameFrom != null) FolderGrid.Reveal(cameFrom);
+                if (_from != null) FolderGrid.Reveal(_from);
+                _from = null;
                 Preview.Visibility = S.FolderPreview ? Visibility.Visible : Visibility.Collapsed;
             }
-            else if (FolderGrid.Current == null) PreviewText.Text = list.Any(m => !m.IsFolder) ? Count(list) : Tr("Select a photo");
-            foreach (var part in unread.Chunk(100))
-            {
-                await Task.Run(() => ReadDates(part, ct), ct);
-                if (ct.IsCancellationRequested) return;
-                FolderGrid.ShowDetails();
-            }
+            else if (FolderGrid.Current == null) PreviewText.Text = Tr("Select a photo");
         }
-        catch (OperationCanceledException) { }
-        catch (Exception e) { Paths.LogError("folder", e); }
     }
 
-    static void ReadDates(IReadOnlyCollection<MediaItem> items, CancellationToken ct)
+    /// <summary>A drive has been connected or removed.</summary>
+    public async void DriveChanged(string path, bool there)
     {
-        Parallel.ForEach(items, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, MetaReader.Fill);
-        Cache.PutMeta(items);
+        await Tree.DriveChanged(path, there);
+        if (_closed) return;
+        if (S.EffectiveSources.Any(s => Place.Inside(s, path))) _lib.Rescan();
+        if (_page == "Folders" && _folder != null && Place.Inside(_folder, path)) Navigate(_folder, false);
     }
 
     async Task ShowPreview(MediaItem? m)
@@ -287,6 +353,7 @@ public sealed partial class ShellView : UserControl
         try
         {
             await Task.Delay(60, ct);
+            if (!m.Read && !m.Offline) await Task.Run(() => MetaReader.Fill(m), ct);
             var thumb = m.IsVideo ? await Task.Run(() => Cache.GetThumb(Cache.Key(m)), ct) : null;
             var d = m.IsVideo ? null : await Task.Run(() => ImageLoader.Load(m.Path, 900, ct), ct);
             if (ct.IsCancellationRequested) return;
@@ -353,7 +420,6 @@ public sealed partial class ShellView : UserControl
         List<MediaItem> New(IEnumerable<MediaItem> l) => [.. l.Select(m => now.GetValueOrDefault(m.Path, m))];
         _lib.Renamed(now);
         _files = New(_files); _outside = New(_outside);
-            if (!m.Read && !m.Offline) await Task.Run(() => MetaReader.Fill(m), ct);
         Gallery.Renamed(now); FolderGrid.Renamed(now);
         if (_page == "Folders") _ = LoadFolder(false); else if (_page != "Settings") FillGallery(false);
     }
@@ -374,7 +440,7 @@ public sealed partial class ShellView : UserControl
 
     void SelectionBar()
     {
-        var n = ActiveGrid.SelectedCount; var on = n > (_page == "Folders" ? 1 : 0);
+        var n = ActiveGrid.SelectedCount; var on = n > 1;
         SelTools.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         ViewTools.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         SelText.Text = Tr("Selected: {0}", n);
@@ -396,7 +462,7 @@ public sealed partial class ShellView : UserControl
             switch (a)
             {
                 case "clear": g.ClearSelection(); return;
-                case "refresh": if (_page == "Folders") await LoadFolder(false); else { ThumbService.Reset(); _lib.Rescan(); } return;
+                case "refresh": if (_page == "Folders") { _ = Tree.CheckDrives(); if (_listed != null) await LoadFolder(false); else if (_folder != null) Navigate(_folder, false); } else { ThumbService.Reset(); _lib.Rescan(); } return;
                 case "up": Up(); return;
                 case "batch": await BatchRename(g); return;
                 case "paste":
@@ -602,6 +668,7 @@ public sealed partial class ShellView : UserControl
         side.SelectionChanged += (_, _) => { S.SideShows = (SideShows)side.SelectedIndex; S.Save(); };
         Card(Tr("Sidebar of the viewer"), Tr("To the left of the picture. Click a folder to look through it. Press B to show or hide the sidebar"), side);
         Switch(Tr("Play videos automatically"), null, S.AutoplayVideo, v => S.AutoplayVideo = v);
+        Switch(Tr("Decode videos on the graphics card"), Tr("Faster and saves power. If Safelight crashes during a video, it switches this off itself at the next start"), S.VideoOnCard, v => S.VideoOnCard = v);
         Switch(Tr("Ask before deleting"), Tr("Files go to the Recycle Bin. Where there is none, Safelight always asks first"), S.ConfirmDelete, v => S.ConfirmDelete = v);
 
         Head("Windows");
@@ -628,4 +695,3 @@ public sealed partial class ShellView : UserControl
 }
 
 static class Ext { public static void Apply<T>(this T t, Action<T> a) => a(t); }
-        Switch(Tr("Decode videos on the graphics card"), Tr("Faster and saves power. If Safelight crashes during a video, it switches this off itself at the next start"), S.VideoOnCard, v => S.VideoOnCard = v);

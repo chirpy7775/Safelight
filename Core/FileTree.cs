@@ -5,6 +5,9 @@ namespace Safelight.Core;
 /// <summary>Where the folder trees begin.</summary>
 public sealed record Place(string Path, Func<string> Name, string Glyph)
 {
+    /// <summary>Drives come after all others and by their letters.</summary>
+    public int Order { get; private init; }
+
     /// <summary>Pictures, videos, downloads, the desktop and the drives.</summary>
     public static List<Place> All()
     {
@@ -21,11 +24,17 @@ public sealed record Place(string Path, Func<string> Name, string Glyph)
         return l;
     }
 
-    static Place Drive(DriveInfo d) => new(d.RootDirectory.FullName, () =>
+    public static Place Drive(DriveInfo d) => new(d.RootDirectory.FullName, () =>
     {
         var label = ""; try { label = d.VolumeLabel; } catch { }
         return $"{(label.Length > 0 ? label : Tr("Drive"))} ({d.Name.TrimEnd('\\')})";
-    }, "\uEDA2");
+    }, "\uEDA2") { Order = 100 + d.Name[0] };
+
+    /// <summary>Does it answer? A drive that has just been connected may need a moment.</summary>
+    public bool There(bool late)
+    {
+        for (var i = late ? 10 : 1; ; Thread.Sleep(300)) if (Directory.Exists(Path)) return true; else if (--i == 0) return false;
+    }
 
     static string Norm(string p) => p.TrimEnd('\\') + "\\";
     public static bool Same(string a, string b) => Norm(a).Equals(Norm(b), StringComparison.OrdinalIgnoreCase);
@@ -92,21 +101,36 @@ public sealed class FileTree
     {
         _onlyFolders = onlyFolders;
         _waiting = places.Select(p => p.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        Ready = Task.WhenAll(places.Select(Ask).ToList());
+        Ready = Task.WhenAll(places.Select((p, i) => Ask(p, Math.Max(i, p.Order))).ToList());
     }
 
     public void Close() { _closed = true; _ask++; }
 
     /// <summary>Each place appears when its drive has answered: a sleeping drive must not hold the others or the window.</summary>
-    async Task Ask(Place p, int order)
+    async Task Ask(Place p, int order, bool late = false)
     {
-        var (there, name, has) = await Task.Run(() => Directory.Exists(p.Path) ? (true, p.Name(), FileScan.Has(p.Path)) : (false, "", default));
+        var (there, name, has) = await Task.Run(() => p.There(late) ? (true, p.Name(), FileScan.Has(p.Path)) : (false, "", default));
         _waiting.Remove(p.Path);
-        if (_closed) return;
+        if (_closed || _roots.Any(r => Place.Same(r.Path, p.Path))) return;
         if (there) _roots.Insert(_roots.Count(r => r.Order < order), new TreeFolder(p.Path, name, p.Glyph, null, order) { Has = has });
         // The nearest place is the best one, but the choice of the user is not to be changed
         if (_dir != null && !_chosen && Place.Inside(_dir, p.Path)) { _at = null; await Show(_dir, _file); }
         else if (there) Rebuild(false);
+    }
+
+    /// <summary>A drive has been connected or removed.</summary>
+    public Task DriveChanged(Place p, bool there)
+    {
+        // Also the old one with the same letter: it can be another disk now
+        if (_roots.Find(r => Place.Same(r.Path, p.Path)) is { } old)
+        {
+            _roots.Remove(old);
+            if (_at != null && Root(_at) == old) { _ask++; (_at, _chosen) = (null, false); }
+            Rebuild(false);
+        }
+        if (!there) return Task.CompletedTask;
+        _waiting.Add(p.Path);
+        return Ask(p, p.Order, true);
     }
 
     static Inside Look(string dir, (List<MediaItem> files, (SortBy, bool) sort)? given = null)

@@ -69,6 +69,7 @@ public sealed partial class SideTree : UserControl, ISide
     public void Changed(MediaItem m) { _tree.Touch(m); foreach (var (i, c) in _live) if (i < _rows.Count) c.Bind(_rows[i], i == _tree.Marked, _step, Opens(_rows[i]), IsWhole(_rows[i])); }
     public void Gone(string path) => _tree.Gone(path);
     public void Renamed(IReadOnlyDictionary<string, MediaItem> now) => _tree.Renamed(now);
+    public void DriveChanged(string path, bool there) => _ = _tree.DriveChanged(Place.Drive(new(path)), there);
     public void Close() { _tree.Close(); foreach (var c in _live.Values) c.Unbind(); }
 
     // ---- lines ----

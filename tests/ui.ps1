@@ -236,10 +236,13 @@ Test 'double click' {
     Start-Sleep 1
     Twice $h
     Check (Titled 'Safelight') 'a double click does not go back to the folder'
-    # In the gallery one click opens a file. Who clicks twice must not be thrown out again
+    # In the gallery one click only selects a file, as in the folders. The second one opens it and must not throw out again
     (As (Find $h 'Gallery') ([Windows.Automation.SelectionItemPattern])).Select()
     Start-Sleep 2
     $e = (Find $h '04 Purple.jpg').Current.BoundingRectangle; $r = [Win]::Rect($h)
+    [void][Win]::SetForegroundWindow($h); [void][Win]::SetCursorPos($e.X + $e.Width / 2, $e.Y + $e.Height / 2); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 300
+    [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40; [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep 2
+    Check ([Win]::Title($h) -eq 'Safelight') 'one click opens the file'
     Twice $h (($e.X + $e.Width / 2 - $r.L) / ($r.R - $r.L)) (($e.Y + $e.Height / 2 - $r.T) / ($r.B - $r.T))
     Check (Titled '04 Purple.jpg') 'the tile does not open'
     Start-Sleep 2
@@ -316,6 +319,7 @@ Test 'folders' {
     Start-Process $exe
     $h = Titled 'Safelight'; Check $h 'no window'
     Check (Find $h 'yellow.jpg') 'no tile'
+    Check (Find $h '2 photos') 'the number of files is not shown'
     Start-Sleep 2
     [void](Shot $h 'folders')
 
@@ -430,6 +434,43 @@ Test 'sidebar' {
     Check (Wait { -not (Find $h 'two' 0) } 5) 'the sidebar does not close'
     Quit
     Remove-Item $dir -Recurse -Force
+}
+# A letter for a folder comes and goes like a drive that is plugged in
+Test 'drives' {
+    $z = [char[]]'ZYXWVUTS' | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1
+    $dir = "$work\drives"
+    New-Item -ItemType Directory "$dir\closed", "$dir\disk" | Out-Null
+    Copy-Item "$pics\01 Red.jpg" "$dir\disk\on the disk.jpg"; Copy-Item "$pics\02 Blue.jpg" "$dir\blue.jpg"
+    Given @{ StartPage = 'Folders'; LastFolder = $dir }
+    Start-Process $exe
+    $h = Titled 'Safelight'; Check $h 'no window'
+    Check (Find $h 'blue.jpg') 'no tile'
+    $text = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text)
+    function Line { [Windows.Automation.AutomationElement]::FromHandle($h).FindAll('Descendants', $text) | Where-Object { $_.Current.Name -like "*(${z}:)" } | Select-Object -First 1 }
+    Check (-not (Line)) 'the drive is there already'
+    subst "${z}:" "$dir\disk"
+    try {
+        $line = Wait { Line }; Check $line 'the new drive is not in the tree'
+        Click $h $line.Current.Name
+        Check (Find $h 'on the disk.jpg') 'the drive does not open'
+        Check (Wait { -not (Find $h 'blue.jpg' 0) } 5) 'the files of the last folder are still there'
+        [void](Shot $h 'drives')
+    }
+    finally { subst "${z}:" /D }
+    Check (Find $h 'The folder is not available') 'nothing is said about a drive that is gone'
+    Check (Wait { -not (Line) } 5) 'the drive is still in the tree'
+    Check (-not (Find $h 'on the disk.jpg' 0)) 'its files are still there'
+    Quit
+
+    # A folder that must not be read is not just an empty one
+    icacls "$dir\closed" /deny "${env:USERNAME}:(RD)" | Out-Null
+    try {
+        Given @{ StartPage = 'Folders'; LastFolder = "$dir\closed" }
+        Start-Process $exe
+        $h = Titled 'Safelight'; Check $h 'no window'
+        Check (Find $h 'Windows does not allow this folder to be opened') 'nothing is said about a folder that must not be read'
+    }
+    finally { icacls "$dir\closed" /remove:d $env:USERNAME | Out-Null }
 }
 Test 'divided sidebar' {
     SideFolders

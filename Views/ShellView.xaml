@@ -58,7 +58,7 @@
             </StackPanel>
           </Grid>
 
-          <v:MediaGrid x:Name="Gallery" Grid.Row="1" ClickOpens="True" Dated="True" />
+          <v:MediaGrid x:Name="Gallery" Grid.Row="1" Dated="True" />
 
           <Grid x:Name="FolderHost" Grid.Row="1" Visibility="Collapsed">
             <Grid.ColumnDefinitions><ColumnDefinition x:Name="TreeCol" Width="280" MinWidth="160" MaxWidth="640" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -70,7 +70,13 @@
               </Border>
             </Grid>
             <Border x:Name="Splitter" Grid.Column="1" Width="8" Background="Transparent" ManipulationMode="TranslateX" />
-            <v:MediaGrid x:Name="FolderGrid" Grid.Column="2" ShowNames="True" />
+            <Grid Grid.Column="2" RowDefinitions="*,28">
+              <v:MediaGrid x:Name="FolderGrid" ShowNames="True" />
+              <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="20,0">
+                <TextBlock x:Name="FolderCount" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <ProgressRing x:Name="DatesBusy" Width="14" Height="14" IsActive="False" ToolTipService.ToolTip="{c:T S='Reading the dates…'}" />
+              </StackPanel>
+            </Grid>
             <ProgressRing x:Name="FolderBusy" Grid.Column="2" IsActive="False" IsHitTestVisible="False" />
           </Grid>
         </Grid>

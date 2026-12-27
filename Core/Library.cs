@@ -259,8 +259,14 @@ public sealed class Library : IDisposable
         // In parts: when nobody waits any more, the work is not lost
         foreach (var part in unread.Chunk(500))
         {
-            Parallel.ForEach(part, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, MetaReader.Fill);
-            Cache.PutMeta(part);
+            try
+            {
+                Parallel.ForEach(part, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, m =>
+                {
+                    try { MetaReader.Fill(m); } catch (Exception e) { Paths.LogError(m.Path, e); }   // the others are not to blame
+                });
+            }
+            finally { Cache.PutMeta([.. part.Where(m => m.Read)]); }
         }
     }
 
