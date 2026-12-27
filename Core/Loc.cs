@@ -181,6 +181,8 @@ public static class Loc
         ["Files go to the Recycle Bin. Where there is none, Safelight always asks first"] = "Файлы удаляются в корзину. Если её нет, Safelight всегда сначала спросит",
         ["Delete “{0}” permanently?"] = "Удалить «{0}» навсегда?",
         ["Delete permanently ({0})?"] = "Удалить навсегда ({0})?",
+        ["Decode videos on the graphics card"] = "Декодировать видео на видеокарте",
+        ["Faster and saves power. If Safelight crashes during a video, it switches this off itself at the next start"] = "Быстрее и экономит заряд. Если Safelight вылетит во время видео, при следующем запуске он выключит это сам",
         ["Delete permanently"] = "Удалить навсегда",
         ["There is no Recycle Bin for this location, or it is too small. You will not be able to restore the files."] = "Для этого места нет корзины, или она слишком мала. Восстановить файлы не получится.",
         ["The file was not deleted"] = "Файл не удалён",

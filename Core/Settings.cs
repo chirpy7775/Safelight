@@ -18,6 +18,8 @@ public sealed class Settings
     public bool ShowInfo { get; set; }
     public bool AutoplayVideo { get; set; } = true;
     public bool LoopVideo { get; set; }
+    /// <summary>The graphics card decodes the videos. Goes off by itself after a crash, see VideoCrash.</summary>
+    public bool VideoOnCard { get; set; } = true;
     public bool ConfirmDelete { get; set; } = true;
     public bool Mosaic { get; set; }
     public double Volume { get; set; } = 80;

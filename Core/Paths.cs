@@ -15,13 +15,15 @@ public static class Paths
 
     static readonly Lock LogLock = new();
 
-    public static void LogError(string where, Exception e)
+    public static void LogError(string where, Exception e) => Write(where, e.ToString());
+
+    public static void Write(string where, string what)
     {
         lock (LogLock)
             try
             {
                 if (new FileInfo(Log) is { Exists: true, Length: > 1 << 20 }) File.Move(Log, System.IO.Path.ChangeExtension(Log, "old.log"), true);
-                File.AppendAllText(Log, $"{DateTime.Now:s} [{where}] {e}\r\n");
+                File.AppendAllText(Log, $"{DateTime.Now:s} [{where}] {what}\r\n");
             }
             catch { }
     }

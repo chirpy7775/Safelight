@@ -321,3 +321,23 @@ public class OtherTests : Files
         Assert.Equal(date ?? DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), m.Taken?.ToString("yyyy-MM-dd HH:mm:ss"));
     }
 }
+
+public class VideoCrashTests
+{
+    // Once with the names of the values (Windows 11) and once without (Windows 10)
+    static string Event(string pid, string exe, string name) => $"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Application Error'/><EventID>1000</EventID></System><EventData>"
+        + string.Concat(new[] { "Safelight.exe", "1.3.0.0", "66a0", "igd11dxva64.dll", "31.0.101.2", "65b1", "c0000005", "00000000000a12f4", pid, "01db", exe, @"C:\Windows\x.dll", "id", "", "" }
+            .Select(v => $"<Data{(name.Length > 0 ? $" Name='{name}'" : "")}>{System.Net.WebUtility.HtmlEncode(v)}</Data>")) + "</EventData></Event>";
+
+    const string Exe = @"D:\Фото & видео\Safelight.exe";
+
+    [Theory]
+    [InlineData("0x1a2c", "")] [InlineData("1a2c", "AppName")]
+    public void FindsItsOwnCrash(string pid, string name)
+    {
+        var log = Event("0x1111", Exe, name) + "\r\n" + Event(pid, @"D:\Other\Safelight.exe", name) + "\r\n" + Event(pid, Exe.ToUpperInvariant(), name) + "\r\n";
+        Assert.Equal("igd11dxva64.dll 31.0.101.2, c0000005 at 00000000000a12f4, Safelight 1.3.0.0", VideoCrash.Find(log, 0x1A2C, Exe));
+        Assert.Null(VideoCrash.Find(log, 0x1A2D, Exe));
+        Assert.Null(VideoCrash.Find("", 0x1A2C, Exe));
+    }
+}

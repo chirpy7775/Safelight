@@ -75,6 +75,7 @@ public sealed partial class VideoView : UserControl
     public void Play(string path, bool plain, bool once = false)
     {
         Path = path; _plain = plain; _ended = Failed = false; _duration = 0;
+        VideoCrash.Open(this, path);
         ErrorText.Visibility = Visibility.Collapsed;
         Bar.Visibility = plain ? Visibility.Collapsed : Visibility.Visible;
         if (_p == null)
@@ -82,7 +83,7 @@ public sealed partial class VideoView : UserControl
             try { _p = Program.TakePlayer(path) ?? new MpvPlayer(PxW, PxH); }
             catch (Exception e) { Paths.LogError("mpv", e); Fail(Tr("Can’t start the video player")); return; }
             var p = _p;
-            p.SwapChain += c => DispatcherQueue.TryEnqueue(() => { if (_p == p) { SetChain(c); Resize(); } });
+            p.SwapChain += c => { if (!DispatcherQueue.TryEnqueue(() => { if (_p == p) { SetChain(c); Resize(); } Marshal.Release(c); })) Marshal.Release(c); };   // the panel keeps its own reference
             p.Property += (n, v) => DispatcherQueue.TryEnqueue(() => { if (_p == p) OnProperty(n, v); });
             p.Failed += e => DispatcherQueue.TryEnqueue(() => { if (_p == p) Fail(Tr("Can’t play this file")); });
             p.Listen();
@@ -115,6 +116,7 @@ public sealed partial class VideoView : UserControl
         _hide.Stop();
         _p?.Set("pause", true);
         _p?.Command("stop");
+        VideoCrash.Open(this, null);
     }
 
     public void Close()
@@ -123,6 +125,7 @@ public sealed partial class VideoView : UserControl
         SetChain(0);
         _p?.Dispose();
         _p = null; Path = null;
+        VideoCrash.Open(this, null);
     }
 
     void Fail(string s) { Failed = true; ErrorText.Text = s; ErrorText.Visibility = Visibility.Visible; }

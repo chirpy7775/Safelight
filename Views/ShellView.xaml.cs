@@ -628,3 +628,4 @@ public sealed partial class ShellView : UserControl
 }
 
 static class Ext { public static void Apply<T>(this T t, Action<T> a) => a(t); }
+        Switch(Tr("Decode videos on the graphics card"), Tr("Faster and saves power. If Safelight crashes during a video, it switches this off itself at the next start"), S.VideoOnCard, v => S.VideoOnCard = v);

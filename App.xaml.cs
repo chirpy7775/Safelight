@@ -18,6 +18,7 @@ public partial class App : Application
         if (ThemeChosen = Settings.Current.Theme is "Light" or "Dark") RequestedTheme = Settings.Current.Theme == "Dark" ? ApplicationTheme.Dark : ApplicationTheme.Light;
         InitializeComponent();
         UnhandledException += (_, e) => { Paths.LogError("ui", e.Exception); e.Handled = true; };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) Paths.LogError("the end", x); };
         TaskScheduler.UnobservedTaskException += (_, e) => { Paths.LogError("task", e.Exception); e.SetObserved(); };
     }
 
@@ -25,6 +26,7 @@ public partial class App : Application
     {
         var ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         Open(_args.FirstOrDefault());
+        VideoCrash.Finish();
         Program.Receive(path => ui.TryEnqueue(() => Open(path)));
     }
 

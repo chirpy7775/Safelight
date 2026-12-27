@@ -32,7 +32,16 @@ public static class Program
             p.Dispose();
         }
         catch (Exception e) { Paths.LogError("mpv", e); }
+        finally { VideoCrash.Open(typeof(Program), null); }
         return null;
+    }
+
+    /// <summary>What is still being read when the last window closes comes back to nobody. The one from the Windows App SDK ends with an error then.</summary>
+    sealed class Ui(DispatcherQueue queue) : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state) => queue.TryEnqueue(() => d(state));
+        public override void Send(SendOrPostCallback d, object? state) => throw new NotSupportedException();
+        public override SynchronizationContext CreateCopy() => new Ui(queue);
     }
 
     [STAThread]
@@ -47,6 +56,7 @@ public static class Program
 
         new Thread(ReadAhead) { IsBackground = true }.Start();
         Paths.Ensure();
+        VideoCrash.Start();
         if (path != null && Formats.IsImage(path) && File.Exists(path))
         {
             PrefetchPath = path;
@@ -60,6 +70,7 @@ public static class Program
         else if (path != null && Formats.IsVideo(path) && File.Exists(path))
         {
             PrefetchPath = path;
+            VideoCrash.Open(typeof(Program), path);   // until the window has it
             _player = Task.Run(() => new MpvPlayer(1280, 720, path));
         }
         Task.Run(() => Settings.Current);
@@ -67,7 +78,7 @@ public static class Program
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Application.Start(_ =>
         {
-            SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+            SynchronizationContext.SetSynchronizationContext(new Ui(DispatcherQueue.GetForCurrentThread()));
             new App(path == null ? [] : [path]);
         });
         return 0;

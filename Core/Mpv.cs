@@ -85,7 +85,7 @@ public sealed unsafe class MpvPlayer : IDisposable
     readonly Thread _thread;
     volatile bool _closing;
 
-    /// <summary>Raised on the mpv thread.</summary>
+    /// <summary>Raised on the mpv thread. Whoever listens has to release it: the player may have thrown it away before the window comes to it.</summary>
     public event Action<nint>? SwapChain;
     public event Action<string, object?>? Property;
     public event Action? Loaded;
@@ -102,8 +102,9 @@ public sealed unsafe class MpvPlayer : IDisposable
         MpvApi.CommonOptions(_h);
         O("vo", "gpu-next"); O("gpu-api", "d3d11"); O("gpu-context", "d3d11");
         O("d3d11-output-mode", "composition"); O("d3d11-composition-size", $"{Math.Max(8, width)}x{Math.Max(8, height)}");
-        O("hwdec", "auto-safe"); O("keep-open", "yes"); O("target-colorspace-hint", "no");
-        O("background", "color"); O("background-color", "#000000"); O("force-window", "no");
+        if (VideoCrash.Card) O("hwdec", "auto-safe"); else { O("hwdec", "no"); O("vd-lavc-film-grain", "cpu"); }
+        O("keep-open", "yes"); O("target-colorspace-hint", "no");
+        O("background", "color"); O("background-color", "#000000"); O("force-window", "yes");   // the swap chain is not made anew for every file
         O("volume-max", "100"); O("sub-auto", "fuzzy"); O("autoload-files", "yes"); O("cover-art-auto", "no"); O("audio-file-auto", "no");
         var r = MpvApi.mpv_initialize(_h);
         if (r < 0) throw new InvalidOperationException($"mpv_initialize {r}");
@@ -155,7 +156,7 @@ public sealed unsafe class MpvPlayer : IDisposable
                     {
                         MpvApi.FmtDouble => *(double*)p->Data, MpvApi.FmtFlag => *(int*)p->Data != 0, MpvApi.FmtInt64 => *(long*)p->Data, _ => null
                     };
-                    if (name == "display-swapchain") { if (v is long and not 0) SwapChain?.Invoke((nint)(long)v); }
+                    if (name == "display-swapchain") { if (v is long and not 0 && SwapChain is { } take && GetInt(name) is not 0 and var now) { Marshal.AddRef((nint)now); take((nint)now); } }
                     else Property?.Invoke(name, v);
                     break;
             }

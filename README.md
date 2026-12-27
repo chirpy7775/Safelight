@@ -29,7 +29,7 @@ There is no editor: the only change Safelight makes to the picture itself is los
 | Photos | JPEG, PNG, GIF, BMP, TIFF, WebP, AVIF, HEIC, JPEG XL, JPEG 2000, SVG, PSD, EXR and others |
 | Camera RAW | DNG, CR2, CR3, NEF, ARW, RAF, ORF, RW2 and others |
 | Animation | GIF, WebP, APNG, AVIF, JPEG XL |
-| Video | AV1, HEVC, H.264, VP9 and whatever else mpv plays, with hardware decoding when the GPU supports it |
+| Video | AV1, HEVC, H.264, VP9 and whatever else mpv plays, with hardware decoding when the GPU supports it (can be switched off in Settings) |
 
 All decoders are included, so no codecs from the Microsoft Store are needed. The full list of file extensions is in [Core/Formats.cs](Core/Formats.cs).
 
