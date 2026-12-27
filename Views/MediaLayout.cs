@@ -17,8 +17,9 @@ public sealed partial class MediaLayout : VirtualizingLayout
     double[] _x = [], _w = [];
     int[] _rowOf = [];
     double _width = -1, _height;
-    int _from, _to = -1;
-    readonly List<UIElement> _shown = [];
+    /// <summary>The elements in use by their numbers. The list has to be asked only for new ones: for each question it goes through all elements,
+    /// and with small tiles in a large window that took longer than everything else together.</summary>
+    readonly Dictionary<int, UIElement> _shown = [];
 
     public double Tile { get; private set; } = 168;
     public double Caption { get; private set; }
@@ -86,9 +87,19 @@ public sealed partial class MediaLayout : VirtualizingLayout
     /// <summary>The base class keeps the old elements when the list is replaced, so give them back here.</summary>
     protected override void OnItemsChangedCore(VirtualizingLayoutContext c, object source, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
-        foreach (var x in _shown) try { c.RecycleElement(x); } catch (ArgumentException) { }
-        _shown.Clear();
+        Free(c, 0, -1);
         base.OnItemsChangedCore(c, source, e);
+    }
+
+    /// <summary>Gives back all elements outside of a range.</summary>
+    void Free(VirtualizingLayoutContext c, int from, int to)
+    {
+        foreach (var (i, e) in _shown)
+        {
+            if (i >= from && i <= to) continue;
+            _shown.Remove(i);
+            try { c.RecycleElement(e); } catch (ArgumentException) { }
+        }
     }
 
     int RowAt(double y)
@@ -102,24 +113,22 @@ public sealed partial class MediaLayout : VirtualizingLayout
     {
         var width = double.IsFinite(available.Width) ? available.Width : 800;
         if (width != _width) Build(width);
-        _from = 0; _to = -1;
-        if (_rows.Count == 0 || c.ItemCount != _items.Count) return new Size(width, _height);
+        if (_rows.Count == 0 || c.ItemCount != _items.Count) { Free(c, 0, -1); return new Size(width, _height); }
         var rr = c.RealizationRect;
         int r0 = RowAt(rr.Y), r1 = RowAt(rr.Y + rr.Height);
-        _from = _rows[r0].First; _to = _rows[r1].First + _rows[r1].Count - 1;
-        _shown.Clear();
-        for (var i = _from; i <= _to; i++)
+        int from = _rows[r0].First, to = _rows[r1].First + _rows[r1].Count - 1;
+        Free(c, from, to);
+        for (var i = from; i <= to; i++)
         {
-            var e = c.GetOrCreateElementAt(i);
+            if (!_shown.TryGetValue(i, out var e)) _shown[i] = e = c.GetOrCreateElementAt(i, ElementRealizationOptions.SuppressAutoRecycle);
             e.Measure(new Size(_w[i], _rows[_rowOf[i]].H));
-            _shown.Add(e);
         }
         return new Size(width, _height);
     }
 
     protected override Size ArrangeOverride(VirtualizingLayoutContext c, Size final)
     {
-        for (var i = _from; i <= _to && i < c.ItemCount; i++) c.GetOrCreateElementAt(i).Arrange(RectOf(i));
+        foreach (var (i, e) in _shown) e.Arrange(RectOf(i));
         return final;
     }
 

@@ -23,6 +23,7 @@ public sealed partial class MediaCell : UserControl
     readonly CheckBox _check = new() { MinWidth = 0, Width = 20, Height = 20, MinHeight = 0, Padding = new(0), Margin = new(8), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, IsTabStop = false, AllowFocusOnInteraction = false };
     readonly TextBlock _name = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new(4, 0, 4, 0) };
     readonly RowDefinition _captionRow = new() { Height = new(0) };
+    readonly ToolTip _tip = new();
     TextBlock[]? _more;   // date, type and size in the list
     bool _line;
     CancellationTokenSource? _cts;
@@ -53,7 +54,8 @@ public sealed partial class MediaCell : UserControl
         _check.DoubleTapped += (_, e) => e.Handled = true;
         _box.SizeChanged += (_, e) => { if (Item?.IsFolder == true && !_line) _icon.FontSize = FolderIcon(e.NewSize.Width); };
         SizeChanged += (_, e) => { if (_line) SetColumns(_root, e.NewSize.Width); };
-        PointerEntered += (_, _) => { _over = true; Visual(); };
+        ToolTipService.SetToolTip(this, _tip);
+        PointerEntered += (_, _) => { _over = true; Visual(); Tip(); };
         PointerExited += (_, _) => { _over = false; Visual(); };
         PointerCanceled += (_, _) => { _over = false; Visual(); };
         PointerCaptureLost += (_, _) => { _over = false; Visual(); };
@@ -117,6 +119,14 @@ public sealed partial class MediaCell : UserControl
         _more[2].Text = m.IsFolder ? "" : ViewerView.SizeText(m.Size);
     }
 
+    /// <summary>Only when the mouse comes: while scrolling this would be half of the work for a tile.</summary>
+    void Tip()
+    {
+        if (Item is not { } m) return;
+        _tip.Content = m.Name;
+        _tip.Visibility = _name.Visibility == Visibility.Visible && m.Name.Length < (_line ? 40 : 22) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     static double FolderIcon(double w) => Math.Clamp(w * 0.55, 28, 160);
     static readonly Style Tile = App.Look("Tile"), Chosen = App.Look("SelectedFrame"), Focused = App.Look("CurrentFrame"),
         LineHover = App.Look("LineHover"), LineSelected = App.Look("LineSelected");
@@ -134,7 +144,6 @@ public sealed partial class MediaCell : UserControl
         _name.Text = named ? m.Name : "";
         _name.Visibility = named ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(this, m.Name);
-        ToolTipService.SetToolTip(this, named && m.Name.Length < (line ? 40 : 22) ? null : m.Name);
         _icon.Glyph = m.IsFolder ? "\uE8D5" : m.IsVideo ? "\uE714" : "\uEB9F";
 
         _icon.FontSize = line ? 18 : m.IsFolder ? FolderIcon(_box.ActualWidth) : 28;
