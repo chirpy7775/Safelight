@@ -721,7 +721,8 @@ public sealed partial class ViewerView : UserControl
         e.Handled = true;
         if (d == 0) return;
         var video = VideoHost.Visibility == Visibility.Visible;
-        if (Canvas.Held) Canvas.MagnifyBy(Math.Pow(1.25, d / 120.0));
+        // Through the magnifier the same place of the next picture is seen
+        if (Canvas.Held) { if (Down(VirtualKey.Shift)) Canvas.MagnifyBy(Math.Pow(1.25, d / 120.0)); else Flip(d); }
         else if (Settings.Current.WheelFlips != Down(VirtualKey.Control)) Flip(d);
         else if (video) _video?.VolumeBy(d > 0 ? 5 : -5);
         else Canvas.ZoomBy(Math.Pow(1.25, d / 120.0), p.Position);

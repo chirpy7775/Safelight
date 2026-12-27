@@ -175,7 +175,7 @@ public static class Loc
         ["Theme"] = "Тема",
         ["Next / previous"] = "Следующее / предыдущее",
         ["Mouse wheel"] = "Колесо мыши",
-        ["Over the picture. Hold Ctrl for the other action. Over the bar below it the wheel always goes to the next or previous file. While you hold the left button on a picture, it changes the zoom"] = "Над картинкой. С нажатым Ctrl работает второе действие. Над полосой под картинкой колесо всегда листает файлы. При зажатой на фото левой кнопке оно меняет масштаб",
+        ["Over the picture. Hold Ctrl for the other action. Over the bar below it the wheel always goes to the next or previous file. While you hold the left button on a picture, it goes to the next or previous file and the zoom stays. With Shift it changes the zoom"] = "Над картинкой. С нажатым Ctrl работает второе действие. Над полосой под картинкой колесо всегда листает файлы. Пока на картинке зажата левая кнопка, колесо листает файлы, а масштаб не сбрасывается. С Shift колесо меняет масштаб",
         ["Play videos automatically"] = "Запускать видео сразу",
         ["Ask before deleting"] = "Спрашивать перед удалением",
         ["Files go to the Recycle Bin. Where there is none, Safelight always asks first"] = "Файлы удаляются в корзину. Если её нет, Safelight всегда сначала спросит",

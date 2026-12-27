@@ -596,7 +596,7 @@ public sealed partial class ShellView : UserControl
         Card(Tr("Theme"), null, theme);
         var wheel = Choice(S.WheelFlips ? 0 : 1, Tr("Next / previous"), Tr("Zoom"));
         wheel.SelectionChanged += (_, _) => { S.WheelFlips = wheel.SelectedIndex == 0; S.Save(); };
-        Card(Tr("Mouse wheel"), Tr("Over the picture. Hold Ctrl for the other action. Over the bar below it the wheel always goes to the next or previous file. While you hold the left button on a picture, it changes the zoom"), wheel);
+        Card(Tr("Mouse wheel"), Tr("Over the picture. Hold Ctrl for the other action. Over the bar below it the wheel always goes to the next or previous file. While you hold the left button on a picture, it goes to the next or previous file and the zoom stays. With Shift it changes the zoom"), wheel);
         Switch(Tr("Show filmstrip"), Tr("Thumbnails of the other files at the bottom of the viewer. Press F to toggle"), S.ShowFilmstrip, v => S.ShowFilmstrip = v);
         var side = Choice((int)S.SideShows, Tr("Only folders"), Tr("Files inside the folders"), Tr("Folders above, files below"));
         side.SelectionChanged += (_, _) => { S.SideShows = (SideShows)side.SelectedIndex; S.Save(); };

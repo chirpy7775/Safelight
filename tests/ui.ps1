@@ -19,6 +19,7 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint f, IntPtr e);
   public struct RECT { public int L, T, R, B; }
   public static List<IntPtr> Of(int pid) { return Of(pid, "WinUIDesktopWin32WindowClass"); }
   public static List<IntPtr> Of(int pid, string cls) { var l = new List<IntPtr>(); EnumWindows((h, p) => { int q; GetWindowThreadProcessId(h, out q); var c = new StringBuilder(80); GetClassNameW(h, c, 80); if (q == pid && IsWindowVisible(h) && c.ToString() == cls) l.Add(h); return true; }, IntPtr.Zero); return l; }
@@ -163,14 +164,15 @@ Test 'viewer' {
     Check (Looks $h 'Blue') 'the next picture did not come'
     [void](Shot $h 'viewer')
 }
-# Held down, the left button shows the picture one to one at the place under the mouse. The wheel goes to the next file
+# Held down, the left button shows the picture one to one at the place under the mouse. The wheel goes to the next file, also then
 Test 'magnifier' {
     $dir = "$work\magnifier"
     New-Item -ItemType Directory $dir | Out-Null
     $b = New-Object Drawing.Bitmap 4800, 3000
     $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::Yellow)
     $g.FillRectangle([Drawing.Brushes]::Red, 0, 0, 1600, 3000); $g.FillRectangle([Drawing.Brushes]::Blue, 3200, 0, 1600, 3000); $g.Dispose()
-    $b.Save("$dir\1 stripes.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $b.Dispose()
+    $b.Save("$dir\1 stripes.jpg", [Drawing.Imaging.ImageFormat]::Jpeg)
+    $c = New-Object Drawing.Bitmap $b, 1200, 750; $c.Save("$dir\3 small.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $c.Dispose(); $b.Dispose()
     Picture "$dir\2 Purple.jpg" 'Purple' 4800 3000
     Start-Process $exe "`"$dir\1 stripes.jpg`""
     $h = Titled '1 stripes.jpg'; Check $h 'no window'
@@ -189,8 +191,16 @@ Test 'magnifier' {
         [void](Shot $h 'magnifier')
         # A hand goes on moving, and a slow machine can lose one step
         Check (Wait { Mouse 0.87; Mouse 0.88; Is-Now $h 'Blue' }) 'the picture does not follow the mouse'
-        Mouse 0.88 0x800 120
-        Check (Find $h '125%' 3) 'the wheel does not change the zoom'
+        [Win]::keybd_event(16, 0, 0, [IntPtr]::Zero)
+        try { Mouse 0.88 0x800 120 } finally { [Win]::keybd_event(16, 0, 2, [IntPtr]::Zero) }
+        Check (Find $h '125%' 3) 'the wheel with Shift does not change the zoom'
+        # The next picture is seen at the same place, to compare two shots. A smaller copy is magnified more
+        Keys $h '{RIGHT}'; Check (Looks $h 'Purple') 'the next picture did not come'
+        Check (Find $h '125%' 3) 'the zoom is lost with the next picture'
+        Mouse 0.88 0x800 -120; Check (Looks $h 'Blue') 'the place is lost with the next picture, or the wheel does not go there'
+        Check (Find $h '500%' 3) 'the small copy is not as large as the big one'
+        Keys $h '{LEFT}{LEFT}'; Check (Looks $h 'Blue') 'the place is lost on the way back'
+        Check (Find $h '125%' 3) 'the zoom is lost on the way back'
         Mouse 0.88 4
         Check (Looks $h 'Yellow') 'the whole picture is not back'
         Mouse 0.12 2

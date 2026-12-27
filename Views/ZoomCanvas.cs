@@ -95,13 +95,13 @@ public sealed partial class ZoomCanvas : UserControl
     /// <param name="keepView">The same picture in better quality: do not reset zoom.</param>
     public void SetImage(CanvasBitmap? bmp, int fullW, int fullH, bool keepView = false)
     {
-        if (!keepView) LetGo();
+        if (bmp == null) LetGo();
         _bmp = bmp;
         if (!keepView || fullW != (int)_iw || fullH != (int)_ih)
         {
             _iw = fullW; _ih = fullH;
             if (!keepView) _a = _ta = 0;
-            Fit(false);
+            if (Held) Magnify(_size); else Fit(false);   // the same place at the same size: two shots can be compared
         }
         _c.Invalidate();
     }
@@ -146,17 +146,27 @@ public sealed partial class ZoomCanvas : UserControl
     readonly DispatcherTimer _hold = new() { Interval = TimeSpan.FromMilliseconds(120) };
     long _pressed, _before;   // the last two times
 
+    // Both stay the same for all pictures that are seen until the button is released. So a copy in another size shows the same details
+    // in the same size on the screen, and after any other pictures the first one looks as before
+    double _size;       // of the magnified picture on the screen: the side of a square as large as it
+    double _part = 1;   // of the view that the whole picture takes. A small one does not fill it
+
+    /// <summary>To the edges of the view, also when the picture is small.</summary>
+    double FullZoom => _iw == 0 || ActualWidth == 0 ? 1 : Math.Min(ActualWidth / ViewW, ActualHeight / ViewH);
+    double Side => Math.Max(1, Math.Sqrt(ViewW * ViewH));
+
     void Hold()
     {
         _hold.Stop();
-        Held = true;
-        Magnify(Closer);
+        Held = true; _part = FitZoom / FullZoom;
+        Magnify(Closer / Raster * Side);
         Cursor();
     }
 
-    void Magnify(double zoom)
+    void Magnify(double size)
     {
-        double fit = FitZoom, z = Math.Clamp(zoom / Raster, fit, MaxZoom);
+        _size = size;
+        double fit = FullZoom * _part, z = Math.Clamp(size / Side, FitZoom, Math.Max(MaxZoom, FullZoom * 4));
         var changed = z != _tz;
         _tz = z; _fit = false;
         // The place under the mouse is the same as in the whole picture, so every corner can be reached without letting go
@@ -166,7 +176,7 @@ public sealed partial class ZoomCanvas : UserControl
     }
 
     /// <summary>Only until the button is released: the next time it begins at one to one again.</summary>
-    public void MagnifyBy(double k) { if (Held) Magnify(Zoom * k); }
+    public void MagnifyBy(double k) { if (Held) Magnify(_tz * k * Side); }
 
     void LetGo()
     {
@@ -234,7 +244,7 @@ public sealed partial class ZoomCanvas : UserControl
                 if (Math.Abs(p.Position.X - _mouse.X) + Math.Abs(p.Position.Y - _mouse.Y) < 5) return;
                 Hold();   // who moves the mouse is not clicking
             }
-            if (p.Properties.IsLeftButtonPressed) { _mouse = p.Position; Magnify(Zoom); } else LetGo();   // another button is still down
+            if (p.Properties.IsLeftButtonPressed) { _mouse = p.Position; Magnify(_size); } else LetGo();   // another button is still down
         }
         Cursor();
     }
