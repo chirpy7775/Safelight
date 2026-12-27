@@ -294,7 +294,7 @@ public sealed partial class ShellView : UserControl
             if (d != null) { PreviewCanvas.SetImage(CanvasBitmap.CreateFromBytes(dev, d.Pixels, d.Width, d.Height, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized), d.Width, d.Height); m.Width = d.FullWidth; m.Height = d.FullHeight; }
             else if (thumb != null) { using var ms = new MemoryStream(thumb.Data); var b = await CanvasBitmap.LoadAsync(dev, ms.AsRandomAccessStream()); if (ct.IsCancellationRequested) return; PreviewCanvas.SetImage(b, (int)b.SizeInPixels.Width, (int)b.SizeInPixels.Height); }
             else PreviewCanvas.SetImage(null, 0, 0);
-            PreviewText.Text = (m.Width > 0 ? $"{m.Width} × {m.Height}  ·  " : "") + ViewerView.SizeText(m.Size) + $"  ·  {m.Modified:dd.MM.yyyy HH:mm}";
+            PreviewText.Text = (m.Width > 0 ? $"{m.Width} × {m.Height}  ·  " : "") + ViewerView.SizeText(m.Size) + $"  ·  {m.Date:dd.MM.yyyy HH:mm}";
         }
         catch (OperationCanceledException) { }
         catch { PreviewCanvas.SetImage(null, 0, 0); PreviewText.Text = m.Name; }
@@ -353,6 +353,7 @@ public sealed partial class ShellView : UserControl
         List<MediaItem> New(IEnumerable<MediaItem> l) => [.. l.Select(m => now.GetValueOrDefault(m.Path, m))];
         _lib.Renamed(now);
         _files = New(_files); _outside = New(_outside);
+            if (!m.Read && !m.Offline) await Task.Run(() => MetaReader.Fill(m), ct);
         Gallery.Renamed(now); FolderGrid.Renamed(now);
         if (_page == "Folders") _ = LoadFolder(false); else if (_page != "Settings") FillGallery(false);
     }

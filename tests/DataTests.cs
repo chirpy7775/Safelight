@@ -298,4 +298,26 @@ public class OtherTests : Files
     [InlineData("IMG_20230514_123456.jpg", "2023-05-14 12:34:56")] [InlineData("Screenshot_2023-05-14-12-34-56.png", "2023-05-14 12:34:56")]
     [InlineData("photo_2023-05-14.jpg", "2023-05-14 00:00:00")] [InlineData("DSC01234.jpg", null)] [InlineData("20231345.jpg", null)]
     public void DateFromTheName(string name, string? date) => Assert.Equal(date, MetaReader.DateFromName(name)?.ToString("yyyy-MM-dd HH:mm:ss"));
+
+    // The time inside is that in Greenwich. No date: the one inside is right, as it is on the clock of this computer
+    [Theory]
+    [InlineData("20240311_150847.mp4", "2024-03-11 12:10:14", 86, "2024-03-11 15:08:47")]   // the end of the recording, three hours to the east
+    [InlineData("20180501_063000.mp4", "2018-05-01 13:30:20", 20, "2018-05-01 06:30:00")]   // far in the west
+    [InlineData("VID_20200405_201500.mp4", "2022-02-03 18:00:00", 28, "2020-04-05 20:15:00")]   // converted later
+    [InlineData("20170810_131000.mp4", "2017-02-07 08:50:00", 37, null)]   // named later
+    [InlineData("PXL_20250103_145800145.mp4", "2025-01-03 14:59:31", 91, null)]   // Greenwich in the name
+    [InlineData("VID-20230514-WA0001.mp4", "2023-05-14 12:00:00", 9, null)] [InlineData("VID-20230514-WA0001.mp4", "2024-05-14 12:00:00", 9, "2023-05-14 00:00:00")]
+    [InlineData("Holiday.mp4", "2023-05-14 12:00:00", 9, null)]
+    public void DateOfAVideo(string name, string inside, int seconds, string? date)
+    {
+        var utc = DateTime.ParseExact(inside, "yyyy-MM-dd HH:mm:ss", null);
+        static byte[] Box(string type, params byte[][] parts) { var b = parts.SelectMany(p => p).ToArray(); return [.. Number(b.Length + 8), .. System.Text.Encoding.ASCII.GetBytes(type), .. b]; }
+        static byte[] Number(long n) => [(byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n];
+        var when = Number((long)(utc - new DateTime(1904, 1, 1)).TotalSeconds);
+        File.WriteAllBytes(At(name), [.. Box("ftyp", "mp42"u8.ToArray(), Number(512), "mp42"u8.ToArray()),
+            .. Box("moov", Box("mvhd", Number(0), when, when, Number(1000), Number(seconds * 1000), new byte[80]))]);
+        var m = MediaItem.FromFile(At(name))!;
+        MetaReader.Fill(m);
+        Assert.Equal(date ?? DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), m.Taken?.ToString("yyyy-MM-dd HH:mm:ss"));
+    }
 }

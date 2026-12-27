@@ -36,7 +36,7 @@ public static partial class MetaReader
     {
         var dirs = Read(m.Path);
         m.Read = true;
-        m.Taken = DateOf(dirs) ?? DateFromName(m.Name);
+        m.Taken = DateOf(dirs, m.Name) ?? DateFromName(m.Name);
         var (w, h) = SizeOf(dirs);
         if (w == 0 && !m.IsVideo)
         {
@@ -45,18 +45,33 @@ public static partial class MetaReader
         if (w > 0 && h > 0) { m.Width = w; m.Height = h; }
     }
 
-    static DateTime? DateOf(IReadOnlyList<MDirectory> dirs)
+    static DateTime? DateOf(IReadOnlyList<MDirectory> dirs, string name)
     {
         foreach (var tag in new[] { ExifDirectoryBase.TagDateTimeOriginal, ExifDirectoryBase.TagDateTimeDigitized })
             foreach (var d in dirs.OfType<ExifSubIfdDirectory>())
                 if (d.TryGetDateTime(tag, out var t) && Sane(t)) return t;
         foreach (var d in dirs.OfType<QuickTimeMetadataHeaderDirectory>())
             foreach (var t in d.Tags)
-                if (t.Name.Contains("Creation Date") && DateTimeOffset.TryParse(t.Description, CultureInfo.InvariantCulture, out var o) && Sane(o.LocalDateTime)) return o.LocalDateTime;
+                if (t.Name.Contains("Creation Date") && DateTimeOffset.TryParse(t.Description, CultureInfo.InvariantCulture, out var o) && Sane(o.LocalDateTime))
+                    return o.Offset == TimeSpan.Zero ? OfVideo(o.UtcDateTime, default, name) : o.DateTime;   // as on the clock of the phone, like in photos
         foreach (var d in dirs.OfType<QuickTimeMovieHeaderDirectory>())
             if (d.TryGetDateTime(QuickTimeMovieHeaderDirectory.TagCreated, out var t) && Sane(t))
-                return DateTime.SpecifyKind(t, DateTimeKind.Utc).ToLocalTime();
+                return OfVideo(t, d.GetObject(QuickTimeMovieHeaderDirectory.TagDuration) is TimeSpan span ? span : default, name);
         return null;
+    }
+
+    /// <summary>Videos have the time in Greenwich inside, without the place, but many phones write the time on their own clock into the name. And after a conversion
+    /// the date inside may be that of the conversion. So of two dates far from each other the earlier one is right.</summary>
+    /// <param name="inside">The start or the end of the recording: both are usual.</param>
+    internal static DateTime OfVideo(DateTime inside, TimeSpan length, string name)
+    {
+        var here = DateTime.SpecifyKind(inside, DateTimeKind.Utc).ToLocalTime();
+        if (DateFromName(name) is not { } n) return here;
+        if (n.TimeOfDay == TimeSpan.Zero) return n < here.Date.AddDays(-1) ? n : here;
+        TimeSpan zones = TimeSpan.FromHours(14.5), near = TimeSpan.FromMinutes(5);
+        if (n > inside + zones) return here;
+        // The Pixel names its files by the time in Greenwich too
+        return n > inside - length - near && n < inside + near ? here : n;
     }
 
     static bool Sane(DateTime t) => t.Year >= 1980 && t < DateTime.Now.AddDays(2);

@@ -513,7 +513,9 @@ public sealed partial class ViewerView : UserControl
             InfoList.Children.Add(p);
         }
         Add(Tr("File name"), m.Name);
-        Add(m.Taken != null ? Tr("Date taken") : Tr("Date modified"), m.Date.ToString("d MMMM yyyy, HH:mm", Culture));
+        static string When(DateTime d) => d.ToString("d MMMM yyyy, HH:mm", Culture);
+        if (m.Taken is { } taken) Add(Tr("Date taken"), When(taken));
+        if (m.Taken == null || When(m.Modified) != When(m.Taken.Value)) Add(Tr("Date modified"), When(m.Modified));
         if (m.Width > 0) Add(Tr("Size"), $"{m.Width} × {m.Height}  ·  {(double)m.Width * m.Height / 1e6:0.0} {Tr("MP")}  ·  {SizeText(m.Size)}"); else Add(Tr("Size"), SizeText(m.Size));
         foreach (var (l, v) in more)
             Add(l, v, l == Tr("Location") ? () => Shell.OpenUri("https://www.openstreetmap.org/?mlat=" + v.Replace(", ", "&mlon=") + "#map=15/" + v.Replace(", ", "/")) : null);
