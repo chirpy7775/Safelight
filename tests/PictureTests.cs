@@ -13,7 +13,15 @@ public abstract class Files : IDisposable
 {
     protected readonly string Dir = Directory.CreateTempSubdirectory("safelight-").FullName;
     protected string At(string name) => Path.Combine(Dir, name);
-    public virtual void Dispose() { try { Directory.Delete(Dir, true); } catch (IOException) { } GC.SuppressFinalize(this); }
+    public virtual void Dispose()
+    {
+        try
+        {
+            Directory.Delete(Dir, true);
+        }
+        catch (IOException) { }
+        GC.SuppressFinalize(this);
+    }
 
     /// <summary>Four coloured quarters: red, green / blue, white. Any turn or swap of colours is visible.</summary>
     protected static MagickImage Quarters(uint w, uint h)
@@ -31,7 +39,14 @@ public abstract class Files : IDisposable
     {
         var at = ((int)(d.Height * y) * d.Width + (int)(d.Width * x)) * 4;
         int b = d.Pixels[at], g = d.Pixels[at + 1], r = d.Pixels[at + 2];
-        return (r > 160, g > 160, b > 160) switch { (true, true, true) => "white", (true, false, false) => "red", (false, true, false) => "green", (false, false, true) => "blue", _ => $"{r},{g},{b}" };
+        return (r > 160, g > 160, b > 160) switch
+        {
+            (true, true, true) => "white",
+            (true, false, false) => "red",
+            (false, true, false) => "green",
+            (false, false, true) => "blue",
+            _ => $"{r},{g},{b}"
+        };
     }
     protected static string Corners(DecodedImage d) => string.Join(' ', Colour(d, .25, .25), Colour(d, .75, .25), Colour(d, .25, .75), Colour(d, .75, .75));
 }
@@ -67,8 +82,8 @@ public class PictureTests : Files
     {
         RawPicture.Write(At("a.dng"), 640, 480);
         using (var i = Quarters(400, 200))
-        foreach (var n in new[] { "a.jpg", "a.webp", "a.avif", "a.jxl", "a.psd", "a.jp2", "a.tga" })
-            i.Write(At(n));
+            foreach (var n in new[] { "a.jpg", "a.webp", "a.avif", "a.jxl", "a.psd", "a.jp2", "a.tga" })
+                i.Write(At(n));
         foreach (var f in Directory.GetFiles(Dir))
         {
             DecodedImage a = ImageLoader.Load(f, 300), b = ImageLoader.Load("picture" + Path.GetExtension(f), 300, file: File.ReadAllBytes(f));
@@ -82,7 +97,10 @@ public class PictureTests : Files
     public void OpensTheRawOfAnUnknownCamera()
     {
         byte[] Jpeg(uint w, uint h)
-        { using var i = Quarters(w, h); return i.ToByteArray(MagickFormat.Jpeg); }
+        {
+            using var i = Quarters(w, h);
+            return i.ToByteArray(MagickFormat.Jpeg);
+        }
         byte[] junk = [.. Enumerable.Range(0, 5000).Select(i => (byte)(i * 7))];
         byte[] lossless = [0xFF, 0xD8, 0xFF, 0xC3, 0, 14, 14, 0x20, 0, 0x30, 0, 2, 0, 0x11, 0, 1, 0x11, 0];   // the raw data itself
         File.WriteAllBytes(At("a.arw"), [.. "II*\0"u8, .. junk, .. Jpeg(160, 120), .. junk, .. Jpeg(1200, 900), .. junk, .. Jpeg(2400, 1800), .. lossless, .. junk]);
@@ -138,7 +156,12 @@ public class PictureTests : Files
     byte[] WithExif(string name, bool le, int more = 0)
     {
         byte[] N(int v, int size)
-        { var r = new byte[size]; for (var i = 0; i < size; i++) r[le ? i : size - 1 - i] = (byte)(v >> 8 * i); return r; }
+        {
+            var r = new byte[size];
+            for (var i = 0; i < size; i++)
+                r[le ? i : size - 1 - i] = (byte)(v >> 8 * i);
+            return r;
+        }
         byte[] Tag(int id, int type, int count, int value) => [.. N(id, 2), .. N(type, 2), .. N(count, 4), .. type == 3 ? (byte[])[.. N(value, 2), 0, 0] : N(value, 4)];
         // header 8, main list 8..50, details 50..68, list of the preview 68..86, texts from 86
         byte[] tiff = [.. le ? "II"u8 : "MM"u8, .. N(42, 2), .. N(8, 4),
@@ -148,7 +171,10 @@ public class PictureTests : Files
             .. "Testmaker\0"u8, .. "Programme\0"u8, .. "2020:05:14 12:34:56\0"u8, 7, .. new byte[more]];
         byte[] plain;
         using (var i = Quarters(400, 200))
-        { i.Strip(); plain = i.ToByteArray(MagickFormat.Jpeg); }
+        {
+            i.Strip();
+            plain = i.ToByteArray(MagickFormat.Jpeg);
+        }
         var size = tiff.Length + 8;
         byte[] b = [0xFF, 0xD8, 0xFF, 0xE1, (byte)(size >> 8), (byte)size, .. "Exif\0\0"u8, .. tiff, .. plain[2..]];
         File.WriteAllBytes(At(name), b);
@@ -198,7 +224,10 @@ public class PictureTests : Files
             Assert.Empty(Directory.GetFiles(Dir, "*.safelight-tmp"));
         }
         using (var i = Quarters(40, 20))
-        { i.Write(At("a.png")); i.Write(At("locked.jpg")); }
+        {
+            i.Write(At("a.png"));
+            i.Write(At("locked.jpg"));
+        }
         Not(Turned.Format, "a.png");
         File.Copy(At("a.png"), At("in truth a png.jpg"));
         Not(Turned.Format, "in truth a png.jpg");
@@ -206,7 +235,9 @@ public class PictureTests : Files
         WithExif("protected.jpg", true);
         File.SetAttributes(At("protected.jpg"), FileAttributes.ReadOnly);
         try
-        { Not(Turned.ReadOnly, "protected.jpg"); }
+        {
+            Not(Turned.ReadOnly, "protected.jpg");
+        }
         finally { File.SetAttributes(At("protected.jpg"), FileAttributes.Normal); }
 
         WithExif("full.jpg", true, 65535 - 8 - 127);
@@ -309,7 +340,10 @@ public class PictureTests : Files
             c.Write(At("long.webp"));
         }
         long Used()
-        { using var p = Process.GetCurrentProcess(); return p.PrivateMemorySize64; }
+        {
+            using var p = Process.GetCurrentProcess();
+            return p.PrivateMemorySize64;
+        }
         var before = Used();
         using var a = Animator.TryOpen(At("long.webp"));
         for (var i = 0; i < 45; i++)

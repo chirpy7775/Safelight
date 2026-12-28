@@ -34,7 +34,11 @@ public sealed partial class FolderTree : UserControl
         InitializeComponent();
         Tree.LayoutUpdated += WheelInTree;
         // When less of the tree is to be seen, the chosen folder stays in sight, unless it was scrolled away
-        SizeChanged += (_, _) => { if (Tree.SelectedNode is { } n && Inner<ListViewBase>(Tree) is { } l && l.ContainerFromItem(n) != null) l.ScrollIntoView(n); };
+        SizeChanged += (_, _) =>
+        {
+            if (Tree.SelectedNode is { } n && Inner<ListViewBase>(Tree) is { } l && l.ContainerFromItem(n) != null)
+                l.ScrollIntoView(n);
+        };
         BuildRoots();
     }
 
@@ -75,7 +79,10 @@ public sealed partial class FolderTree : UserControl
     {
         // Also the old one with the same letter: it can be another disk now
         if (RootOf(path) is { } old)
-        { _select++; Tree.RootNodes.Remove(old); }
+        {
+            _select++;
+            Tree.RootNodes.Remove(old);
+        }
         return there && Place.Drive(new(path)) is var p ? Add(p, p.Order, true) : Task.CompletedTask;
     }
 
@@ -140,7 +147,10 @@ public sealed partial class FolderTree : UserControl
             node = next;
         }
         if (node == null)
-        { Tree.SelectedNode = null; return; }
+        {
+            Tree.SelectedNode = null;
+            return;
+        }
         Tree.SelectedNode = node;
         _ = ScrollTree(node);
     }

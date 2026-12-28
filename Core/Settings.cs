@@ -3,10 +3,16 @@ using System.Text.Json.Serialization;
 
 namespace Safelight.Core;
 
-public enum SortBy { Name, Date, Size, Type }
+public enum SortBy
+{
+    Name, Date, Size, Type
+}
 
 /// <summary>What the sidebar of the viewer shows: only the folders, also the files inside of them, or the files below all folders.</summary>
-public enum SideShows { OnlyFolders, FilesInside, FilesBelow }
+public enum SideShows
+{
+    OnlyFolders, FilesInside, FilesBelow
+}
 
 public sealed class Settings
 {
@@ -15,39 +21,78 @@ public sealed class Settings
     /// <summary>The wheel over the picture goes to the next file, with Ctrl it zooms. False: the other way round.</summary>
     public bool WheelFlips { get; set; } = true;
     public bool ShowFilmstrip { get; set; } = true;
-    public bool ShowInfo { get; set; }
+    public bool ShowInfo
+    {
+        get; set;
+    }
     public bool AutoplayVideo { get; set; } = true;
-    public bool LoopVideo { get; set; }
+    public bool LoopVideo
+    {
+        get; set;
+    }
     /// <summary>The graphics card decodes the videos. Goes off by itself after a crash, see VideoCrash.</summary>
     public bool VideoOnCard { get; set; } = true;
     public bool ConfirmDelete { get; set; } = true;
-    public bool Mosaic { get; set; }
+    public bool Mosaic
+    {
+        get; set;
+    }
     public double Volume { get; set; } = 80;
-    public bool Muted { get; set; }
+    public bool Muted
+    {
+        get; set;
+    }
     public double GalleryTile { get; set; } = 168;
     public double FolderTile { get; set; } = 168;
     public SortBy FolderSort { get; set; } = SortBy.Name;
-    public bool FolderSortDesc { get; set; }
+    public bool FolderSortDesc
+    {
+        get; set;
+    }
     /// <summary>Lines with the date and the size instead of tiles.</summary>
-    public bool FolderList { get; set; }
+    public bool FolderList
+    {
+        get; set;
+    }
     public bool FolderPreview { get; set; } = true;
     public double TreeWidth { get; set; } = 280;
     /// <summary>The sidebar of the viewer: is it open, its width, the part of the height that the folders have, and the size of the tiles.</summary>
-    public bool ShowSidebar { get; set; }
+    public bool ShowSidebar
+    {
+        get; set;
+    }
     public double SideWidth { get; set; } = 280;
     public double SideFolders { get; set; } = 0.4;
     public double SideTile { get; set; } = 110;
-    public SideShows SideShows { get; set; }
+    public SideShows SideShows
+    {
+        get; set;
+    }
     /// <summary>The height of a file in the tree.</summary>
     public double SideRow { get; set; } = 36;
     public string RenameTemplate { get; set; } = BatchRename.ByDate;
-    public NewExtension RenameExtension { get; set; }
-    public string? LastFolder { get; set; }
+    public NewExtension RenameExtension
+    {
+        get; set;
+    }
+    public string? LastFolder
+    {
+        get; set;
+    }
     public string StartPage { get; set; } = "Gallery";
-    public List<string>? Sources { get; set; }
+    public List<string>? Sources
+    {
+        get; set;
+    }
     public HashSet<string> Favorites { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    public int[]? Window { get; set; }
-    public bool Maximized { get; set; }
+    public int[]? Window
+    {
+        get; set;
+    }
+    public bool Maximized
+    {
+        get; set;
+    }
 
     [JsonIgnore] public static Settings Current { get; } = Load(Paths.Settings);
     [JsonIgnore] public IReadOnlyList<string> EffectiveSources => Sources ?? DefaultSources;
@@ -115,7 +160,10 @@ public sealed class Settings
                     if (attempt < 10)
                         File.Move(tmp, _file, true);
                     else
-                    { File.WriteAllBytes(_file, File.ReadAllBytes(tmp)); File.Delete(tmp); }
+                    {
+                        File.WriteAllBytes(_file, File.ReadAllBytes(tmp));
+                        File.Delete(tmp);
+                    }
                     break;
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 15) { Thread.Sleep(50); }
@@ -130,7 +178,10 @@ public sealed class Settings
         var inside = from.TrimEnd('\\') + "\\";
         var moved = Favorites.Where(p => string.Equals(p, from, StringComparison.OrdinalIgnoreCase) || p.StartsWith(inside, StringComparison.OrdinalIgnoreCase)).ToList();
         foreach (var p in moved)
-        { Favorites.Remove(p); Favorites.Add(to.TrimEnd('\\') + p[(inside.Length - 1)..]); }
+        {
+            Favorites.Remove(p);
+            Favorites.Add(to.TrimEnd('\\') + p[(inside.Length - 1)..]);
+        }
         return moved.Count > 0;
     }
 

@@ -6,7 +6,10 @@ using Microsoft.UI.Xaml.Media.Imaging;
 namespace Safelight.Core;
 
 /// <summary>A small one is made from the usual one and is only in the memory.</summary>
-public enum ThumbSize { Small, Usual, Large }
+public enum ThumbSize
+{
+    Small, Usual, Large
+}
 
 /// <summary>Thumbnails: memory, then database, then decoding. Latest requests go first,
 /// so what is on screen now is served before what has been scrolled past.</summary>
@@ -16,7 +19,13 @@ public static class ThumbService
     const int SmallSide = 144, Side = 288, LargeSide = 640;
     const long Keep = 320 << 20;
 
-    sealed record Job(MediaItem Item, long Key, bool Large, TaskCompletionSource<Thumb?> Tcs, CancellationToken Ct) { public bool Ahead { get; set; } }
+    sealed record Job(MediaItem Item, long Key, bool Large, TaskCompletionSource<Thumb?> Tcs, CancellationToken Ct)
+    {
+        public bool Ahead
+        {
+            get; set;
+        }
+    }
 
     sealed record Entry(long key, BitmapImage img, int W, int H, double Dur, long Bytes);
 
@@ -25,8 +34,19 @@ public static class ThumbService
         readonly LinkedList<Job> _l = [];
         readonly Dictionary<CancellationToken, LinkedListNode<Job>> _of = [];   // who asked
         readonly SemaphoreSlim _s = new(0);
-        public void Push(Job j) { lock (_l) Add(_of[j.Ct] = new(j)); _s.Release(); }
-        void Add(LinkedListNode<Job> n) { if (n.Value.Ahead) _l.AddLast(n); else _l.AddFirst(n); }
+        public void Push(Job j)
+        {
+            lock (_l)
+                Add(_of[j.Ct] = new(j));
+            _s.Release();
+        }
+        void Add(LinkedListNode<Job> n)
+        {
+            if (n.Value.Ahead)
+                _l.AddLast(n);
+            else
+                _l.AddFirst(n);
+        }
         public Job Pop()
         {
             _s.Wait();
@@ -39,7 +59,16 @@ public static class ThumbService
                 return n.Value;
             }
         }
-        public void Move(CancellationToken ct, bool ahead) { lock (_l) if (_of.TryGetValue(ct, out var n)) { _l.Remove(n); n.Value.Ahead = ahead; Add(n); } }
+        public void Move(CancellationToken ct, bool ahead)
+        {
+            lock (_l)
+                if (_of.TryGetValue(ct, out var n))
+                {
+                    _l.Remove(n);
+                    n.Value.Ahead = ahead;
+                    Add(n);
+                }
+        }
     }
 
     static readonly Lifo Images = new(), Videos = new();
@@ -62,13 +91,18 @@ public static class ThumbService
         _ui = DispatcherQueue.GetForCurrentThread();
         for (var i = 0; i < Math.Clamp(Environment.ProcessorCount / 2, 2, 8); i++)
             Run(() => Work(Images, null), "thumb");
-        // The player library is large: it is loaded only when there is a video
-        Run(() => Work(Videos, new(() =>
+        for (var i = 0; i < Math.Clamp(Environment.ProcessorCount / 4, 2, 4); i++)
+            Run(() => Work(Videos, new(NewThumbnailer)), "video thumb");
+    }
+
+    /// <summary>The player library is large: it is loaded only when there is a video.</summary>
+    static VideoThumbnailer? NewThumbnailer()
+    {
+        try
         {
-            try
-            { return new(); }
-            catch (Exception e) { Paths.LogError("mpv", e); return null; }
-        })), "video thumb");
+            return new();
+        }
+        catch (Exception e) { Paths.LogError("mpv", e); return null; }
     }
 
     static void Run(ThreadStart a, string name) =>
@@ -88,14 +122,17 @@ public static class ThumbService
                 if (t == null && !j.Item.Offline)
                 {
                     if (j.Item.IsVideo && q == Images)
-                    { Videos.Push(j); continue; }
+                    {
+                        Videos.Push(j);
+                        continue;
+                    }
                     t = j.Item.IsVideo ? MakeVideo(j.Item, video, j.Large ? LargeSide : Side) : MakeImage(j.Item, j.Large ? LargeSide : Side);
                     if (t != null)
                         Cache.PutThumb(j.Key, t);
                 }
                 if (t == null)
-                lock (Bad)
-                    Bad.Add(j.Key);
+                    lock (Bad)
+                        Bad.Add(j.Key);
                 Answer(j, t);
             }
             catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { Answer(j, null); }
@@ -148,12 +185,19 @@ public static class ThumbService
 
     static Thumb? MakeVideo(MediaItem m, Lazy<VideoThumbnailer?>? v, int side)
     {
-        if (v?.Value?.Grab(m.Path, side) is not { } g)
+        if (v?.Value?.Grab(m.Path, side) is not { } frame)
             return null;
-        return new Thumb(ImageLoader.Encode(g.px, g.w, g.h), g.fw, g.fh, g.dur);
+        var p = frame.Picture;
+        return new Thumb(ImageLoader.Encode(p.Pixels, p.Width, p.Height), p.FullWidth, p.FullHeight, frame.Duration);
     }
 
-    static void Describe(MediaItem m, int w, int h, double dur) { m.Width = w; m.Height = h; if (dur > 0) m.Duration = dur; }
+    static void Describe(MediaItem m, int w, int h, double dur)
+    {
+        m.Width = w;
+        m.Height = h;
+        if (dur > 0)
+            m.Duration = dur;
+    }
 
     /// <summary>From memory only, to avoid flicker while scrolling back.</summary>
     public static BitmapImage? Peek(MediaItem m, ThumbSize size = ThumbSize.Usual)
@@ -178,8 +222,8 @@ public static class ThumbService
         var large = size == ThumbSize.Large;
         var key = Key(m, large);
         lock (Bad)
-        if (Bad.Contains(key))
-            return null;
+            if (Bad.Contains(key))
+                return null;
         Start();
         var tcs = new TaskCompletionSource<Thumb?>();   // answered on this thread
         Images.Push(new Job(m, key, large, tcs, ct) { Ahead = ahead });
@@ -192,7 +236,12 @@ public static class ThumbService
         var img = new BitmapImage();
         // Sharp on its shorter side. A panorama is low enough as it is
         if (size == ThumbSize.Small && Math.Max(t.Width, t.Height) < 2 * Math.Min(t.Width, t.Height))
-        { if (t.Width > t.Height) img.DecodePixelHeight = SmallSide; else img.DecodePixelWidth = SmallSide; }
+        {
+            if (t.Width > t.Height)
+                img.DecodePixelHeight = SmallSide;
+            else
+                img.DecodePixelWidth = SmallSide;
+        }
         using (var ms = new MemoryStream(t.Data))
             await img.SetSourceAsync(ms.AsRandomAccessStream());
         key = InMemory(m, size);
@@ -201,16 +250,30 @@ public static class ThumbService
             var bytes = (long)img.PixelWidth * img.PixelHeight * 4;
             Map[key] = Lru.AddFirst(new Entry(key, img, t.Width, t.Height, t.Duration, bytes));
             for (_bytes += bytes; _bytes > Keep && Lru.Count > 1; Lru.RemoveLast())
-            { _bytes -= Lru.Last!.Value.Bytes; Map.Remove(Lru.Last.Value.key); }
+            {
+                _bytes -= Lru.Last!.Value.Bytes;
+                Map.Remove(Lru.Last.Value.key);
+            }
         }
         return img;
     }
 
     /// <summary>What was asked for has come into sight, or has gone out of it.</summary>
     /// <param name="ct">It was asked for with this.</param>
-    public static void Move(CancellationToken ct, bool ahead) { Images.Move(ct, ahead); Videos.Move(ct, ahead); }
+    public static void Move(CancellationToken ct, bool ahead)
+    {
+        Images.Move(ct, ahead);
+        Videos.Move(ct, ahead);
+    }
 
-    public static void Reset() { Map.Clear(); Lru.Clear(); _bytes = 0; lock (Bad) Bad.Clear(); }
+    public static void Reset()
+    {
+        Map.Clear();
+        Lru.Clear();
+        _bytes = 0;
+        lock (Bad)
+            Bad.Clear();
+    }
 }
 
 /// <summary>Memory shared by several threads. Who asks for too much waits for the others; who asks for more than there is works alone.</summary>
@@ -218,6 +281,21 @@ public sealed class Room(long size)
 {
     readonly object _lock = new();
     long _used;
-    public void Take(long n) { lock (_lock) { while (_used > 0 && _used + n > size) Monitor.Wait(_lock); _used += n; } }
-    public void Free(long n) { lock (_lock) { _used -= n; Monitor.PulseAll(_lock); } }
+    public void Take(long n)
+    {
+        lock (_lock)
+        {
+            while (_used > 0 && _used + n > size)
+                Monitor.Wait(_lock);
+            _used += n;
+        }
+    }
+    public void Free(long n)
+    {
+        lock (_lock)
+        {
+            _used -= n;
+            Monitor.PulseAll(_lock);
+        }
+    }
 }

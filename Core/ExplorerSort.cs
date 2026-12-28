@@ -18,11 +18,21 @@ public static unsafe class ExplorerSort
         IPersistFolder2 = new("1ac3d9f0-175c-11d1-95be-00609797ea4f");
     static readonly Guid Storage = new("b725f130-47ef-101a-a5f1-02608c9eebac"), ItemDate = new("f7db74b4-4287-4103-afba-f1b13dcd75cf"), Photo = new("14b81da1-0135-4d31-96d9-6cbfc9671a99");
 
-    struct Variant { public long Type, Value, More; }   // type 3 is a 32-bit number
-    struct SortColumn { public Guid Set; public uint Id; public int Direction; }
+    struct Variant
+    {
+        public long Type, Value, More;
+    }   // type 3 is a 32-bit number
+    struct SortColumn
+    {
+        public Guid Set; public uint Id; public int Direction;
+    }
 
     static void** V(nint p) => *(void***)p;
-    static void Free(nint p) { if (p != 0) Marshal.Release(p); }
+    static void Free(nint p)
+    {
+        if (p != 0)
+            Marshal.Release(p);
+    }
 
     public static (SortBy by, bool desc)? For(string folder) => Read(folder.TrimEnd('\\')).TryGetValue(folder.TrimEnd('\\'), out var s) ? s : null;
 
@@ -33,7 +43,17 @@ public static unsafe class ExplorerSort
     static Dictionary<string, (SortBy, bool)> Read(string? only)
     {
         var found = new Dictionary<string, (SortBy, bool)>(StringComparer.OrdinalIgnoreCase);
-        var t = new Thread(() => { try { Find(only, found); } catch { } }) { IsBackground = true };
+        var t = new Thread(() =>
+        {
+            try
+            {
+                Find(only, found);
+            }
+            catch { }
+        })
+        {
+            IsBackground = true
+        };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
         // An Explorer window that hangs must not hold the viewer
@@ -52,10 +72,17 @@ public static unsafe class ExplorerSort
             for (var i = 0; i < n; i++)
             {
                 nint w = 0;
-                if (((delegate* unmanaged<nint, Variant, nint*, int>)V(all)[8])(all, new() { Type = 3, Value = i }, &w) != 0 || w == 0)
+                if (((delegate* unmanaged<nint, Variant, nint*, int>)V(all)[8])(all, new()
+                {
+                    Type = 3,
+                    Value = i
+                }, &w) != 0 || w == 0)
                     continue;
                 try
-                { if (Window(w, only) is { } r && found.TryAdd(r.folder, r.sort) && only != null) return; }
+                {
+                    if (Window(w, only) is { } r && found.TryAdd(r.folder, r.sort) && only != null)
+                        return;
+                }
                 finally { Free(w); }
             }
         }
@@ -93,7 +120,14 @@ public static unsafe class ExplorerSort
             if (((delegate* unmanaged<nint, SortColumn*, int, int>)V(fv)[28])(fv, many, count) < 0)
                 return null;
             var c = many[0];
-            SortBy? by = c.Set == Storage ? c.Id switch { 10 => SortBy.Name, 12 => SortBy.Size, 4 => SortBy.Type, 14 or 15 => SortBy.Date, _ => null }
+            SortBy? by = c.Set == Storage ? c.Id switch
+            {
+                10 => SortBy.Name,
+                12 => SortBy.Size,
+                4 => SortBy.Type,
+                14 or 15 => SortBy.Date,
+                _ => null
+            }
                 : c.Set == ItemDate && c.Id == 100 || c.Set == Photo && c.Id == 36867 ? SortBy.Date : null;
             return by is { } b ? (folder, (b, c.Direction < 0)) : null;
         }

@@ -15,7 +15,14 @@ public class RenameTests : Files
         return Names(BatchRename.Plan(all, template, start, ext, BatchRename.Names(all)));
     }
 
-    void Put(params string[] names) { foreach (var n in names) { Directory.CreateDirectory(Path.GetDirectoryName(At(n))!); File.WriteAllText(At(n), n); } }
+    void Put(params string[] names)
+    {
+        foreach (var n in names)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(At(n))!);
+            File.WriteAllText(At(n), n);
+        }
+    }
     /// <summary>What is in the folder, with the text of every file: its first name.</summary>
     string[] There => [.. Directory.GetFiles(Dir).Select(p => $"{Path.GetFileName(p)}={File.ReadAllText(p)}").Order(StringComparer.Ordinal)];
     (string, string) To(string from, string to) => (At(from), At(to));
@@ -52,11 +59,12 @@ public class RenameTests : Files
     {
         Assert.Equal((Shot, DateFrom.Picture), BatchRename.DateOf(Item("a.jpg", Shot)));
         Assert.Equal((Written, DateFrom.File), BatchRename.DateOf(Item("a.jpg")));
+        // The date inside always goes before the one in the name
+        Assert.Equal((Shot, DateFrom.Picture), BatchRename.DateOf(Item("20200101_000000.jpg", Shot)));
+        Assert.Equal((new(2020, 1, 2, 3, 4, 5), DateFrom.Name), BatchRename.DateOf(Item("Screenshot_2020-01-02-03-04-05.png")));
         // Only the day is in the name. The time is taken from the file when it was written on the same day
-        Assert.Equal((Shot.Date, DateFrom.Name), BatchRename.DateOf(Item("IMG-20250920-WA0001.jpg", Shot.Date)));
-        Assert.Equal((Written, DateFrom.Name), BatchRename.DateOf(Item("IMG-20251001-WA0001.jpg", Written.Date)));
-        // Taken at midnight, and the camera says so itself
-        Assert.Equal((Shot.Date, DateFrom.Picture), BatchRename.DateOf(Item("a.jpg", Shot.Date)));
+        Assert.Equal((Shot.Date, DateFrom.Name), BatchRename.DateOf(Item("IMG-20250920-WA0001.jpg")));
+        Assert.Equal((Written, DateFrom.Name), BatchRename.DateOf(Item("IMG-20251001-WA0001.jpg")));
     }
 
     [Fact]
@@ -74,18 +82,6 @@ public class RenameTests : Files
         Put("20250920_193800.jpg", "20250920_193800_2.jpg", "20250920_193800_3.jpg", "new.jpg");
         string[] names = ["20250920_193800_3.jpg", "new.jpg", "20250920_193800_2.jpg", "20250920_193800.jpg"];
         Assert.Equal(["20250920_193800_3.jpg", "20250920_193800_4.jpg", "20250920_193800_2.jpg", "20250920_193800.jpg"], Plan(BatchRename.ByDate, names.Select(n => Item(n, Shot))));
-    }
-
-    [Fact]
-    public void ADateFromTheOldNameIsLookedUpAgain()
-    {
-        // Only the day was in the name, now the time is there too
-        File.WriteAllText(At("20251001_080509.jpg"), "");
-        var m = Item("IMG-20251001-WA0001.jpg", Written.Date).At(At("20251001_080509.jpg"));
-        Assert.False(m.Read);
-        MetaReader.Fill(m);
-        Assert.Equal((Written, DateFrom.Picture), BatchRename.DateOf(m));
-        Assert.True(Item("DSC_001.jpg", Shot).At(At("a.jpg")).Read);
     }
 
     [Fact]
@@ -142,7 +138,11 @@ public class RenameTests : Files
     {
         Put("a.jpg");
         var held = File.Open(At("a.jpg"), FileMode.Open, FileAccess.Read, FileShare.Read);
-        new Thread(() => { Thread.Sleep(400); held.Dispose(); }).Start();
+        new Thread(() =>
+        {
+            Thread.Sleep(400);
+            held.Dispose();
+        }).Start();
         Assert.Single((await Task.Run(() => BatchRename.Run([To("a.jpg", "b.jpg")]))).done);
     }
 
@@ -164,7 +164,16 @@ public class RenamedInTheCache : Files
     [Fact]
     public void RecordsAndThumbnailsGoAlong()
     {
-        MediaItem Item(string name, int size) => new() { Path = At(name), Size = size, Modified = new(2024, 1, 2, 3, 4, 5), Width = size, Height = 30, Taken = new(2020, 5, 6), Read = true };
+        MediaItem Item(string name, int size) => new()
+        {
+            Path = At(name),
+            Size = size,
+            Modified = new(2024, 1, 2, 3, 4, 5),
+            Width = size,
+            Height = 30,
+            Taken = new(2020, 5, 6),
+            Read = true
+        };
         MediaItem a = Item("a.jpg", 5), b = Item("b.jpg", 6), b1 = a.At(At("b.jpg")), a1 = b.At(At("a.jpg"));
         Cache.PutMeta([a, b]);
         Cache.PutThumb(ThumbService.Key(a, false), new([1], 10, 20, 0));

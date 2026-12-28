@@ -17,7 +17,8 @@ sealed class MediaCell
 {
     public readonly UserControl Root = new() { IsTabStop = false, CanDrag = true };
     readonly Grid _all = new() { Background = White(0) };
-    readonly Border _box = new(), _picture = new() { Opacity = 0 };
+    // Only the ground takes the mouse. If the parts did, two clicks on different ones, or on one that has just changed, would not be a double click
+    readonly Border _box = new() { IsHitTestVisible = false }, _picture = new() { Opacity = 0 };
     readonly ImageBrush _brush = new() { Stretch = Stretch.UniformToFill };
     readonly ToolTip _tip = new();
     readonly bool _line, _plain;
@@ -33,12 +34,24 @@ sealed class MediaCell
     CancellationTokenSource? _cts;
     bool _shown, _asked, _ahead, _over, _selected, _current, _resting;
 
-    public MediaItem? Item { get; private set; }
-    public int Index { get; set; }
+    public MediaItem? Item
+    {
+        get; private set;
+    }
+    public int Index
+    {
+        get; set;
+    }
     /// <summary>Of the layout this tile has its place from.</summary>
-    public int Version { get; set; }
+    public int Version
+    {
+        get; set;
+    }
     /// <summary>The mouse is here. It is shown when there is time for it.</summary>
-    public bool Over { get; set; }
+    public bool Over
+    {
+        get; set;
+    }
     public event Action<MediaCell, bool>? Checked;
 
     /// <param name="line">A line of the list, not a tile.</param>
@@ -57,9 +70,16 @@ sealed class MediaCell
         {
             SetColumns(_all, 1000);
             Grid.SetColumn(_box, 1);
-            _name = new() { FontSize = 13, Margin = new(4, 0, 30, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            _name = new()
+            {
+                IsHitTestVisible = false,
+                FontSize = 13,
+                Margin = new(4, 0, 30, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
             Grid.SetColumn(_name, 2);
-            _more = [new(), new(), new()];
+            _more = [new() { IsHitTestVisible = false }, new() { IsHitTestVisible = false }, new() { IsHitTestVisible = false }];
             for (var i = 0; i < 3; i++)
             {
                 _more[i].Style = App.Look("Label");
@@ -74,6 +94,7 @@ sealed class MediaCell
         else if (caption > 0)
             _name = new()
             {
+                IsHitTestVisible = false,
                 FontSize = 12,
                 Margin = new(4, 0, 4, 0),
                 Height = caption,
@@ -98,12 +119,19 @@ sealed class MediaCell
     T Add<T>(T e, int column = 0, int span = 1) where T : FrameworkElement
     {
         if (_line)
-        { Grid.SetColumn(e, column); Grid.SetColumnSpan(e, span); }
+        {
+            Grid.SetColumn(e, column);
+            Grid.SetColumnSpan(e, span);
+        }
         _all.Children.Add(e);
         return e;
     }
 
-    static void See(UIElement? e, bool on) { if (e != null) e.Opacity = on ? 1 : 0; }
+    static void See(UIElement? e, bool on)
+    {
+        if (e != null)
+            e.Opacity = on ? 1 : 0;
+    }
 
     /// <summary>The columns of the list: the check box, the picture, the name, the date, the type and the size. In a narrow window some go away, the name stays.</summary>
     public static void SetColumns(Grid g, double width)
@@ -162,7 +190,10 @@ sealed class MediaCell
         Item = null;
         Over = false;
         if (_shown)
-        { _shown = false; _picture.Opacity = 0; }
+        {
+            _shown = false;
+            _picture.Opacity = 0;
+        }
         See(_icon, false);
         See(_heart, false);
         See(_badge, false);
@@ -174,7 +205,14 @@ sealed class MediaCell
         Visual();
     }
 
-    public void Cancel() { _cts?.Cancel(); _cts = null; _asked = false; }
+    /// <summary>The picture is being made.</summary>
+    public bool Loading => _cts != null;
+    public void Cancel()
+    {
+        _cts?.Cancel();
+        _cts = null;
+        _asked = false;
+    }
 
     // ---- file ----
 
@@ -190,7 +228,10 @@ sealed class MediaCell
                 _name.Text = m.Name;
             _box.Style = m.IsFolder ? null : Blank;
             if (m.IsFolder)
-            { Icon("\uE8D5"); FolderSize(); }
+            {
+                Icon("\uE8D5");
+                FolderSize();
+            }
         }
         Sharpen(pixels);
         if (!_shown && _cts == null)
@@ -224,12 +265,23 @@ sealed class MediaCell
         _icon ??= Add(new FontIcon { IsHitTestVisible = false, Margin = Above(0) }, 1);
         _icon.Glyph = glyph;
         if (Item?.IsFolder == true)
-        { _icon.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 248, 202, 78)); _icon.Opacity = 1; }
+        {
+            _icon.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 248, 202, 78));
+            _icon.Opacity = 1;
+        }
         else
-        { _icon.ClearValue(IconElement.ForegroundProperty); _icon.Opacity = 0.4; _icon.FontSize = _line ? 18 : 28; }
+        {
+            _icon.ClearValue(IconElement.ForegroundProperty);
+            _icon.Opacity = 0.4;
+            _icon.FontSize = _line ? 18 : 28;
+        }
     }
 
-    void FolderSize() { if (_icon != null) _icon.FontSize = _line ? 18 : Math.Clamp(_at.Width * 0.55, 28, 160); }
+    void FolderSize()
+    {
+        if (_icon != null)
+            _icon.FontSize = _line ? 18 : Math.Clamp(_at.Width * 0.55, 28, 160);
+    }
 
     void Badges()
     {
@@ -279,7 +331,12 @@ sealed class MediaCell
             return true;
         }
         if (ThumbService.Peek(m, _size) is { } img)
-        { Show(img); _asked = true; Badges(); return true; }   // now the duration is known
+        {
+            Show(img);
+            _asked = true;
+            Badges();
+            return true;
+        }   // now the duration is known
         // Until the sharp one is ready
         if (!_shown && ThumbService.Near(m) is { } other)
             Show(other);
@@ -390,7 +447,6 @@ sealed class MediaCell
             _check.Click += (_, _) => Checked?.Invoke(this, _check.IsChecked == true);
             // A tap on the box must not also open the photo.
             _check.Tapped += (_, e) => e.Handled = true;
-            _check.DoubleTapped += (_, e) => e.Handled = true;
         }
         _check.IsChecked = _selected;
         _check.Visibility = Item != null && (_over || _selected) ? Visibility.Visible : Visibility.Collapsed;

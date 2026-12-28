@@ -54,7 +54,7 @@
 
     <Grid x:Name="StripRow" Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,Auto">
     <ScrollViewer x:Name="StripScroll" Height="76" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" IsTabStop="False">
-      <ItemsRepeater x:Name="Strip" VerticalAlignment="Center"><ItemsRepeater.Layout><StackLayout Orientation="Horizontal" Spacing="4" /></ItemsRepeater.Layout></ItemsRepeater>
+      <ItemsRepeater x:Name="Strip" VerticalAlignment="Center" HorizontalCacheLength="0.5"><ItemsRepeater.Layout><StackLayout Orientation="Horizontal" Spacing="4" /></ItemsRepeater.Layout></ItemsRepeater>
     </ScrollViewer>
       <Button Grid.Column="1" Style="{StaticResource IconButton}" Click="HideStrip_Click" Margin="4,0,8,0" VerticalAlignment="Center" ToolTipService.ToolTip="{c:T S='Hide filmstrip (F)'}" AutomationProperties.Name="{c:T S='Hide filmstrip (F)'}"><FontIcon Glyph="&#xE70D;" FontSize="14" /></Button>
     </Grid>

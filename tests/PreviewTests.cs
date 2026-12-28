@@ -11,15 +11,28 @@ namespace Safelight.Tests;
 public class PreviewTests(ITestOutputHelper output) : Files
 {
     [ComImport, Guid("00000001-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IClassFactory { [return: MarshalAs(UnmanagedType.IUnknown)] object CreateInstance([MarshalAs(UnmanagedType.IUnknown)] object? outer, in Guid id); void LockServer(bool on); }
+    interface IClassFactory
+    {
+        [return: MarshalAs(UnmanagedType.IUnknown)] object CreateInstance([MarshalAs(UnmanagedType.IUnknown)] object? outer, in Guid id); void LockServer(bool on);
+    }
     [ComImport, Guid("b824b49d-22ac-4161-ac8a-9916e8fa3f7f"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IInitializeWithStream { void Initialize(IStream s, uint mode); }
+    interface IInitializeWithStream
+    {
+        void Initialize(IStream s, uint mode);
+    }
     [ComImport, Guid("e357fccd-a995-4576-b01f-234630154e96"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IThumbnailProvider { [PreserveSig] int GetThumbnail(uint side, out nint bitmap, out int alpha); }
+    interface IThumbnailProvider
+    {
+        [PreserveSig] int GetThumbnail(uint side, out nint bitmap, out int alpha);
+    }
 
     delegate int GetClassObject(in Guid cls, in Guid id, [MarshalAs(UnmanagedType.IUnknown)] out object o);
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern IStream SHCreateStreamOnFileEx(string file, uint mode, uint attributes, bool create, IStream? template);
-    [StructLayout(LayoutKind.Sequential)] struct Bitmap { public int Type, Width, Height, Stride; public ushort Planes, Bits; public nint Data; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Bitmap
+    {
+        public int Type, Width, Height, Stride; public ushort Planes, Bits; public nint Data;
+    }
     [DllImport("gdi32.dll")] static extern int GetObjectW(nint h, int size, out Bitmap b);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(nint h);
 
@@ -57,7 +70,14 @@ public class PreviewTests(ITestOutputHelper output) : Files
         finally { Marshal.ReleaseComObject(p); Marshal.ReleaseComObject(s); }
     }
 
-    static Process[] Helpers() => Process.GetProcessesByName("Safelight").Where(p => { try { return p.MainModule!.FileName.StartsWith(App!, StringComparison.OrdinalIgnoreCase); } catch { return false; } }).ToArray();
+    static Process[] Helpers() => Process.GetProcessesByName("Safelight").Where(p =>
+    {
+        try
+        {
+            return p.MainModule!.FileName.StartsWith(App!, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }).ToArray();
 
     [Fact]
     public async Task OneHelperForManyFilesAndNothingOnTheDisk()
@@ -65,7 +85,10 @@ public class PreviewTests(ITestOutputHelper output) : Files
         Assert.SkipWhen(App == null, "The app is not built");
         string[] names = ["a.psd", "b.jp2", "c.tga", "d.jxl", "e.avif", "f.qoi", "g.webp"];
         foreach (var n in names)
-        { using var i = Quarters(900, 600); i.Write(At(n)); }
+        {
+            using var i = Quarters(900, 600);
+            i.Write(At(n));
+        }
         RawPicture.Write(At("h.dng"), 640, 480);
         File.WriteAllBytes(At("broken.psd"), [.. "8BPS"u8, .. new byte[500]]);
         var ids = new HashSet<int>();
@@ -164,7 +187,12 @@ static class RawPicture
             else if (data.Length <= 4)
                 f.Write([.. data, .. new byte[4 - data.Length]]);
             else
-            { f.Write(at + extra.Count); extra.AddRange(data); if ((data.Length & 1) != 0) extra.Add(0); }
+            {
+                f.Write(at + extra.Count);
+                extra.AddRange(data);
+                if ((data.Length & 1) != 0)
+                    extra.Add(0);
+            }
         }
         f.Write(0);
         f.Write(extra.ToArray());

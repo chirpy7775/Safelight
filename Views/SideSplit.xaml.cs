@@ -39,7 +39,12 @@ public sealed partial class SideSplit : UserControl, ISide
 
     string? _whole;
 
-    public void Include(string? folder) { _whole = folder; if (folder != null) Tree.Show(folder); }
+    public void Include(string? folder)
+    {
+        _whole = folder;
+        if (folder != null)
+            Tree.Show(folder);
+    }
     public bool AsInTree => false;
 
     public void SetFiles(string? folder, List<MediaItem> files, (SortBy, bool) sort)
@@ -52,8 +57,16 @@ public sealed partial class SideSplit : UserControl, ISide
     public void ShowPlace(string folder, MediaItem? m) => Tree.Show(_whole ?? folder);
     public void Changed(MediaItem m) => Files.Repaint();
     // The viewer sends the new list after these
-    public void Gone(string path) { }
-    public void Renamed(IReadOnlyDictionary<string, MediaItem> now) { }
+    public void Gone(string path)
+    {
+    }
+    public void Renamed(IReadOnlyDictionary<string, MediaItem> now)
+    {
+    }
     public void DriveChanged(string path, bool there) => _ = Tree.DriveChanged(path, there);
-    public void Close() { Tree.Close(); Files.Stop(); }
+    public void Close()
+    {
+        Tree.Close();
+        Files.Stop();
+    }
 }

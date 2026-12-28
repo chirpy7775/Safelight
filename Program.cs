@@ -54,7 +54,9 @@ public static class Program
         var path = args.FirstOrDefault(a => a.Length > 0);
         if (path != null)
             try
-            { path = Path.GetFullPath(path); }
+            {
+                path = Path.GetFullPath(path);
+            }
             catch { }
         _mutex = new Mutex(true, "Local\\" + Id, out var first);
         if (!first && HandOver(path ?? ""))
@@ -71,7 +73,10 @@ public static class Program
             Prefetch = Task.Run(() =>
             {
                 var i = ImageLoader.Load(path);
-                return (ImageLoader.Upload(i, device.Result), i with { Pixels = [] });
+                return (ImageLoader.Upload(i, device.Result), i with
+                {
+                    Pixels = []
+                });
             });
         }
         else if (path != null && Formats.IsVideo(path) && File.Exists(path))
@@ -81,7 +86,16 @@ public static class Program
             _player = Task.Run(() => new MpvPlayer(1280, 720, path));
         }
         Task.Run(() => Settings.Current);
-        new Thread(() => { Thread.Sleep(15000); Paths.TidyTemp(); Cache.Tidy(); }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }.Start();
+        new Thread(() =>
+        {
+            Thread.Sleep(15000);
+            Paths.TidyTemp();
+            Cache.Tidy();
+        })
+        {
+            IsBackground = true,
+            Priority = ThreadPriority.BelowNormal
+        }.Start();
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Application.Start(_ =>
         {
@@ -108,7 +122,8 @@ public static class Program
             {
                 using var f = new FileStream(Path.Combine(Paths.App, n), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
                 while (f.Read(b) > 0)
-                { }
+                {
+                }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
@@ -135,7 +150,9 @@ public static class Program
                 var ext = Encoding.Unicode.GetString(ask, 16, 32).TrimEnd('\0');
                 DecodedImage? i = null;
                 try
-                { i = BitConverter.ToInt32(ask) == 1 ? VideoPreview(source, ext, side) : PicturePreview(source, ext, side); }
+                {
+                    i = BitConverter.ToInt32(ask) == 1 ? VideoPreview(source, ext, side) : PicturePreview(source, ext, side);
+                }
                 catch (Exception e) { Paths.LogError("preview " + ext, e); }
                 source.Finish(i);
             }
@@ -164,12 +181,16 @@ public static class Program
     static DecodedImage? VideoPreview(RemoteFile source, string ext, int side)
     {
         using var v = new VideoThumbnailer(exact: true);
-        if (v.Grab(source, ext, side) is not { } g)
+        if (v.Grab(source, ext, side)?.Picture is not { } i)
             return null;
-        var i = new DecodedImage(g.px, g.w, g.h, g.fw, g.fh);
         var k = (double)side / Math.Max(i.Width, i.Height);
         int w = Math.Max(1, (int)Math.Round(i.Width * k)), h = Math.Max(1, (int)Math.Round(i.Height * k));
-        return k < 1 ? i with { Pixels = Pixels.Resize(i.Pixels, i.Width, i.Height, w, h), Width = w, Height = h } : i;
+        return k < 1 ? i with
+        {
+            Pixels = Pixels.Resize(i.Pixels, i.Width, i.Height, w, h),
+            Width = w,
+            Height = h
+        } : i;
     }
 
     sealed class RemoteFile(Stream input, Stream output, long length) : Stream
@@ -180,9 +201,15 @@ public static class Program
         public override bool CanSeek => true;
         public override bool CanWrite => false;
         public override long Length => length;
-        public override long Position { get; set; }
+        public override long Position
+        {
+            get; set;
+        }
 
-        void Ask(long offset, int count) { output.Write([.. BitConverter.GetBytes(offset), .. BitConverter.GetBytes(count)]); }
+        void Ask(long offset, int count)
+        {
+            output.Write([.. BitConverter.GetBytes(offset), .. BitConverter.GetBytes(count)]);
+        }
 
         public override int Read(Span<byte> to)
         {
@@ -216,10 +243,17 @@ public static class Program
         public override int Read(byte[] b, int o, int n) => Read(b.AsSpan(o, n));
         public override long Seek(long at, SeekOrigin from)
         {
-            Position = from switch { SeekOrigin.Begin => at, SeekOrigin.Current => Position + at, _ => length + at };
+            Position = from switch
+            {
+                SeekOrigin.Begin => at,
+                SeekOrigin.Current => Position + at,
+                _ => length + at
+            };
             return Position;
         }
-        public override void Flush() { }
+        public override void Flush()
+        {
+        }
         public override void SetLength(long v) => throw new NotSupportedException();
         public override void Write(byte[] b, int o, int n) => throw new NotSupportedException();
     }
@@ -231,11 +265,17 @@ public static class Program
         for (var until = Environment.TickCount64 + 10000; Environment.TickCount64 < until;)
         {
             try
-            { if (Send(path)) return true; }
+            {
+                if (Send(path))
+                    return true;
+            }
             catch (UnauthorizedAccessException) { return false; }   // that one runs as administrator
             catch (Exception e) when (e is IOException or TimeoutException) { }
             try
-            { if (_mutex!.WaitOne(100)) return false; }
+            {
+                if (_mutex!.WaitOne(100))
+                    return false;
+            }
             catch (AbandonedMutexException) { return false; }   // it has just closed, and this one takes its place
         }
         return false;

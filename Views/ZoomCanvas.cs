@@ -30,7 +30,7 @@ public sealed partial class ZoomCanvas : UserControl
     public event Action? DeviceLost;
     /// <summary>With the mouse. Two taps of a finger zoom.</summary>
     public event Action? DoubleClicked, TripleClicked;
-    readonly Clicks _clicks = new();
+    readonly Clicks _clicks = new(three: true);
     readonly TaskCompletionSource _drawn = new(TaskCreationOptions.RunContinuationsAsynchronously);
     /// <summary>The first picture is on the screen.</summary>
     public Task Drawn => _drawn.Task;
@@ -58,8 +58,24 @@ public sealed partial class ZoomCanvas : UserControl
         IsTabStop = false;
         Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         _c.Draw += OnDraw;
-        _c.CreateResources += (_, e) => { if (e.Reason == Microsoft.Graphics.Canvas.UI.CanvasCreateResourcesReason.NewDevice) { _bmp = null; DeviceLost?.Invoke(); } };
-        SizeChanged += (_, _) => { if (_fit) Fit(false); else { Clamp(); Snap(); } };
+        _c.CreateResources += (_, e) =>
+        {
+            if (e.Reason == Microsoft.Graphics.Canvas.UI.CanvasCreateResourcesReason.NewDevice)
+            {
+                _bmp = null;
+                DeviceLost?.Invoke();
+            }
+        };
+        SizeChanged += (_, _) =>
+        {
+            if (_fit)
+                Fit(false);
+            else
+            {
+                Clamp();
+                Snap();
+            }
+        };
         ManipulationMode = ManipulationModes.TranslateX | ManipulationModes.TranslateY | ManipulationModes.Scale | ManipulationModes.TranslateInertia;
         ManipulationDelta += OnManipulation;
         ManipulationCompleted += (_, e) =>
@@ -69,18 +85,19 @@ public sealed partial class ZoomCanvas : UserControl
         };
         DoubleTapped += (_, e) =>
         {
-            LetGo();
             e.Handled = true;
             if (e.PointerDeviceType != PointerDeviceType.Mouse)
                 ToggleFit(e.GetPosition(this));
-            // The first click may have been on something else, like the tile that opened this picture, and who holds the button down looks through the magnifier
-            else if (_pressed - _before < 1000 && Environment.TickCount64 - _pressed < 500)
-                _clicks.Double();
         };
         _clicks.Two += () => DoubleClicked?.Invoke();
         _clicks.Three += () => TripleClicked?.Invoke();
         _hold.Tick += (_, _) => Hold();
-        Unloaded += (_, _) => { StopAnimation(); _hold.Stop(); _clicks.Stop(); };
+        Unloaded += (_, _) =>
+        {
+            StopAnimation();
+            _hold.Stop();
+            _clicks.Stop();
+        };
     }
 
     double Raster => XamlRoot?.RasterizationScale ?? 1;
@@ -97,7 +114,10 @@ public sealed partial class ZoomCanvas : UserControl
     /// <summary>1 means one picture pixel per screen pixel.</summary>
     public double Zoom => _tz * Raster;
     /// <summary>The left button is held down and magnifies the picture.</summary>
-    public bool Held { get; private set; }
+    public bool Held
+    {
+        get; private set;
+    }
     /// <summary>One to one. A picture that is shown so anyway is doubled.</summary>
     double Closer => FitZoom * Raster > 0.95 ? 2 : 1;
 
@@ -121,7 +141,14 @@ public sealed partial class ZoomCanvas : UserControl
         _c.Invalidate();
     }
 
-    public void SetPixels(byte[] px) { if (_bmp != null) { _bmp.SetPixelBytes(px); _c.Invalidate(); } }
+    public void SetPixels(byte[] px)
+    {
+        if (_bmp != null)
+        {
+            _bmp.SetPixelBytes(px);
+            _c.Invalidate();
+        }
+    }
 
     public void Fit(bool animate = true)
     {
@@ -168,7 +195,6 @@ public sealed partial class ZoomCanvas : UserControl
 
     /// <summary>A click is shorter than this: the picture must not jump at every one.</summary>
     readonly DispatcherTimer _hold = new() { Interval = TimeSpan.FromMilliseconds(120) };
-    long _pressed, _before;   // the last two times
 
     // Both stay the same for all pictures that are seen until the button is released. So a copy in another size shows the same details
     // in the same size on the screen, and after any other pictures the first one looks as before
@@ -204,14 +230,22 @@ public sealed partial class ZoomCanvas : UserControl
     }
 
     /// <summary>Only until the button is released: the next time it begins at one to one again.</summary>
-    public void MagnifyBy(double k) { if (Held) Magnify(_tz * k * Side); }
+    public void MagnifyBy(double k)
+    {
+        if (Held)
+            Magnify(_tz * k * Side);
+    }
 
     void LetGo()
     {
         var waiting = _hold.IsEnabled;
         _hold.Stop();
         if (!Held)
-        { if (waiting) ReleasePointerCaptures(); return; }
+        {
+            if (waiting)
+                ReleasePointerCaptures();
+            return;
+        }
         Held = false;
         ReleasePointerCaptures();
         Fit(false);
@@ -224,8 +258,7 @@ public sealed partial class ZoomCanvas : UserControl
         var p = e.GetCurrentPoint(this);
         if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse || !p.Properties.IsLeftButtonPressed)
             return;
-        (_before, _pressed) = (_pressed, Environment.TickCount64);
-        if (_clicks.Down())
+        if (_clicks.Down(p) == 3)
             return;
         // A picture that is zoomed already is moved with the mouse instead
         if (!_fit || _bmp == null || !CapturePointer(e.Pointer))
@@ -234,9 +267,23 @@ public sealed partial class ZoomCanvas : UserControl
         _hold.Start();
     }
 
-    protected override void OnPointerReleased(PointerRoutedEventArgs e) { base.OnPointerReleased(e); LetGo(); }
-    protected override void OnPointerCanceled(PointerRoutedEventArgs e) { base.OnPointerCanceled(e); LetGo(); }
-    protected override void OnPointerCaptureLost(PointerRoutedEventArgs e) { base.OnPointerCaptureLost(e); LetGo(); }
+    protected override void OnPointerReleased(PointerRoutedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        LetGo();
+        _clicks.Up(e.GetCurrentPoint(this));
+    }
+
+    protected override void OnPointerCanceled(PointerRoutedEventArgs e)
+    {
+        base.OnPointerCanceled(e);
+        LetGo();
+    }
+    protected override void OnPointerCaptureLost(PointerRoutedEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        LetGo();
+    }
 
     public void Rotate(bool cw)
     {
@@ -258,7 +305,11 @@ public sealed partial class ZoomCanvas : UserControl
         if (Held)
             return;
         if (e.Delta.Scale != 1)
-        { ZoomTo(_tz * e.Delta.Scale * Raster, e.Position); _z = _tz; _o = _to; }
+        {
+            ZoomTo(_tz * e.Delta.Scale * Raster, e.Position);
+            _z = _tz;
+            _o = _to;
+        }
         if (!_fit)
         {
             _to += new Vector2((float)e.Delta.Translation.X, (float)e.Delta.Translation.Y);
@@ -283,7 +334,10 @@ public sealed partial class ZoomCanvas : UserControl
                 Hold();   // who moves the mouse is not clicking
             }
             if (p.Properties.IsLeftButtonPressed)
-            { _mouse = p.Position; Magnify(_size); }
+            {
+                _mouse = p.Position;
+                Magnify(_size);
+            }
             else
                 LetGo();   // another button is still down
         }
@@ -301,8 +355,22 @@ public sealed partial class ZoomCanvas : UserControl
             ProtectedCursor = InputSystemCursor.Create(_shape = shape);
     }
 
-    void Snap() { _z = _tz; _o = _to; _a = _ta; StopAnimation(); _c.Invalidate(); }
-    void StopAnimation() { if (_animating) { _animating = false; CompositionTarget.Rendering -= Tick; } }
+    void Snap()
+    {
+        _z = _tz;
+        _o = _to;
+        _a = _ta;
+        StopAnimation();
+        _c.Invalidate();
+    }
+    void StopAnimation()
+    {
+        if (_animating)
+        {
+            _animating = false;
+            CompositionTarget.Rendering -= Tick;
+        }
+    }
     void Animate()
     {
         if (_animating)
@@ -321,7 +389,10 @@ public sealed partial class ZoomCanvas : UserControl
         _o += (_to - _o) * (float)k;
         _a += (_ta - _a) * k;
         if (Math.Abs(_tz / _z - 1) < 0.001 && (_to - _o).Length() < 0.3 && Math.Abs(_ta - _a) < 0.1)
-        { Snap(); return; }
+        {
+            Snap();
+            return;
+        }
         _c.Invalidate();
     }
 

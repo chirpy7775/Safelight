@@ -32,7 +32,17 @@ public static class Shell
     static Task<T> Sta<T>(Func<T> f)
     {
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var t = new Thread(() => { try { tcs.SetResult(f()); } catch (Exception e) { tcs.SetException(e); } }) { IsBackground = true };
+        var t = new Thread(() =>
+        {
+            try
+            {
+                tcs.SetResult(f());
+            }
+            catch (Exception e) { tcs.SetException(e); }
+        })
+        {
+            IsBackground = true
+        };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
         return tcs.Task;
@@ -54,11 +64,21 @@ public static class Shell
     public static void Reveal(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"");
     public static void OpenFolder(string path) => Process.Start("explorer.exe", $"\"{path}\"");
     public static void OpenWith(string path) => Process.Start("rundll32.exe", $"shell32.dll,OpenAs_RunDLL {path}");
-    public static void OpenUri(string uri) { try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); } catch { } }
+    public static void OpenUri(string uri)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+        }
+        catch { }
+    }
     public static bool Verb(string path, string verb)
     {
         try
-        { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = verb }); return true; }
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = verb });
+            return true;
+        }
         catch { return false; }
     }
     /// <summary>The Properties window of Windows. It is not a verb of the file type, so Verb cannot open it.</summary>
@@ -74,7 +94,9 @@ public static class Shell
         {
             var p = paths[i];
             try
-            { r[i] = Directory.Exists(p) ? await StorageFolder.GetFolderFromPathAsync(p) : await StorageFile.GetFileFromPathAsync(p); }
+            {
+                r[i] = Directory.Exists(p) ? await StorageFolder.GetFolderFromPathAsync(p) : await StorageFile.GetFileFromPathAsync(p);
+            }
             catch (Exception) when (!File.Exists(p) && !Directory.Exists(p)) { }
         });
         return r.OfType<IStorageItem>().ToList();
@@ -92,7 +114,11 @@ public static class Shell
         {
             try
             {
-                var png = await Task.Run(() => { var i = ImageLoader.Load(paths[0]); return ImageLoader.Encode(i.Pixels, i.Width, i.Height); });
+                var png = await Task.Run(() =>
+                {
+                    var i = ImageLoader.Load(paths[0]);
+                    return ImageLoader.Encode(i.Pixels, i.Width, i.Height);
+                });
                 var ms = new Windows.Storage.Streams.InMemoryRandomAccessStream();
                 await ms.WriteAsync(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(png));
                 ms.Seek(0);
@@ -193,8 +219,8 @@ public static class Shell
     internal static void DropIfEmpty(string key)
     {
         using (var k = Registry.CurrentUser.OpenSubKey(key))
-        if (k == null || k.ValueCount > 0 || k.SubKeyCount > 0)
-            return;
+            if (k == null || k.ValueCount > 0 || k.SubKeyCount > 0)
+                return;
         Registry.CurrentUser.DeleteSubKey(key, false);
     }
 }

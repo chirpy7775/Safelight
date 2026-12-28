@@ -43,14 +43,28 @@ public static partial class VideoCrash
     {
         string[] lines;
         lock (Gate)
-        { _waits = false; lines = [.. Now.Values]; }
+        {
+            _waits = false;
+            lines = [.. Now.Values];
+        }
         try
-        { if (lines.Length > 0) File.WriteAllLines(Note, [$"{Environment.ProcessId}", .. lines]); else File.Delete(Note); }
+        {
+            if (lines.Length > 0)
+                File.WriteAllLines(Note, [$"{Environment.ProcessId}", .. lines]);
+            else
+                File.Delete(Note);
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>Before the program ends.</summary>
-    public static void Flush() { Task t; lock (Gate) t = _written; t.Wait(2000); }
+    public static void Flush()
+    {
+        Task t;
+        lock (Gate)
+            t = _written;
+        t.Wait(2000);
+    }
 
     /// <summary>To be called before the first video is opened.</summary>
     public static void Start()
@@ -64,7 +78,11 @@ public static partial class VideoCrash
                 return;
             // After a crash it may take a moment to go
             try
-            { using var p = Process.GetProcessById(pid); if (p.ProcessName == Path.GetFileNameWithoutExtension(Paths.Exe) && !p.WaitForExit(2000)) return; }
+            {
+                using var p = Process.GetProcessById(pid);
+                if (p.ProcessName == Path.GetFileNameWithoutExtension(Paths.Exe) && !p.WaitForExit(2000))
+                    return;
+            }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException) { }   // it has gone
             catch (System.ComponentModel.Win32Exception) { return; }   // it runs as administrator
             File.Delete(Note);
@@ -101,7 +119,11 @@ public static partial class VideoCrash
             var age = (long)(DateTime.UtcNow - then).TotalMilliseconds + 5000;
             using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "wevtutil.exe"),
                 ["qe", "Application", $"/q:*[System[Provider[@Name='Application Error'] and EventID=1000 and TimeCreated[timediff(@SystemTime) <= {age}]]]", "/f:xml", "/rd:true", "/c:20", "/uni:true"])
-            { RedirectStandardOutput = true, StandardOutputEncoding = Encoding.Unicode, CreateNoWindow = true })!;
+            {
+                RedirectStandardOutput = true,
+                StandardOutputEncoding = Encoding.Unicode,
+                CreateNoWindow = true
+            })!;
             var text = p.StandardOutput.ReadToEnd();
             if (Find(text, pid, Paths.Exe) is { } what)
                 return what;

@@ -50,16 +50,54 @@ public sealed partial class BatchRenameDialog : ContentDialog
         FillExamples();
         Examples.Opening += (_, _) => FillExamples();
         Scope.SelectionChanged += (_, _) => _ = Load();
-        _typing.Tick += (_, _) => { _typing.Stop(); _ = Plan(); };
-        PrimaryButtonClick += (x, e) => { e.Cancel = true; if (Ready) _ = Rename(); };
-        SecondaryButtonClick += (x, e) => { e.Cancel = true; if (!_busy && _done) _ = Undo(); };
-        Closing += (_, e) => { if (_busy) e.Cancel = true; else { _read.Cancel(); _typing.Stop(); if (XamlRoot is { } x) x.Changed -= Resized; } };
-        Opened += (_, _) => { XamlRoot.Changed += Resized; NameBox.Focus(FocusState.Programmatic); NameBox.SelectAll(); };
-        Loaded += (_, _) => { Fit(); _ = Load(); };
+        _typing.Tick += (_, _) =>
+        {
+            _typing.Stop();
+            _ = Plan();
+        };
+        PrimaryButtonClick += (x, e) =>
+        {
+            e.Cancel = true;
+            if (Ready)
+                _ = Rename();
+        };
+        SecondaryButtonClick += (x, e) =>
+        {
+            e.Cancel = true;
+            if (!_busy && _done)
+                _ = Undo();
+        };
+        Closing += (_, e) =>
+        {
+            if (_busy)
+                e.Cancel = true;
+            else
+            {
+                _read.Cancel();
+                _typing.Stop();
+                if (XamlRoot is { } x)
+                    x.Changed -= Resized;
+            }
+        };
+        Opened += (_, _) =>
+        {
+            XamlRoot.Changed += Resized;
+            NameBox.Focus(FocusState.Programmatic);
+            NameBox.SelectAll();
+        };
+        Loaded += (_, _) =>
+        {
+            Fit();
+            _ = Load();
+        };
     }
 
     void Resized(XamlRoot s, XamlRootChangedEventArgs e) => Fit();
-    void Fit() { Root.Width = Math.Clamp(XamlRoot.Size.Width - 112, 300, 860); Root.Height = Math.Clamp(XamlRoot.Size.Height - 220, 200, 560); }
+    void Fit()
+    {
+        Root.Width = Math.Clamp(XamlRoot.Size.Width - 112, 300, 860);
+        Root.Height = Math.Clamp(XamlRoot.Size.Height - 220, 200, 560);
+    }
 
     string Text => NameBox.Text.Trim();
     NewExtension Ext => (NewExtension)Math.Max(0, Extension.SelectedIndex);
@@ -68,7 +106,13 @@ public sealed partial class BatchRenameDialog : ContentDialog
     void Changed(object s, TextChangedEventArgs e) => Again();
     void First_Changed(NumberBox s, NumberBoxValueChangedEventArgs e) => Again();
     void Extension_Changed(object s, SelectionChangedEventArgs e) => Again();
-    void Again() { _planning++; Allow(false); _typing.Stop(); _typing.Start(); }
+    void Again()
+    {
+        _planning++;
+        Allow(false);
+        _typing.Stop();
+        _typing.Start();
+    }
 
     void FillExamples()
     {
@@ -77,7 +121,11 @@ public sealed partial class BatchRenameDialog : ContentDialog
         {
             var sample = Files.Count > 0 ? Path.GetFileNameWithoutExtension(BatchRename.Plan([Files[0]], t, 1, NewExtension.Same, _there)[0].To) : "";
             var i = new MenuFlyoutItem { Text = t, KeyboardAcceleratorTextOverride = sample };
-            i.Click += (_, _) => { NameBox.Text = t; NameBox.Focus(FocusState.Programmatic); };
+            i.Click += (_, _) =>
+            {
+                NameBox.Text = t;
+                NameBox.Focus(FocusState.Programmatic);
+            };
             Examples.Items.Add(i);
         }
     }
@@ -86,8 +134,18 @@ public sealed partial class BatchRenameDialog : ContentDialog
 
     bool Ready => !_busy && !_done && IsPrimaryButtonEnabled;
 
-    void Allow(bool on, int n = 0) { IsPrimaryButtonEnabled = on; if (!_done) PrimaryButtonText = n > 0 ? Tr("Rename ({0:N0})", n) : Tr("Rename"); }
-    void Say(string text, bool wait = false) { StatusText.Text = text; Ring.IsActive = wait; Ring.Visibility = wait ? Visibility.Visible : Visibility.Collapsed; }
+    void Allow(bool on, int n = 0)
+    {
+        IsPrimaryButtonEnabled = on;
+        if (!_done)
+            PrimaryButtonText = n > 0 ? Tr("Rename ({0:N0})", n) : Tr("Rename");
+    }
+    void Say(string text, bool wait = false)
+    {
+        StatusText.Text = text;
+        Ring.IsActive = wait;
+        Ring.Visibility = wait ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     /// <summary>Dates that nobody has asked for yet are read from the files, and that takes time.</summary>
     async Task Load()
@@ -130,13 +188,18 @@ public sealed partial class BatchRenameDialog : ContentDialog
         var (files, template, start, ext, there) = (Files, Text, Start, Ext, _there);
         var wrong = template.Length == 0 ? Tr("Type a new name") : !BatchRename.Allowed(template) ? Tr("The name contains characters that are not allowed") : null;
         if (wrong != null)
-        { List.ItemsSource = null; Allow(false); Say(wrong); return; }
+        {
+            List.ItemsSource = null;
+            Allow(false);
+            Say(wrong);
+            return;
+        }
         var dated = BatchRename.HasDate(template);
         var (plan, rows) = await Task.Run(() =>
         {
             var p = BatchRename.Plan(files, template, start, ext, there);
             return (p, p.Select(x => new RenameRow(Path.GetFileName(x.From), Path.GetFileName(x.To), x.From == x.To ? Tr("no change")
-                : !dated || x.Date == DateFrom.Picture ? "" : x.Date == DateFrom.Name ? Tr("day from the old name") : Tr("date of the file"))).ToList());
+                : !dated || x.Date == DateFrom.Picture ? "" : x.Date == DateFrom.Name ? Tr("date from the old name") : Tr("date of the file"))).ToList());
         });
         if (ticket != _planning || _busy || _done)
             return;

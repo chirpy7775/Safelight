@@ -8,7 +8,10 @@ public partial class App : Application
     readonly string[] _args;
     readonly List<MainWindow> _windows = [];
 
-    public static bool ThemeChosen { get; private set; }
+    public static bool ThemeChosen
+    {
+        get; private set;
+    }
     public static Style Look(string name) => (Style)Current.Resources[name];
 
     public App(string[] args)
@@ -18,9 +21,21 @@ public partial class App : Application
         if (ThemeChosen = Settings.Current.Theme is "Light" or "Dark")
             RequestedTheme = Settings.Current.Theme == "Dark" ? ApplicationTheme.Dark : ApplicationTheme.Light;
         InitializeComponent();
-        UnhandledException += (_, e) => { Paths.LogError("ui", e.Exception); e.Handled = true; };
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) Paths.LogError("the end", x); };
-        TaskScheduler.UnobservedTaskException += (_, e) => { Paths.LogError("task", e.Exception); e.SetObserved(); };
+        UnhandledException += (_, e) =>
+        {
+            Paths.LogError("ui", e.Exception);
+            e.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            if (e.ExceptionObject is Exception x)
+                Paths.LogError("the end", x);
+        };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            Paths.LogError("task", e.Exception);
+            e.SetObserved();
+        };
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs e)
@@ -36,10 +51,17 @@ public partial class App : Application
     {
         // Starting the app again without a file brings the open gallery forward.
         if (string.IsNullOrEmpty(path) && _windows.FirstOrDefault(w => w.HasShell) is { } g)
-        { g.BringForward(); return; }
+        {
+            g.BringForward();
+            return;
+        }
         var w = new MainWindow(path);
         _windows.Add(w);
-        w.Closed += (_, _) => { _windows.Remove(w); Settings.Current.Save(); };
+        w.Closed += (_, _) =>
+        {
+            _windows.Remove(w);
+            Settings.Current.Save();
+        };
         w.Activate();
         w.BringForward();
     }

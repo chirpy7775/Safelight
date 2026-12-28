@@ -11,7 +11,14 @@ public static class Paths
     public static readonly string Cache = System.IO.Path.Combine(Data, "cache.db");
     public static readonly string Log = System.IO.Path.Combine(Data, "error.log");
 
-    public static void Ensure() { try { Directory.CreateDirectory(Temp); } catch { } }
+    public static void Ensure()
+    {
+        try
+        {
+            Directory.CreateDirectory(Temp);
+        }
+        catch { }
+    }
 
     static readonly Lock LogLock = new();
 
@@ -37,7 +44,9 @@ public static class Paths
             foreach (var f in new DirectoryInfo(Temp).EnumerateFiles())
                 if (f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1))
                     try
-                    { f.Delete(); }
+                    {
+                        f.Delete();
+                    }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }

@@ -7,7 +7,10 @@ public sealed class Library : IDisposable
 {
     /// <summary>Replaced as a whole and never changed, so any thread may read it.</summary>
     public IReadOnlyList<MediaItem> Items { get; private set; } = [];
-    public bool Loading { get; private set; }
+    public bool Loading
+    {
+        get; private set;
+    }
     /// <summary>Raised on a worker thread.</summary>
     public event Action? Changed;
 
@@ -48,7 +51,10 @@ public sealed class Library : IDisposable
         {
             await _one.WaitAsync(ct);
             try
-            { ct.ThrowIfCancellationRequested(); work(ct); }
+            {
+                ct.ThrowIfCancellationRequested();
+                work(ct);
+            }
             finally { _one.Release(); }
         }
         catch (OperationCanceledException) { }
@@ -56,7 +62,10 @@ public sealed class Library : IDisposable
         {
             Paths.LogError("scan", e);
             if (!ct.IsCancellationRequested)
-            { Loading = false; Changed?.Invoke(); }
+            {
+                Loading = false;
+                Changed?.Invoke();
+            }
         }
     });
 
@@ -66,8 +75,13 @@ public sealed class Library : IDisposable
     {
         // Windows stops watching a drive that was disconnected
         lock (_watchers)
-        if (_watchers.TryGetValue(root, out var old))
-        { if (old.EnableRaisingEvents) return; old.Dispose(); _watchers.Remove(root); }
+            if (_watchers.TryGetValue(root, out var old))
+            {
+                if (old.EnableRaisingEvents)
+                    return;
+                old.Dispose();
+                _watchers.Remove(root);
+            }
         try
         {
             var w = new FileSystemWatcher(root)
@@ -79,14 +93,23 @@ public sealed class Library : IDisposable
             w.Created += (_, e) => Note(e.FullPath);
             w.Deleted += (_, e) => Note(e.FullPath);
             w.Changed += (_, e) => { if (Formats.IsMedia(e.FullPath)) Note(e.FullPath); };
-            w.Renamed += (_, e) => { Note(e.OldFullPath); Note(e.FullPath); };
-            w.Error += (_, _) => { lock (_dirty) _lost = true; Note(null); };
+            w.Renamed += (_, e) =>
+            {
+                Note(e.OldFullPath);
+                Note(e.FullPath);
+            };
+            w.Error += (_, _) =>
+            {
+                lock (_dirty)
+                    _lost = true;
+                Note(null);
+            };
             w.EnableRaisingEvents = true;
             lock (_watchers)
-            if (_closed)
-                w.Dispose();
-            else
-                _watchers[root] = w;
+                if (_closed)
+                    w.Dispose();
+                else
+                    _watchers[root] = w;
         }
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { Paths.LogError("watch", e); }
     }
@@ -104,7 +127,9 @@ public sealed class Library : IDisposable
             if (path != null && _dirty.Count <= TooMany)
                 _dirty.Add(path);
             try
-            { _soon.Change(Math.Clamp(_since + Longest - now, 0, Quiet), Timeout.Infinite); }
+            {
+                _soon.Change(Math.Clamp(_since + Longest - now, 0, Quiet), Timeout.Infinite);
+            }
             catch (ObjectDisposedException) { }
         }
     }
@@ -114,9 +139,17 @@ public sealed class Library : IDisposable
         List<string> paths;
         bool lost;
         lock (_dirty)
-        { paths = [.. _dirty]; lost = _lost || _dirty.Count > TooMany; _dirty.Clear(); _lost = false; }
+        {
+            paths = [.. _dirty];
+            lost = _lost || _dirty.Count > TooMany;
+            _dirty.Clear();
+            _lost = false;
+        }
         if (lost)
-        { Scan(ct); return; }
+        {
+            Scan(ct);
+            return;
+        }
         if (paths.Count == 0)
             return;
 
@@ -143,7 +176,10 @@ public sealed class Library : IDisposable
         {
             var now = found.GroupBy(m => m.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
             foreach (var old in _all.Keys.Where(k => !now.ContainsKey(k) && Under(k, gone)).ToList())
-            { _all.Remove(old); changed = true; }
+            {
+                _all.Remove(old);
+                changed = true;
+            }
             foreach (var (path, m) in now)
             {
                 if (_all.TryGetValue(path, out var old) && old.Same(m))
@@ -164,8 +200,8 @@ public sealed class Library : IDisposable
     static bool Under(string path, HashSet<string> set)
     {
         for (string? p = path; p != null; p = Path.GetDirectoryName(p))
-        if (set.Contains(p))
-            return true;
+            if (set.Contains(p))
+                return true;
         return false;
     }
 
@@ -177,7 +213,9 @@ public sealed class Library : IDisposable
             if (!seen.TryGetValue(p, out var ok))
             {
                 try
-                { ok = FileScan.Listed(File.GetAttributes(p)); }
+                {
+                    ok = FileScan.Listed(File.GetAttributes(p));
+                }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ok = false; }
                 seen[p] = ok;
             }
@@ -229,7 +267,9 @@ public sealed class Library : IDisposable
     {
         var sort = ExplorerSort.For(dir) ?? (Settings.Current.FolderSort, Settings.Current.FolderSortDesc);
         try
-        { return (Folder(dir, sort.by, sort.desc), sort); }
+        {
+            return (Folder(dir, sort.by, sort.desc), sort);
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Paths.LogError(dir, e); return ([], sort); }
     }
 
@@ -276,8 +316,8 @@ public sealed class Library : IDisposable
     {
         var folders = files.GroupBy(FolderOf, StringComparer.OrdinalIgnoreCase).Select(g => (way: g.Key.Split('\\'), files: g.ToList())).ToList();
         foreach (var (_, l) in folders)
-        if (SortOf(l[0], sorts) is var s)
-            FileScan.Sort(l, s.by, s.desc);
+            if (SortOf(l[0], sorts) is var s)
+                FileScan.Sort(l, s.by, s.desc);
         folders.Sort((a, b) =>
         {
             for (var i = 0; i < Math.Min(a.way.Length, b.way.Length); i++)
@@ -293,7 +333,8 @@ public sealed class Library : IDisposable
     }
 
     /// <summary>The dates of files that nobody has looked at yet: from the records, or else from the files.</summary>
-    public static void ReadDates(IReadOnlyCollection<MediaItem> files, CancellationToken ct = default)
+    /// <param name="background">It can wait while a photo is open.</param>
+    public static void ReadDates(IReadOnlyCollection<MediaItem> files, CancellationToken ct = default, bool background = false)
     {
         if (files.All(m => m.Read || m.Offline))
             return;
@@ -306,8 +347,12 @@ public sealed class Library : IDisposable
             {
                 Parallel.ForEach(part, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, m =>
                 {
+                    if (background)
+                        BackgroundReading.Wait(ct);
                     try
-                    { MetaReader.Fill(m); }
+                    {
+                        MetaReader.Fill(m);
+                    }
                     catch (Exception e) { Paths.LogError(m.Path, e); }   // the others are not to blame
                 });
             }
@@ -330,8 +375,11 @@ public sealed class Library : IDisposable
         Loading = true;
         var roots = Roots(_roots);
         lock (_watchers)
-        foreach (var r in _watchers.Keys.Except(roots, StringComparer.OrdinalIgnoreCase).ToList())
-        { _watchers[r].Dispose(); _watchers.Remove(r); }
+            foreach (var r in _watchers.Keys.Except(roots, StringComparer.OrdinalIgnoreCase).ToList())
+            {
+                _watchers[r].Dispose();
+                _watchers.Remove(r);
+            }
         var waiting = roots.Select(r => (path: r, there: Task.Run(() => There(r)))).ToList();
         Task.WaitAll([.. waiting.Select(x => x.there)], Prompt, ct);   // mostly all of them answer at once, and then there is only one pass
         do
@@ -375,7 +423,10 @@ public sealed class Library : IDisposable
         }
         Publish(last && fresh.Count == 0, ct);
         if (fresh.Count > 0)
-        { ReadMeta(fresh, ct); Publish(last, ct); }
+        {
+            ReadMeta(fresh, ct);
+            Publish(last, ct);
+        }
         // Records of deleted files. A drive that is not connected now keeps its own
         roots.RemoveAll(r => !Directory.Exists(r));
         List<string> deleted;
@@ -393,10 +444,13 @@ public sealed class Library : IDisposable
             // Newest first: the top of the gallery settles at once.
             Parallel.ForEach(fresh.OrderByDescending(m => m.Modified), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, m =>
             {
+                BackgroundReading.Wait(ct);
                 var t = Thread.CurrentThread;
                 t.Priority = ThreadPriority.BelowNormal;   // scrolling comes first
                 try
-                { MetaReader.Fill(m); }
+                {
+                    MetaReader.Fill(m);
+                }
                 catch (Exception e) { Paths.LogError(m.Path, e); }
                 finally { t.Priority = ThreadPriority.Normal; }
                 List<MediaItem>? full = null;
@@ -405,9 +459,15 @@ public sealed class Library : IDisposable
                 {
                     batch.Add(m);
                     if (batch.Count >= 400)
-                    { full = [.. batch]; batch.Clear(); }
+                    {
+                        full = [.. batch];
+                        batch.Clear();
+                    }
                     if (Environment.TickCount64 - last > 2500)
-                    { last = Environment.TickCount64; show = true; }
+                    {
+                        last = Environment.TickCount64;
+                        show = true;
+                    }
                 }
                 if (full != null)
                     Cache.PutMeta(full);
@@ -438,7 +498,7 @@ public sealed class Library : IDisposable
         _cts.Cancel();
         _soon.Dispose();
         lock (_watchers)
-        foreach (var w in _watchers.Values)
-            w.Dispose();
+            foreach (var w in _watchers.Values)
+                w.Dispose();
     }
 }

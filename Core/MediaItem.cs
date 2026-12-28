@@ -3,18 +3,49 @@ namespace Safelight.Core;
 public sealed class MediaItem
 {
     public string Path { get; set; } = "";
-    public MediaKind Kind { get; set; }
-    public long Size { get; set; }
-    public DateTime Modified { get; set; }
-    public DateTime Created { get; set; }
-    public DateTime? Taken { get; set; }
-    public int Width { get; set; }
-    public int Height { get; set; }
-    public double Duration { get; set; }
+    public MediaKind Kind
+    {
+        get; set;
+    }
+    public long Size
+    {
+        get; set;
+    }
+    public DateTime Modified
+    {
+        get; set;
+    }
+    public DateTime Created
+    {
+        get; set;
+    }
+    /// <summary>When it was shot, as the file itself says.</summary>
+    public DateTime? Taken
+    {
+        get; set;
+    }
+    public int Width
+    {
+        get; set;
+    }
+    public int Height
+    {
+        get; set;
+    }
+    public double Duration
+    {
+        get; set;
+    }
     /// <summary>A cloud placeholder: reading it would trigger a download.</summary>
-    public bool Offline { get; set; }
+    public bool Offline
+    {
+        get; set;
+    }
     /// <summary>The date and the size of the picture have been looked up already.</summary>
-    public bool Read { get; set; }
+    public bool Read
+    {
+        get; set;
+    }
 
     public string Name => System.IO.Path.GetFileName(Path) is { Length: > 0 } n ? n : Path;
     public DateTime Date => Taken ?? Modified;
@@ -36,17 +67,15 @@ public sealed class MediaItem
         foreach (var m in old)
             have[m.Path] = m;
         for (var i = 0; i < fresh.Count; i++)
-        if (have.TryGetValue(fresh[i].Path, out var m) && m.Same(fresh[i]))
-            fresh[i] = m;
+            if (have.TryGetValue(fresh[i].Path, out var m) && m.Same(fresh[i]))
+                fresh[i] = m;
     }
 
-    /// <summary>The same file under a new name. A date that may have come from the old name has to be looked up again.</summary>
+    /// <summary>The same file under a new name.</summary>
     public MediaItem At(string path)
     {
         var m = (MediaItem)MemberwiseClone();
         m.Path = path;
-        if (Taken != null && MetaReader.DateFromName(Name) == Taken)
-            m.Read = false;
         return m;
     }
 

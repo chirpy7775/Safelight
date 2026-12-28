@@ -24,8 +24,16 @@ public static unsafe class Wic
     static readonly Lazy<nint> Factory = new(() => CoCreateInstance(FactoryClass, 0, 1, FactoryId, out var p) >= 0 ? p : 0);
 
     static void** V(nint p) => *(void***)p;
-    static void Free(nint p) { if (p != 0) Marshal.Release(p); }
-    static void Check(int hr) { if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
+    static void Free(nint p)
+    {
+        if (p != 0)
+            Marshal.Release(p);
+    }
+    static void Check(int hr)
+    {
+        if (hr < 0)
+            Marshal.ThrowExceptionForHR(hr);
+    }
 
     /// <param name="fit">How much smaller the picture has to be, from its size.</param>
     public static DecodedImage? Load(ReadOnlySpan<byte> file, Func<int, int, double> fit, CancellationToken ct)
@@ -85,7 +93,10 @@ public static unsafe class Wic
             profile?.Apply(px);
         }
         if (k < 1)
-        { sw = tw; sh = th; }
+        {
+            sw = tw;
+            sh = th;
+        }
         ct.ThrowIfCancellationRequested();
         return Pixels.Turn(new(px, sw, sh, w, h), turn);
     }
@@ -223,7 +234,10 @@ public static unsafe class Pixels
             lock (spare)
                 for (var i = 0; i < spare.Length; i++)
                     if (spare[i] is { } w && w.TryGetTarget(out var b) && b.Length == length)
-                    { spare[i] = null; return b; }
+                    {
+                        spare[i] = null;
+                        return b;
+                    }
         return GC.AllocateUninitializedArray<byte>(length);
     }
 
@@ -287,13 +301,18 @@ public static unsafe class Pixels
             }
         }
         if (parts < 4)
-        for (var i = 0; i < parts; i++)
-            Run(i);
+            for (var i = 0; i < parts; i++)
+                Run(i);
         else
             Parallel.For(0, parts, Run);
     }
 
-    public static void Opaque(byte[] px) { var p = MemoryMarshal.Cast<byte, uint>(px.AsSpan()); for (var i = 0; i < p.Length; i++) p[i] |= 0xFF000000; }
+    public static void Opaque(byte[] px)
+    {
+        var p = MemoryMarshal.Cast<byte, uint>(px.AsSpan());
+        for (var i = 0; i < p.Length; i++)
+            p[i] |= 0xFF000000;
+    }
 
     /// <summary>Makes a picture smaller: every new pixel is the exact average of the area it covers. The source is used up.</summary>
     public static byte[] Resize(byte[] s, int sw, int sh, int w, int h)
@@ -376,8 +395,29 @@ public static unsafe class Pixels
         int nw = side ? h : w, nh = side ? w : h;
         var r = New(s.Length);
         // Where the new pixel (x, y) comes from: start + x * dx + y * dy
-        long start = o switch { 2 => w - 1, 3 => (long)w * h - 1, 4 => (long)w * (h - 1), 6 => (long)w * (h - 1), 7 => (long)w * h - 1, 8 => w - 1, _ => 0 };
-        long dx = o switch { 2 or 3 => -1, 4 => 1, 5 or 8 => w, _ => -w }, dy = o switch { 2 => w, 3 or 4 => -w, 5 or 6 => 1, _ => -1 };
+        long start = o switch
+        {
+            2 => w - 1,
+            3 => (long)w * h - 1,
+            4 => (long)w * (h - 1),
+            6 => (long)w * (h - 1),
+            7 => (long)w * h - 1,
+            8 => w - 1,
+            _ => 0
+        };
+        long dx = o switch
+        {
+            2 or 3 => -1,
+            4 => 1,
+            5 or 8 => w,
+            _ => -w
+        }, dy = o switch
+        {
+            2 => w,
+            3 or 4 => -w,
+            5 or 6 => 1,
+            _ => -1
+        };
         const int Block = 32;
         Parallel.For(0, (nh + Block - 1) / Block, by =>
         {
@@ -392,7 +432,10 @@ public static unsafe class Pixels
                     }
         });
         Done(s);
-        return side ? new(r, nw, nh, i.FullHeight, i.FullWidth) : i with { Pixels = r };
+        return side ? new(r, nw, nh, i.FullHeight, i.FullWidth) : i with
+        {
+            Pixels = r
+        };
     }
 }
 
@@ -402,7 +445,11 @@ public sealed unsafe class ColourProfile
     readonly float[][] _curve = [new float[256], new float[256], new float[256]];   // red, green, blue
     readonly float[] _m = new float[9];
 
-    static readonly byte[] ToSrgb = Enumerable.Range(0, 4097).Select(i => { var x = i / 4096.0; return (byte)Math.Round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.Pow(x, 1 / 2.4) - 0.055)); }).ToArray();
+    static readonly byte[] ToSrgb = Enumerable.Range(0, 4097).Select(i =>
+    {
+        var x = i / 4096.0;
+        return (byte)Math.Round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.Pow(x, 1 / 2.4) - 0.055));
+    }).ToArray();
 
     /// <summary>Null with ok: the colours are sRGB already. Null without ok: not a plain RGB profile.</summary>
     public static ColourProfile? Parse(byte[] b, out bool ok)
@@ -473,12 +520,16 @@ public sealed unsafe class ColourProfile
     {
         var t = new byte[9 * 9 * 9 * 4];
         for (var i = 0; i < 729; i++)
-        { t[i * 4] = (byte)(i % 9 * 255 / 8); t[i * 4 + 1] = (byte)(i / 9 % 9 * 255 / 8); t[i * 4 + 2] = (byte)(i / 81 * 255 / 8); }
+        {
+            t[i * 4] = (byte)(i % 9 * 255 / 8);
+            t[i * 4 + 1] = (byte)(i / 9 % 9 * 255 / 8);
+            t[i * 4 + 2] = (byte)(i / 81 * 255 / 8);
+        }
         var u = (byte[])t.Clone();
         Apply(u);
         for (var i = 0; i < t.Length; i++)
-        if (Math.Abs(t[i] - u[i]) > 2)
-            return false;
+            if (Math.Abs(t[i] - u[i]) > 2)
+                return false;
         return true;
     }
 
@@ -504,8 +555,8 @@ public sealed unsafe class ColourProfile
             }
         }
         if (parts < 4)
-        for (var i = 0; i < parts; i++)
-            Run(i);
+            for (var i = 0; i < parts; i++)
+                Run(i);
         else
             Parallel.For(0, parts, Run);
     }

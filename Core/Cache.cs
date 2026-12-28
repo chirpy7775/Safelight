@@ -25,15 +25,18 @@ public static class Cache
                 Exec(c, "CREATE TABLE IF NOT EXISTS thumb(key INTEGER PRIMARY KEY, w INT, h INT, dur REAL, data BLOB)");
                 Exec(c, "CREATE TABLE IF NOT EXISTS seen(key INTEGER PRIMARY KEY, day INT)");   // when a thumbnail was used last
                 Exec(c, "CREATE TABLE IF NOT EXISTS meta(path TEXT PRIMARY KEY COLLATE NOCASE, size INT, mtime INT, taken INT, w INT, h INT, dur REAL)");
-                if (Ask(c, "PRAGMA user_version") < 1)   // the dates of videos were chosen in a worse way before
-                    Exec(c, $"DELETE FROM meta WHERE {string.Join(" OR ", Formats.VideoExtensions.Append(".ts").Select(e => $"path LIKE '%{e}'"))}; PRAGMA user_version=1");
+                // Before version 2 a date could come from the name of the file, and a video could have the thumbnail of another one
+                if (Ask(c, "PRAGMA user_version") < 2)
+                    Exec(c, "DELETE FROM meta; DELETE FROM thumb WHERE dur>0; DELETE FROM seen WHERE key NOT IN (SELECT key FROM thumb); PRAGMA user_version=2");
                 return true;
             }
             catch (SqliteException e) when (e.SqliteErrorCode is 11 or 26) // damaged: it is only a cache
             {
                 SqliteConnection.ClearAllPools();
                 try
-                { File.Delete(Paths.Cache); }
+                {
+                    File.Delete(Paths.Cache);
+                }
                 catch { }
             }
             catch (Exception e) { Paths.LogError("cache", e); return false; }
@@ -49,8 +52,18 @@ public static class Cache
         return c;
     }
 
-    static int Exec(SqliteConnection c, string sql) { using var q = c.CreateCommand(); q.CommandText = sql; return q.ExecuteNonQuery(); }
-    static long Ask(SqliteConnection c, string sql) { using var q = c.CreateCommand(); q.CommandText = sql; return Convert.ToInt64(q.ExecuteScalar()); }
+    static int Exec(SqliteConnection c, string sql)
+    {
+        using var q = c.CreateCommand();
+        q.CommandText = sql;
+        return q.ExecuteNonQuery();
+    }
+    static long Ask(SqliteConnection c, string sql)
+    {
+        using var q = c.CreateCommand();
+        q.CommandText = sql;
+        return Convert.ToInt64(q.ExecuteScalar());
+    }
     static long Today => DateTime.UtcNow.Ticks / TimeSpan.TicksPerDay;
 
     public static long Key(MediaItem m)
@@ -106,7 +119,13 @@ public static class Cache
         if (keys.Length == 0)
             return;
         try
-        { lock (WriteLock) { using var c = Open(); Exec(c, $"INSERT OR REPLACE INTO seen VALUES{string.Join(',', keys.Select(k => $"({k},{Today})"))}"); } }
+        {
+            lock (WriteLock)
+            {
+                using var c = Open();
+                Exec(c, $"INSERT OR REPLACE INTO seen VALUES{string.Join(',', keys.Select(k => $"({k},{Today})"))}");
+            }
+        }
         catch (Exception e) { Paths.LogError("thumb", e); }
     }
 
@@ -120,7 +139,10 @@ public static class Cache
         {
             long[] write;
             lock (Touched)
-            { write = [.. Touched]; Touched.Clear(); }
+            {
+                write = [.. Touched];
+                Touched.Clear();
+            }
             Seen(write);
             lock (WriteLock)
             {
@@ -133,7 +155,10 @@ public static class Cache
                 // The file itself becomes smaller only after this, and it takes a while: not for trifles
                 long free = Ask(c, "PRAGMA freelist_count"), all = Ask(c, "PRAGMA page_count");
                 if (free * 4 > all && free * page > Math.Min(limit / 4, 64 << 20))
-                { Exec(c, "VACUUM"); Exec(c, "PRAGMA wal_checkpoint(TRUNCATE)"); }
+                {
+                    Exec(c, "VACUUM");
+                    Exec(c, "PRAGMA wal_checkpoint(TRUNCATE)");
+                }
             }
         }
         catch (Exception e) { Paths.LogError("cache", e); }
@@ -143,7 +168,12 @@ public static class Cache
     {
         using var tx = c.BeginTransaction();
         foreach (var sql in new[] { $"CREATE TEMP TABLE old AS {keys}", "DELETE FROM thumb WHERE key IN (SELECT key FROM old)", "DELETE FROM seen WHERE key IN (SELECT key FROM old)", "DROP TABLE old" })
-        { using var q = c.CreateCommand(); q.Transaction = tx; q.CommandText = sql; q.ExecuteNonQuery(); }
+        {
+            using var q = c.CreateCommand();
+            q.Transaction = tx;
+            q.CommandText = sql;
+            q.ExecuteNonQuery();
+        }
         tx.Commit();
     }
 
@@ -256,7 +286,11 @@ public static class Cache
                     q.Parameters.Add(new SqliteParameter(p, null));
                 foreach (var (a, b) in files)
                     foreach (var large in new[] { false, true })
-                    { q.Parameters[0].Value = ThumbService.Key(b, large); q.Parameters[1].Value = ThumbService.Key(a, large); q.ExecuteNonQuery(); }
+                    {
+                        q.Parameters[0].Value = ThumbService.Key(b, large);
+                        q.Parameters[1].Value = ThumbService.Key(a, large);
+                        q.ExecuteNonQuery();
+                    }
                 tx.Commit();
             }
             DropMeta([.. files.Select(x => x.from.Path)]);
@@ -280,19 +314,39 @@ public static class Cache
                 q.CommandText = "DELETE FROM meta WHERE path=$p";
                 q.Parameters.Add(new SqliteParameter("$p", null));
                 foreach (var p in paths)
-                { q.Parameters[0].Value = p; q.ExecuteNonQuery(); }
+                {
+                    q.Parameters[0].Value = p;
+                    q.ExecuteNonQuery();
+                }
                 tx.Commit();
             }
         }
         catch (Exception e) { Paths.LogError("meta", e); }
     }
 
-    public static long Bytes => new[] { "", "-wal" }.Sum(s => { try { return new FileInfo(Paths.Cache + s).Length; } catch { return 0L; } });
+    public static long Bytes => new[] { "", "-wal" }.Sum(s =>
+    {
+        try
+        {
+            return new FileInfo(Paths.Cache + s).Length;
+        }
+        catch { return 0L; }
+    });
 
     public static void Clear()
     {
         try
-        { lock (WriteLock) { using var c = Open(); Exec(c, "DELETE FROM thumb"); Exec(c, "DELETE FROM seen"); Exec(c, "DELETE FROM meta"); Exec(c, "VACUUM"); Exec(c, "PRAGMA wal_checkpoint(TRUNCATE)"); } }
+        {
+            lock (WriteLock)
+            {
+                using var c = Open();
+                Exec(c, "DELETE FROM thumb");
+                Exec(c, "DELETE FROM seen");
+                Exec(c, "DELETE FROM meta");
+                Exec(c, "VACUUM");
+                Exec(c, "PRAGMA wal_checkpoint(TRUNCATE)");
+            }
+        }
         catch (Exception e) { Paths.LogError("cache", e); }
     }
 }

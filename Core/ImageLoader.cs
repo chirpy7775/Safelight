@@ -20,7 +20,11 @@ public static class ImageLoader
     static readonly Lazy<bool> MagickReady = new(() =>
     {
         try
-        { Paths.Ensure(); MagickNET.SetTempDirectory(Paths.Temp); return true; }
+        {
+            Paths.Ensure();
+            MagickNET.SetTempDirectory(Paths.Temp);
+            return true;
+        }
         catch { return false; }
     });
 
@@ -44,7 +48,11 @@ public static class ImageLoader
             return fast;
         if (room != null)
             try
-            { NeedMagick(); var i = new MagickImageInfo(path); room((long)i.Width * i.Height * 8); }   // its own copy and ours
+            {
+                NeedMagick();
+                var i = new MagickImageInfo(path);
+                room((long)i.Width * i.Height * 8);
+            }   // its own copy and ours
             catch (MagickException) { }
         room = null;
         var d = LoadAny(path, file, box, ct);
@@ -52,7 +60,12 @@ public static class ImageLoader
         if (cover == 0 || k > 0.9)
             return d;
         int w = Math.Max(1, (int)Math.Round(d.Width * k)), h = Math.Max(1, (int)Math.Round(d.Height * k));
-        return d with { Pixels = Pixels.Resize(d.Pixels, d.Width, d.Height, w, h), Width = w, Height = h };
+        return d with
+        {
+            Pixels = Pixels.Resize(d.Pixels, d.Width, d.Height, w, h),
+            Width = w,
+            Height = h
+        };
     }
 
     static DecodedImage? LoadFast(string path, byte[]? data, Func<int, int, double> fit, CancellationToken ct)
@@ -88,7 +101,9 @@ public static class ImageLoader
             return LoadRaw(path, file, box, ct);
         var wicFirst = Formats.IsWic(path);
         try
-        { return wicFirst ? LoadWic(path, file, box, ct) : LoadMagick(path, file, box, ct); }
+        {
+            return wicFirst ? LoadWic(path, file, box, ct) : LoadMagick(path, file, box, ct);
+        }
         catch (OperationCanceledException) { throw; }
         catch (FileNotFoundException) { throw; }
         catch
@@ -176,10 +191,17 @@ public static class ImageLoader
     static DecodedImage LoadMagick(string path, byte[]? file, int box, CancellationToken ct)
     {
         NeedMagick();
-        var settings = From(path, file, new() { FrameIndex = 0, FrameCount = 1 });
+        var settings = From(path, file, new()
+        {
+            FrameIndex = 0,
+            FrameCount = 1
+        });
         var ext = Path.GetExtension(path).ToLowerInvariant();
         if (ext is ".svg" or ".svgz")
-        { settings.BackgroundColor = MagickColors.Transparent; settings.Density = new Density(box is > 0 and < 1000 ? 96 : 288); }
+        {
+            settings.BackgroundColor = MagickColors.Transparent;
+            settings.Density = new Density(box is > 0 and < 1000 ? 96 : 288);
+        }
         using var img = new MagickImage();
         img.Progress += (_, e) => { if (ct.IsCancellationRequested) e.Cancel = true; };
         if (file != null)
@@ -239,7 +261,10 @@ public static class ImageLoader
         var k = box > 0 ? Math.Min(1.0, (double)box / Math.Max(w, h)) : 1;
         int tw = Math.Max(1, (int)Math.Round(w * k)), th = Math.Max(1, (int)Math.Round(h * k));
         if (n == 4)
-        { colours?.Apply(px); Premultiply(px); }
+        {
+            colours?.Apply(px);
+            Premultiply(px);
+        }
         if (k < 1)
             px = Pixels.Resize(px, w, h, tw, th);
         if (n == 3)
@@ -301,7 +326,9 @@ public static class ImageLoader
         catch (OperationCanceledException) { throw; }
         catch { }
         try
-        { return LoadMagick(path, file, box, ct); }
+        {
+            return LoadMagick(path, file, box, ct);
+        }
         catch (MagickException)
         {
             // A camera newer than the decoder: the finished JPEG can be found without knowing the camera
@@ -355,8 +382,11 @@ public static class ImageLoader
     {
         var alpha = false;
         for (var i = 3; i < bgra.Length; i += 4)
-        if (bgra[i] != 255)
-        { alpha = true; break; }
+            if (bgra[i] != 255)
+            {
+                alpha = true;
+                break;
+            }
         using var ms = new InMemoryRandomAccessStream();
         BitmapEncoder enc;
         if (alpha)
@@ -378,7 +408,10 @@ public static class ImageLoader
 /// <summary>HDR stills (PQ/HLG, BT.2020) look grey and flat if shown as is: map them to SDR.</summary>
 public static class HdrStill
 {
-    public enum Transfer { Sdr, Pq, Hlg }
+    public enum Transfer
+    {
+        Sdr, Pq, Hlg
+    }
 
     public static Transfer Detect(string path, byte[]? file = null)
     {
@@ -390,7 +423,12 @@ public static class HdrStill
             var at = buf.AsSpan().IndexOf("colrnclx"u8);
             if (at < 0 || at + 12 > buf.Length)
                 return Transfer.Sdr;
-            return (buf[at + 10] << 8 | buf[at + 11]) switch { 16 => Transfer.Pq, 18 => Transfer.Hlg, _ => Transfer.Sdr };
+            return (buf[at + 10] << 8 | buf[at + 11]) switch
+            {
+                16 => Transfer.Pq,
+                18 => Transfer.Hlg,
+                _ => Transfer.Sdr
+            };
         }
         catch { return Transfer.Sdr; }
     }

@@ -26,13 +26,31 @@ public class TreeTests : Files
 
     sealed class Pump(BlockingCollection<(SendOrPostCallback, object?)> queue) : SynchronizationContext
     {
-        public override void Post(SendOrPostCallback d, object? state) { try { queue.Add((d, state)); } catch (InvalidOperationException) { } }
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            try
+            {
+                queue.Add((d, state));
+            }
+            catch (InvalidOperationException) { }
+        }
     }
 
-    void Put(params string[] names) { foreach (var n in names) { Directory.CreateDirectory(Path.GetDirectoryName(At(n))!); File.WriteAllText(At(n), n); } }
+    void Put(params string[] names)
+    {
+        foreach (var n in names)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(At(n))!);
+            File.WriteAllText(At(n), n);
+        }
+    }
     void Trip() => Put(@"Trip\b.jpg", @"Trip\a.jpg", @"Trip\note.txt", @"Trip\Day 10\x.jpg", @"Trip\Day 2\y.jpg", @"Trip\Day 2\z.mp4", @"Other\o.jpg");
 
-    static Place Root(string path, string name, int wait = 0) => new(path, () => { Thread.Sleep(wait); return name; }, "");
+    static Place Root(string path, string name, int wait = 0) => new(path, () =>
+    {
+        Thread.Sleep(wait);
+        return name;
+    }, "");
     FileTree Tree(params Place[] places) => new(places.Length > 0 ? places : [Root(Dir, "root")]);
 
     static string See(FileTree t) => string.Join('\n', t.Rows.Select((o, i) => new string(' ', o is TreeFolder d ? d.Depth : ((TreeFile)o).In.Depth + 1)
@@ -381,7 +399,11 @@ public class TreeTests : Files
         Trip();
         var (files, _, unread) = Library.Deep(Dir, true, default);
         Assert.Empty(unread);   // nobody needs the dates
-        var list = Library.Order(files, new(StringComparer.OrdinalIgnoreCase) { [At("trip")] = (SortBy.Name, true), [At(@"Trip\Day 2")] = (SortBy.Name, false) });
+        var list = Library.Order(files, new(StringComparer.OrdinalIgnoreCase)
+        {
+            [At("trip")] = (SortBy.Name, true),
+            [At(@"Trip\Day 2")] = (SortBy.Name, false)
+        });
         Assert.Equal(["o.jpg", "y.jpg", "z.mp4", "x.jpg", "b.jpg", "a.jpg"], list.Select(m => m.Name));
     }
 

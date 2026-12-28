@@ -54,7 +54,11 @@ public class SettingsTests : Files
     {
         Saved("a");
         var held = new FileStream(File_, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        new Thread(() => { Thread.Sleep(300); held.Dispose(); }).Start();
+        new Thread(() =>
+        {
+            Thread.Sleep(300);
+            held.Dispose();
+        }).Start();
         var s = await Task.Run(() => Settings.Load(File_));
         Assert.Contains(Heart("a"), s.Favorites);
     }
@@ -67,7 +71,11 @@ public class SettingsTests : Files
         var s = Saved("a");
         s.Save();   // now there is a copy too
         var held = new FileStream(At(read), FileMode.Open, FileAccess.Read, FileShare.Read);
-        new Thread(() => { Thread.Sleep(200); held.Dispose(); }).Start();
+        new Thread(() =>
+        {
+            Thread.Sleep(200);
+            held.Dispose();
+        }).Start();
         s.Favorites.Add(Heart("b"));
         await Task.Run(s.Save);
         Assert.Contains(Heart("b"), Settings.Load(File_).Favorites);
@@ -134,7 +142,11 @@ public class CacheTests : Files
         Cache.Clear();
         const int Count = 80, Size = 100_000;
         for (var i = 0; i < Count; i++)
-        { var b = new byte[Size]; Random.Shared.NextBytes(b); Cache.PutThumb(i + 1, new(b, 10, 20, 1.5)); }
+        {
+            var b = new byte[Size];
+            Random.Shared.NextBytes(b);
+            Cache.PutThumb(i + 1, new(b, 10, 20, 1.5));
+        }
         int Left() => Enumerable.Range(1, Count).Count(i => Cache.GetThumb(i) != null);
         Cache.Tidy();
         Assert.Equal(Count, Left());
@@ -150,7 +162,11 @@ public class CacheTests : Files
 public class LibraryTests : Files
 {
     readonly Library _lib = new();
-    public override void Dispose() { _lib.Dispose(); base.Dispose(); }
+    public override void Dispose()
+    {
+        _lib.Dispose();
+        base.Dispose();
+    }
 
     string Put(string name)
     {
@@ -224,13 +240,23 @@ public class LibraryTests : Files
         Put(@"late\b.jpg");
         // A drive that wakes up in a second, and one that takes much longer
         using var gate = new ManualResetEventSlim();
-        using var lib = new Library { There = p => { if (p.Contains("late")) gate.Wait(); else Thread.Sleep(1000); return Directory.Exists(p); } };
+        using var lib = new Library
+        {
+            There = p =>
+            {
+                if (p.Contains("late"))
+                    gate.Wait();
+                else
+                    Thread.Sleep(1000);
+                return Directory.Exists(p);
+            }
+        };
         async Task Shows(bool loading, params string[] names)
         {
             string[] Now() => [.. lib.Items.Select(m => m.Name).Order(StringComparer.Ordinal)];
             for (var until = Environment.TickCount64 + 15000; Environment.TickCount64 < until; await Task.Delay(20))
-            if (lib.Loading == loading && Now().SequenceEqual(names))
-                return;
+                if (lib.Loading == loading && Now().SequenceEqual(names))
+                    return;
             Assert.Equal(names, Now());
             Assert.Equal(loading, lib.Loading);
         }
@@ -332,28 +358,76 @@ public class OtherTests : Files
     [InlineData("20231345.jpg", null)]
     public void DateFromTheName(string name, string? date) => Assert.Equal(date, MetaReader.DateFromName(name)?.ToString("yyyy-MM-dd HH:mm:ss"));
 
-    // The time inside is that in Greenwich. No date: the one inside is right, as it is on the clock of this computer
+    /// <summary>The time inside a video is that in Greenwich. The name, which says something else, does not matter.</summary>
     [Theory]
-    [InlineData("20240311_150847.mp4", "2024-03-11 12:10:14", 86, "2024-03-11 15:08:47")]   // the end of the recording, three hours to the east
-    [InlineData("20180501_063000.mp4", "2018-05-01 13:30:20", 20, "2018-05-01 06:30:00")]   // far in the west
-    [InlineData("VID_20200405_201500.mp4", "2022-02-03 18:00:00", 28, "2020-04-05 20:15:00")]   // converted later
-    [InlineData("20170810_131000.mp4", "2017-02-07 08:50:00", 37, null)]   // named later
-    [InlineData("PXL_20250103_145800145.mp4", "2025-01-03 14:59:31", 91, null)]   // Greenwich in the name
-    [InlineData("VID-20230514-WA0001.mp4", "2023-05-14 12:00:00", 9, null)]
-    [InlineData("VID-20230514-WA0001.mp4", "2024-05-14 12:00:00", 9, "2023-05-14 00:00:00")]
-    [InlineData("Holiday.mp4", "2023-05-14 12:00:00", 9, null)]
-    public void DateOfAVideo(string name, string inside, int seconds, string? date)
+    [InlineData("20240311_150847.mp4", "2024-03-11 12:10:14")]
+    [InlineData("VID_20200405_201500.mp4", "2022-02-03 18:00:00")]
+    public void DateOfAVideo(string name, string inside)
     {
         var utc = DateTime.ParseExact(inside, "yyyy-MM-dd HH:mm:ss", null);
         static byte[] Box(string type, params byte[][] parts)
-        { var b = parts.SelectMany(p => p).ToArray(); return [.. Number(b.Length + 8), .. System.Text.Encoding.ASCII.GetBytes(type), .. b]; }
+        {
+            var b = parts.SelectMany(p => p).ToArray();
+            return [.. Number(b.Length + 8), .. System.Text.Encoding.ASCII.GetBytes(type), .. b];
+        }
         static byte[] Number(long n) => [(byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n];
         var when = Number((long)(utc - new DateTime(1904, 1, 1)).TotalSeconds);
         File.WriteAllBytes(At(name), [.. Box("ftyp", "mp42"u8.ToArray(), Number(512), "mp42"u8.ToArray()),
-            .. Box("moov", Box("mvhd", Number(0), when, when, Number(1000), Number(seconds * 1000), new byte[80]))]);
+            .. Box("moov", Box("mvhd", Number(0), when, when, Number(1000), Number(9000), new byte[80]))]);
         var m = MediaItem.FromFile(At(name))!;
         MetaReader.Fill(m);
-        Assert.Equal(date ?? DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), m.Taken?.ToString("yyyy-MM-dd HH:mm:ss"));
+        Assert.Equal(DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime(), m.Taken);
+    }
+
+    /// <summary>A file without a date inside has the date of the last change, whatever its name says.</summary>
+    [Fact]
+    public void ADateInTheNameIsNotTheDateOfTheFile()
+    {
+        File.WriteAllText(At("IMG_20230514_123456.jpg"), "");
+        File.SetLastWriteTime(At("IMG_20230514_123456.jpg"), new(2024, 1, 2));
+        var m = MediaItem.FromFile(At("IMG_20230514_123456.jpg"))!;
+        MetaReader.Fill(m);
+        Assert.Null(m.Taken);
+        Assert.Equal(new(2024, 1, 2), m.Date);
+    }
+
+    /// <summary>Of a PNG everything but the pixels is read. The date may come after them.</summary>
+    [Fact]
+    public void DateOfAPng()
+    {
+        using (var i = new ImageMagick.MagickImage(ImageMagick.MagickColors.Red, 30, 20) { Format = ImageMagick.MagickFormat.Png })
+        {
+            var exif = new ImageMagick.ExifProfile();
+            exif.SetValue(ImageMagick.ExifTag.DateTimeOriginal, "2021:02:03 04:05:06");
+            i.SetProfile(exif);
+            i.Write(At("a.png"));
+        }
+        var m = MediaItem.FromFile(At("a.png"))!;
+        MetaReader.Fill(m);
+        Assert.Equal((new DateTime(2021, 2, 3, 4, 5, 6), 30, 20), (m.Taken!.Value, m.Width, m.Height));
+    }
+}
+
+public class VideoThumbnailerTests
+{
+    /// <summary>One after another without a pause, and nobody gets the picture of the file before.</summary>
+    [Fact]
+    public void EachVideoHasItsOwnPicture()
+    {
+        using var v = new VideoThumbnailer();
+        string Sample(string name) => Path.Combine(AppContext.BaseDirectory, "samples", name);
+        for (var k = 0; k < 10; k++)
+        {
+            var (clip, upright) = (v.Grab(Sample("clip.mp4"), 90)!, v.Grab(Sample("upright.mp4"), 90)!);
+            Assert.Equal((320, 180, 160, 90), (clip.Picture.FullWidth, clip.Picture.FullHeight, clip.Picture.Width, clip.Picture.Height));
+            Assert.Equal(4, clip.Duration, 1);
+            // It lies on its side in the file
+            Assert.Equal((90, 160, 90, 160), (upright.Picture.FullWidth, upright.Picture.FullHeight, upright.Picture.Width, upright.Picture.Height));
+            Assert.Equal(2, upright.Duration, 1);
+            Assert.True(Blue(upright) && !Blue(clip));
+            Assert.Null(v.Grab(Sample("wide.icc"), 90));
+        }
+        static bool Blue(VideoFrame f) => f.Picture.Pixels is [> 200, < 50, < 50, 255, ..];
     }
 }
 

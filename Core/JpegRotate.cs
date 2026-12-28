@@ -1,7 +1,10 @@
 namespace Safelight.Core;
 
 /// <summary>What became of a turn.</summary>
-public enum Turned { Saved, Format, ReadOnly, NoPlace, Failed }
+public enum Turned
+{
+    Saved, Format, ReadOnly, NoPlace, Failed
+}
 
 /// <summary>Rotates a JPEG by changing its orientation tag: the picture itself is not recompressed.</summary>
 public static class JpegRotate
@@ -12,7 +15,11 @@ public static class JpegRotate
     static readonly object Lock = new();
 
     /// <summary>One at a time: two quick turns must add up, not overwrite each other.</summary>
-    public static Turned Rotate(string path, bool clockwise) { lock (Lock) return Turn(path, clockwise); }
+    public static Turned Rotate(string path, bool clockwise)
+    {
+        lock (Lock)
+            return Turn(path, clockwise);
+    }
 
     static Turned Turn(string path, bool clockwise)
     {
@@ -52,7 +59,10 @@ public static class JpegRotate
                         return Turned.NoPlace;
                     for (int n = U16(ifd), e = ifd + 2; n > 0 && e + 12 <= end; n--, e += 12)
                         if (U16(e) == 0x112)
-                        { at = e + 8; break; }
+                        {
+                            at = e + 8;
+                            break;
+                        }
                     break;
                 }
                 i = end;
@@ -81,7 +91,12 @@ public static class JpegRotate
                 try
                 {
                     using (var f = File.Create(tmp))
-                    { f.Write(b, 0, from); f.Write(head); f.Write(exif); f.Write(b, to, b.Length - to); }
+                    {
+                        f.Write(b, 0, from);
+                        f.Write(head);
+                        f.Write(exif);
+                        f.Write(b, to, b.Length - to);
+                    }
                     File.Replace(tmp, path, null);
                 }
                 finally { if (File.Exists(tmp)) File.Delete(tmp); }

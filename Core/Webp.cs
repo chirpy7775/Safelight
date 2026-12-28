@@ -21,7 +21,10 @@ public static unsafe partial class Webp
         readonly ColourProfile? _colours;
         int _from;
 
-        public int Count { get; }
+        public int Count
+        {
+            get;
+        }
 
         public Animation(string path) : this(File.ReadAllBytes(path)) { }
 
@@ -60,7 +63,12 @@ public static unsafe partial class Webp
             return (_px, TimeSpan.FromMilliseconds(ms < 11 ? 100 : ms));
         }
 
-        void Free() { if (_d != 0) SafelightAnimClose(_d); NativeMemory.Free(_file); }
+        void Free()
+        {
+            if (_d != 0)
+                SafelightAnimClose(_d);
+            NativeMemory.Free(_file);
+        }
         public override void Dispose() => Free();
 
         static ColourProfile? Colours(ReadOnlySpan<byte> file)
@@ -121,8 +129,8 @@ public static unsafe partial class Webp
             int tw = Math.Max(1, (int)Math.Round(w * k)), th = Math.Max(1, (int)Math.Round(h * k));
             var px = Pixels.New(tw * th * 4);
             fixed (byte* to = px)
-            if (SafelightWebp(data, (nuint)file.Length, to, tw, th) == 0)
-                return null;
+                if (SafelightWebp(data, (nuint)file.Length, to, tw, th) == 0)
+                    return null;
             ct.ThrowIfCancellationRequested();
             colours?.Apply(px);
             if (alpha != 0)

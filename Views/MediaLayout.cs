@@ -8,7 +8,10 @@ namespace Safelight.Views;
 public sealed class MediaLayout
 {
     public const double Gap = 4, HeaderHeight = 48, LineHeight = 36;
-    struct Row { public double Y, H; public int First, Count; }
+    struct Row
+    {
+        public double Y, H; public int First, Count;
+    }
 
     IReadOnlyList<object> _items = [];
     readonly List<Row> _rows = [];
@@ -16,14 +19,33 @@ public sealed class MediaLayout
     int[] _rowOf = [];
     double _width;
 
-    public double Height { get; private set; }
-    public double Width { get => _width; set { if (value != _width) Build(value); } }
+    public double Height
+    {
+        get; private set;
+    }
+    public double Width
+    {
+        get => _width; set
+        {
+            if (value != _width)
+                Build(value);
+        }
+    }
 
     public double Tile { get; private set; } = 168;
-    public double Caption { get; private set; }
-    public bool Mosaic { get; private set; }
+    public double Caption
+    {
+        get; private set;
+    }
+    public bool Mosaic
+    {
+        get; private set;
+    }
     /// <summary>One item in a row, as in the details view of Explorer.</summary>
-    public bool Lines { get; private set; }
+    public bool Lines
+    {
+        get; private set;
+    }
 
     public void Set(IReadOnlyList<object> items, double tile, double caption, bool mosaic, bool lines)
     {
@@ -44,7 +66,11 @@ public sealed class MediaLayout
             return;
         var n = _items.Count;
         if (_x.Length < n)
-        { _x = new double[n]; _w = new double[n]; _rowOf = new int[n]; }
+        {
+            _x = new double[n];
+            _w = new double[n];
+            _rowOf = new int[n];
+        }
         double y = 0;
         var cols = Math.Max(1, (int)((width + Gap) / (Tile + Gap)));
         var cell = Math.Max(16, (width - (cols - 1) * Gap) / cols);
@@ -75,7 +101,10 @@ public sealed class MediaLayout
             if (!Mosaic)
             {
                 for (var c = 0; c < cols && i < n && _items[i] is MediaItem; c++, i++)
-                { _x[i] = c * (cell + Gap); _w[i] = cell; }
+                {
+                    _x[i] = c * (cell + Gap);
+                    _w[i] = cell;
+                }
                 h = cell + Caption;
             }
             else
@@ -87,11 +116,18 @@ public sealed class MediaLayout
                     sum += m.Aspect;
                     i++;
                     if (sum * Tile + (i - first - 1) * Gap >= width)
-                    { h = (width - (i - first - 1) * Gap) / sum; break; }
+                    {
+                        h = (width - (i - first - 1) * Gap) / sum;
+                        break;
+                    }
                 }
                 double x = 0;
                 for (var k = first; k < i; k++)
-                { _x[k] = x; _w[k] = ((MediaItem)_items[k]).Aspect * h; x += _w[k] + Gap; }
+                {
+                    _x[k] = x;
+                    _w[k] = ((MediaItem)_items[k]).Aspect * h;
+                    x += _w[k] + Gap;
+                }
                 h += Caption;
             }
             for (var k = first; k < i; k++)
@@ -106,7 +142,13 @@ public sealed class MediaLayout
     {
         int lo = 0, hi = _rows.Count - 1;
         while (lo < hi)
-        { var m = (lo + hi + 1) / 2; if (_rows[m].Y <= y) lo = m; else hi = m - 1; }
+        {
+            var m = (lo + hi + 1) / 2;
+            if (_rows[m].Y <= y)
+                lo = m;
+            else
+                hi = m - 1;
+        }
         return Math.Max(0, lo);
     }
 
@@ -147,8 +189,8 @@ public sealed class MediaLayout
     int Next(int i, int d)
     {
         for (i += d; i >= 0 && i < _items.Count; i += d)
-        if (_items[i] is MediaItem)
-            return i;
+            if (_items[i] is MediaItem)
+                return i;
         return -1;
     }
 

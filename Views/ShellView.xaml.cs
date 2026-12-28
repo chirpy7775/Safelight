@@ -53,7 +53,12 @@ public sealed partial class ShellView : UserControl
         }
         FolderGrid.CurrentChanged += m => _ = ShowPreview(m);
         // As in Explorer: the same title again turns the order round, dates and sizes begin with the largest
-        FolderGrid.SortAsked += by => { S.FolderSortDesc = S.FolderSort == by ? !S.FolderSortDesc : by is SortBy.Date or SortBy.Size; S.FolderSort = by; _ = LoadFolder(true); };
+        FolderGrid.SortAsked += by =>
+        {
+            S.FolderSortDesc = S.FolderSort == by ? !S.FolderSortDesc : by is SortBy.Date or SortBy.Size;
+            S.FolderSort = by;
+            _ = LoadFolder(true);
+        };
         Tree.Picked += p => Navigate(p, true, false);
         FolderGrid.FilesDropped += async (files, move) =>
         {
@@ -63,15 +68,41 @@ public sealed partial class ShellView : UserControl
                 return; // dropped where it was
             await Transfer(files, _folder, move);
         };
-        TileSlider.ValueChanged += (_, e) => { if (_tileBusy) return; ActiveGrid.Tile = e.NewValue; SaveTile(e.NewValue); };
+        TileSlider.ValueChanged += (_, e) =>
+        {
+            if (_tileBusy)
+                return;
+            ActiveGrid.Tile = e.NewValue;
+            SaveTile(e.NewValue);
+        };
         Splitter.ManipulationDelta += (_, e) => TreeCol.Width = new(S.TreeWidth = Math.Clamp(TreeCol.ActualWidth + e.Delta.Translation.X, 160, 640));
         Splitter.PointerEntered += (_, _) => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
         Splitter.PointerExited += (_, _) => ProtectedCursor = null;
-        _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); if (_page == "Folders") _ = LoadFolder(false); else FillGallery(false); };
+        _searchDelay.Tick += (_, _) =>
+        {
+            _searchDelay.Stop();
+            if (_page == "Folders")
+                _ = LoadFolder(false);
+            else
+                FillGallery(false);
+        };
         // A folder in which something is always being written must be read to the end all the same
-        _watchDelay.Tick += (_, _) => { _watchDelay.Stop(); if (_page != "Folders") return; if (_listing) _again = true; else _ = LoadFolder(false); };
+        _watchDelay.Tick += (_, _) =>
+        {
+            _watchDelay.Stop();
+            if (_page != "Folders")
+                return;
+            if (_listing)
+                _again = true;
+            else
+                _ = LoadFolder(false);
+        };
         _lib.Changed += () => DispatcherQueue.TryEnqueue(() => { if (_page is "Gallery" or "Favorites") FillGallery(false); });
-        Loaded += (_, _) => { _win.Passthrough(Search); ActiveGrid.FocusGrid(); };
+        Loaded += (_, _) =>
+        {
+            _win.Passthrough(Search);
+            ActiveGrid.FocusGrid();
+        };
         _ = MatchMonitor();
         Search.SizeChanged += (_, _) => { if (IsLoaded) _win.Passthrough(Search); };
         PreviewKeyDown += (_, e) =>
@@ -79,16 +110,31 @@ public sealed partial class ShellView : UserControl
             var alt = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(CoreVirtualKeyStates.Down);
             var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down);
             if (alt && e.Key == VirtualKey.Left)
-            { Back(); e.Handled = true; }
+            {
+                Back();
+                e.Handled = true;
+            }
             else if (alt && e.Key == VirtualKey.Up)
-            { Up(); e.Handled = true; }
+            {
+                Up();
+                e.Handled = true;
+            }
             else if (ctrl && e.Key == VirtualKey.F)
-            { Search.Focus(FocusState.Keyboard); e.Handled = true; }
+            {
+                Search.Focus(FocusState.Keyboard);
+                e.Handled = true;
+            }
             // Also when the folder has just been picked in the tree and the focus is still there.
             else if (ctrl && e.Key == VirtualKey.V && _page == "Folders" && FocusManager.GetFocusedElement(XamlRoot) is not TextBox)
-            { _ = Do("paste"); e.Handled = true; }
+            {
+                _ = Do("paste");
+                e.Handled = true;
+            }
             else if (e.Key == VirtualKey.F2 && _page != "Settings" && InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down))
-            { _ = Do("batch"); e.Handled = true; }
+            {
+                _ = Do("batch");
+                e.Handled = true;
+            }
         };
         _lib.Open(S.EffectiveSources);
         Go(page ?? (openFolder ? "Folders" : S.StartPage is "Folders" or "Favorites" ? S.StartPage : "Gallery"));
@@ -116,20 +162,33 @@ public sealed partial class ShellView : UserControl
         MosaicBtn.Visibility = folders ? Visibility.Collapsed : Visibility.Visible;
         TileSlider.IsEnabled = !folders || !S.FolderList;
         if (settings)
-        { BuildSettings(); return; }
+        {
+            BuildSettings();
+            return;
+        }
         _tileBusy = true;
         TileSlider.Value = ActiveGrid.Tile;
         _tileBusy = false;
         if (folders)
-        { Navigate(_folder!, false, true, _select); _select = null; }
+        {
+            Navigate(_folder!, false, true, _select);
+            _select = null;
+        }
         else
-        { TitleText.Text = page == "Gallery" ? Tr("Gallery") : Tr("Favorites"); FillGallery(true); }
+        {
+            TitleText.Text = page == "Gallery" ? Tr("Gallery") : Tr("Favorites");
+            FillGallery(true);
+        }
         SelectionBar();
         // Arrow keys should move over the photos right away, not over the menu.
         FocusPhotos();
     }
 
-    void FocusPhotos() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { if (_page != "Settings") ActiveGrid.FocusGrid(); });
+    void FocusPhotos() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+    {
+        if (_page != "Settings")
+            ActiveGrid.FocusGrid();
+    });
     void Nav_ItemInvoked(NavigationView s, NavigationViewItemInvokedEventArgs e) => FocusPhotos();
 
     // ---- gallery ----
@@ -154,7 +213,10 @@ public sealed partial class ShellView : UserControl
                 if (MediaItem.FromFile(p) is not { } m)
                     return;
                 if (!Cache.Fill(m, known) && !m.Offline)
-                { MetaReader.Fill(m); Cache.PutMeta([m]); }
+                {
+                    MetaReader.Fill(m);
+                    Cache.PutMeta([m]);
+                }
                 l.Add(m);
             });
             return l.ToList();
@@ -169,6 +231,8 @@ public sealed partial class ShellView : UserControl
 
     void FillGallery(bool reset)
     {
+        if (_closed)
+            return;
         var q = Search.Text.Trim();
         var all = _lib.Items;
         IEnumerable<MediaItem> src = all;
@@ -207,10 +271,17 @@ public sealed partial class ShellView : UserControl
         var ticket = ++_navigate;
         var ask = Task.Run(() => Directory.Exists(path) ? (true, Watcher(path)) : (false, null));
         if (await Task.WhenAny(ask, Task.Delay(300)) != ask && ticket == _navigate && !_closed)
-        { _load.Cancel(); _listing = true; Waiting(path, 0); }   // the drive is asleep or gone
+        {
+            _load.Cancel();
+            _listing = true;
+            Waiting(path, 0);
+        }   // the drive is asleep or gone
         var (there, watch) = await ask;
         if (ticket != _navigate || _closed)
-        { watch?.Dispose(); return; }
+        {
+            watch?.Dispose();
+            return;
+        }
         if (!there && _watch == null && _listed == null && !history)   // the last folder of the day before
         {
             path = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
@@ -238,7 +309,14 @@ public sealed partial class ShellView : UserControl
         {
             var w = new FileSystemWatcher(path) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite };
             // Waits for a pause, but shows a long copying as it goes
-            void Bump() => DispatcherQueue.TryEnqueue(() => { if (!_watchDelay.IsEnabled) _bumped = Environment.TickCount64; else if (Environment.TickCount64 - _bumped > 5000) return; _watchDelay.Start(); });
+            void Bump() => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!_watchDelay.IsEnabled)
+                    _bumped = Environment.TickCount64;
+                else if (Environment.TickCount64 - _bumped > 5000)
+                    return;
+                _watchDelay.Start();
+            });
             w.Created += (_, _) => Bump();
             w.Deleted += (_, _) => Bump();
             w.Renamed += (_, _) => Bump();
@@ -259,7 +337,10 @@ public sealed partial class ShellView : UserControl
     void Waiting(string dir, int found)
     {
         if (_listed != null && Place.Same(_listed, dir))
-        { FolderBusy.IsActive = true; return; }   // the same folder, but in another way
+        {
+            FolderBusy.IsActive = true;
+            return;
+        }   // the same folder, but in another way
         FolderGrid.EmptyMessage = found > 0 ? Tr("Reading the folder… {0:N0}", found) : Tr("Reading the folder…");
         FolderGrid.Waiting = true;
         if (_listed != null || FolderGrid.Count > 0)
@@ -281,7 +362,7 @@ public sealed partial class ShellView : UserControl
     /// <param name="cameFrom">Selected then.</param>
     async Task LoadFolder(bool reset, string? cameFrom = null)
     {
-        if (_folder is not { } dir)
+        if (_folder is not { } dir || _closed)
             return;
         _load.Cancel();
         var ct = (_load = new CancellationTokenSource()).Token;
@@ -312,12 +393,17 @@ public sealed partial class ShellView : UserControl
                 return (Sorted(r), unread);
             }, ct);
             while (await Task.WhenAny(listing, Task.Delay(300, ct)) != listing)
-            { if (ct.IsCancellationRequested) return; if (_fresh) Waiting(dir, found); }
+            {
+                if (ct.IsCancellationRequested)
+                    return;
+                if (_fresh)
+                    Waiting(dir, found);
+            }
             var (list, unread) = await listing;
             if (ct.IsCancellationRequested)
                 return;
             // The files do not wait for their dates, unless these come at once
-            var dates = unread.Count == 0 ? Task.CompletedTask : Task.Run(() => Library.ReadDates(unread, ct), ct);
+            var dates = unread.Count == 0 ? Task.CompletedTask : Task.Run(() => Library.ReadDates(unread, ct, background: true), ct);
             if (byDate && unread.Count > 0 && await Task.WhenAny(dates, Task.Delay(400, ct)) == dates && dates.IsCompletedSuccessfully)
                 list = await Task.Run(() => Sorted(list));
             if (ct.IsCancellationRequested)
@@ -330,7 +416,12 @@ public sealed partial class ShellView : UserControl
                 return;
             DatesBusy.IsActive = true;
             while (await Task.WhenAny(dates, Task.Delay(500, ct)) != dates)
-            { if (ct.IsCancellationRequested) return; if (lines) FolderGrid.ShowDetails(); }
+            {
+                if (ct.IsCancellationRequested)
+                    return;
+                if (lines)
+                    FolderGrid.ShowDetails();
+            }
             await dates;
             if (ct.IsCancellationRequested)
                 return;
@@ -428,7 +519,11 @@ public sealed partial class ShellView : UserControl
         if (!S.FolderPreview || m == null)
             return;
         if (m.IsFolder)
-        { PreviewCanvas.SetImage(null, 0, 0); PreviewText.Text = m.Name; return; }
+        {
+            PreviewCanvas.SetImage(null, 0, 0);
+            PreviewText.Text = m.Name;
+            return;
+        }
         var ct = (_prev = new CancellationTokenSource()).Token;
         try
         {
@@ -441,9 +536,19 @@ public sealed partial class ShellView : UserControl
                 return;
             var dev = CanvasDevice.GetSharedDevice();
             if (d != null)
-            { PreviewCanvas.SetImage(CanvasBitmap.CreateFromBytes(dev, d.Pixels, d.Width, d.Height, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized), d.Width, d.Height); m.Width = d.FullWidth; m.Height = d.FullHeight; }
+            {
+                PreviewCanvas.SetImage(CanvasBitmap.CreateFromBytes(dev, d.Pixels, d.Width, d.Height, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized), d.Width, d.Height);
+                m.Width = d.FullWidth;
+                m.Height = d.FullHeight;
+            }
             else if (thumb != null)
-            { using var ms = new MemoryStream(thumb.Data); var b = await CanvasBitmap.LoadAsync(dev, ms.AsRandomAccessStream()); if (ct.IsCancellationRequested) return; PreviewCanvas.SetImage(b, (int)b.SizeInPixels.Width, (int)b.SizeInPixels.Height); }
+            {
+                using var ms = new MemoryStream(thumb.Data);
+                var b = await CanvasBitmap.LoadAsync(dev, ms.AsRandomAccessStream());
+                if (ct.IsCancellationRequested)
+                    return;
+                PreviewCanvas.SetImage(b, (int)b.SizeInPixels.Width, (int)b.SizeInPixels.Height);
+            }
             else
                 PreviewCanvas.SetImage(null, 0, 0);
             PreviewText.Text = (m.Width > 0 ? $"{m.Width} × {m.Height}  ·  " : "") + ViewerView.SizeText(m.Size) + $"  ·  {m.Date:dd.MM.yyyy HH:mm}";
@@ -452,23 +557,45 @@ public sealed partial class ShellView : UserControl
         catch { PreviewCanvas.SetImage(null, 0, 0); PreviewText.Text = m.Name; }
     }
 
-    void Back() { if (_page == "Folders" && _back.Count > 0) Navigate(_back.Pop(), false); }
-    void Up() { if (_page == "Folders" && _folder != null && Path.GetDirectoryName(_folder) is { } p) Navigate(p, true); }
+    void Back()
+    {
+        if (_page == "Folders" && _back.Count > 0)
+            Navigate(_back.Pop(), false);
+    }
+    void Up()
+    {
+        if (_page == "Folders" && _folder != null && Path.GetDirectoryName(_folder) is { } p)
+            Navigate(p, true);
+    }
 
     // ---- opening ----
 
     void Open(MediaGrid g, MediaItem m)
     {
         if (m.IsFolder)
-        { Navigate(m.Path, true); return; }
+        {
+            Navigate(m.Path, true);
+            return;
+        }
         // With several items selected, only they are shown.
         var list = g.SelectedCount > 1 ? g.Selected.Where(x => !x.IsFolder).ToList() : g.Media.ToList();
         var i = list.IndexOf(m);
         if (i < 0)
-        { list = [.. g.Media]; i = list.IndexOf(m); }
+        {
+            list = [.. g.Media];
+            i = list.IndexOf(m);
+        }
         var whole = g == FolderGrid && g.SelectedCount <= 1 && !_deep && _filter == 0 && Search.Text.Trim().Length == 0;
         if (i >= 0)
             _win.OpenViewer(list, i, whole ? (S.FolderSort, S.FolderSortDesc) : null, g == FolderGrid && _deep ? _folder : null);
+    }
+
+    /// <summary>The viewer opens: nothing more is read for the page behind it.</summary>
+    public void Pause()
+    {
+        BackgroundReading.Paused = true;
+        Gallery.Pause();
+        FolderGrid.Pause();
     }
 
     /// <param name="last">The file that was open.</param>
@@ -477,6 +604,7 @@ public sealed partial class ShellView : UserControl
     /// <param name="toFolder">Go there also from the gallery.</param>
     public void Returned(string? last, string? folder, bool deep, bool toFolder)
     {
+        BackgroundReading.Paused = false;
         Loaded1(() =>
         {
             _win.Passthrough(Search);
@@ -484,9 +612,15 @@ public sealed partial class ShellView : UserControl
             {
                 DeepBtn.IsChecked = _deep = deep;
                 if (_page == "Folders")
-                { Navigate(folder, true, true, last); FolderGrid.FocusGrid(); }
+                {
+                    Navigate(folder, true, true, last);
+                    FolderGrid.FocusGrid();
+                }
                 else
-                { (_folder, _select) = (folder, last); Go("Folders"); }
+                {
+                    (_folder, _select) = (folder, last);
+                    Go("Folders");
+                }
                 return;
             }
             if (_page is "Gallery" or "Favorites")
@@ -536,7 +670,10 @@ public sealed partial class ShellView : UserControl
         if (g.SelectedCount <= 1 && chosen.Count == 1)
             scopes.Add((Tr("Only “{0}”", chosen[0].Name), chosen));
         if (scopes.Count == 0)
-        { Say(g == FolderGrid ? Tr("No photos or videos here") : Tr("Select photos or videos first")); return; }
+        {
+            Say(g == FolderGrid ? Tr("No photos or videos here") : Tr("Select photos or videos first"));
+            return;
+        }
         await _win.BatchRename(scopes);
         g.FocusGrid();
     }
@@ -557,7 +694,17 @@ public sealed partial class ShellView : UserControl
         Note.Severity = k;
         Note.Message = s;
         Note.IsOpen = true;
-        DispatcherQueue.CreateTimer().Apply(t => { t.Interval = TimeSpan.FromSeconds(4); t.IsRepeating = false; t.Tick += (_, _) => { if (Note.Message == s) Note.IsOpen = false; }; t.Start(); });
+        DispatcherQueue.CreateTimer().Apply(t =>
+        {
+            t.Interval = TimeSpan.FromSeconds(4);
+            t.IsRepeating = false;
+            t.Tick += (_, _) =>
+            {
+                if (Note.Message == s)
+                    Note.IsOpen = false;
+            };
+            t.Start();
+        });
     }
 
     async Task Do(string a)
@@ -574,9 +721,18 @@ public sealed partial class ShellView : UserControl
                     return;
                 case "refresh":
                     if (_page == "Folders")
-                    { _ = Tree.CheckDrives(); if (_listed != null) await LoadFolder(false); else if (_folder != null) Navigate(_folder, false); }
+                    {
+                        _ = Tree.CheckDrives();
+                        if (_listed != null)
+                            await LoadFolder(false);
+                        else if (_folder != null)
+                            Navigate(_folder, false);
+                    }
                     else
-                    { ThumbService.Reset(); _lib.Rescan(); }
+                    {
+                        ThumbService.Reset();
+                        _lib.Rescan();
+                    }
                     return;
                 case "up":
                     Up();
@@ -612,10 +768,10 @@ public sealed partial class ShellView : UserControl
                     var media = t.Where(m => !m.IsFolder).ToList();
                     var add = media.Any(m => !S.Favorites.Contains(m.Path));
                     foreach (var m in media)
-                    if (add)
-                        S.Favorites.Add(m.Path);
-                    else
-                        S.Favorites.Remove(m.Path);
+                        if (add)
+                            S.Favorites.Add(m.Path);
+                        else
+                            S.Favorites.Remove(m.Path);
                     S.Save();
                     if (_page == "Favorites")
                         FillGallery(false);
@@ -634,10 +790,16 @@ public sealed partial class ShellView : UserControl
                     if (await _win.Ask(Tr("Rename"), old.Name, Tr("Rename")) is not { Length: > 0 } name || name == old.Name)
                         return;
                     if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-                    { Say(Tr("The name contains characters that are not allowed"), InfoBarSeverity.Error); return; }
+                    {
+                        Say(Tr("The name contains characters that are not allowed"), InfoBarSeverity.Error);
+                        return;
+                    }
                     var to = Path.Combine(Path.GetDirectoryName(old.Path)!, name);
                     if (!string.Equals(to, old.Path, StringComparison.OrdinalIgnoreCase) && (File.Exists(to) || Directory.Exists(to)))
-                    { Say(Tr("A file with this name already exists"), InfoBarSeverity.Error); return; }
+                    {
+                        Say(Tr("A file with this name already exists"), InfoBarSeverity.Error);
+                        return;
+                    }
                     if (old.IsFolder)
                         Directory.Move(old.Path, to);
                     else
@@ -645,7 +807,10 @@ public sealed partial class ShellView : UserControl
                     if (S.MoveFavorites(old.Path, to))
                         S.Save();
                     if (_page == "Folders")
-                    { await LoadFolder(false); g.Reveal(to); }
+                    {
+                        await LoadFolder(false);
+                        g.Reveal(to);
+                    }
                     else
                         _lib.Rescan();
                     break;
@@ -671,8 +836,8 @@ public sealed partial class ShellView : UserControl
             var gone = await Task.Run(() => files.Where(p => !Exists(p)).ToList());
             var hearts = false;
             foreach (var p in gone)
-            if (Path.Combine(dir, Path.GetFileName(p.TrimEnd('\\'))) is var to && Exists(to))
-                hearts |= S.MoveFavorites(p, to);
+                if (Path.Combine(dir, Path.GetFileName(p.TrimEnd('\\'))) is var to && Exists(to))
+                    hearts |= S.MoveFavorites(p, to);
             if (hearts)
                 S.Save();
             OnFilesGone(gone);
@@ -698,9 +863,21 @@ public sealed partial class ShellView : UserControl
     void Cmd_Click(object s, RoutedEventArgs e) => _ = Do((string)((FrameworkElement)s).Tag);
     void Back_Click(object s, RoutedEventArgs e) => Back();
     void Up_Click(object s, RoutedEventArgs e) => Up();
-    void Search_TextChanged(AutoSuggestBox s, AutoSuggestBoxTextChangedEventArgs e) { _searchDelay.Stop(); _searchDelay.Start(); }
-    void Deep_Click(object s, RoutedEventArgs e) { _deep = DeepBtn.IsChecked == true; _ = LoadFolder(true); }
-    void Mosaic_Click(object s, RoutedEventArgs e) { S.Mosaic = Gallery.Mosaic = MosaicBtn.IsChecked == true; Gallery.Relayout(); }
+    void Search_TextChanged(AutoSuggestBox s, AutoSuggestBoxTextChangedEventArgs e)
+    {
+        _searchDelay.Stop();
+        _searchDelay.Start();
+    }
+    void Deep_Click(object s, RoutedEventArgs e)
+    {
+        _deep = DeepBtn.IsChecked == true;
+        _ = LoadFolder(true);
+    }
+    void Mosaic_Click(object s, RoutedEventArgs e)
+    {
+        S.Mosaic = Gallery.Mosaic = MosaicBtn.IsChecked == true;
+        Gallery.Relayout();
+    }
     void List_Click(object s, RoutedEventArgs e)
     {
         S.FolderList = ListBtn.IsChecked == true;
@@ -710,7 +887,12 @@ public sealed partial class ShellView : UserControl
         _ = LoadFolder(false);
         FolderGrid.FocusGrid();
     }
-    void Preview_Click(object s, RoutedEventArgs e) { S.FolderPreview = PreviewBtn.IsChecked == true; Preview.Visibility = S.FolderPreview ? Visibility.Visible : Visibility.Collapsed; _ = ShowPreview(FolderGrid.Current); }
+    void Preview_Click(object s, RoutedEventArgs e)
+    {
+        S.FolderPreview = PreviewBtn.IsChecked == true;
+        Preview.Visibility = S.FolderPreview ? Visibility.Visible : Visibility.Collapsed;
+        _ = ShowPreview(FolderGrid.Current);
+    }
 
     void Filter_Click(object s, RoutedEventArgs e)
     {
@@ -737,14 +919,22 @@ public sealed partial class ShellView : UserControl
         foreach (var (by, text) in new[] { (SortBy.Name, Tr("Name")), (SortBy.Date, Tr("Date taken")), (SortBy.Size, Tr("Size")), (SortBy.Type, Tr("Type")) })
         {
             var i = new RadioMenuFlyoutItem { Text = text, GroupName = "by", IsChecked = S.FolderSort == by };
-            i.Click += (_, _) => { S.FolderSort = by; _ = LoadFolder(true); };
+            i.Click += (_, _) =>
+            {
+                S.FolderSort = by;
+                _ = LoadFolder(true);
+            };
             f.Items.Add(i);
         }
         f.Items.Add(new MenuFlyoutSeparator());
         foreach (var (desc, text) in new[] { (false, Tr("Ascending")), (true, Tr("Descending")) })
         {
             var i = new RadioMenuFlyoutItem { Text = text, GroupName = "dir", IsChecked = S.FolderSortDesc == desc };
-            i.Click += (_, _) => { S.FolderSortDesc = desc; _ = LoadFolder(true); };
+            i.Click += (_, _) =>
+            {
+                S.FolderSortDesc = desc;
+                _ = LoadFolder(true);
+            };
             f.Items.Add(i);
         }
         f.ShowAt(SortBtn);
@@ -774,8 +964,14 @@ public sealed partial class ShellView : UserControl
         TextBlock? Card(string title, string? note, FrameworkElement? c)
         {
             var g = new Grid { ColumnSpacing = 16 };
-            g.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new()
+            {
+                Width = new(1, GridUnitType.Star)
+            });
+            g.ColumnDefinitions.Add(new()
+            {
+                Width = GridLength.Auto
+            });
             var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             t.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap });
             var small = note == null ? null : new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 };
@@ -783,7 +979,11 @@ public sealed partial class ShellView : UserControl
                 t.Children.Add(small);
             g.Children.Add(t);
             if (c != null)
-            { c.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(c, 1); g.Children.Add(c); }
+            {
+                c.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(c, 1);
+                g.Children.Add(c);
+            }
             if (c is ComboBox or ToggleSwitch)
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(c, title);
             l.Add(new Border { Child = g, Style = App.Look("Card") });
@@ -798,30 +998,59 @@ public sealed partial class ShellView : UserControl
         void Switch(string title, string? note, bool v, Action<bool> set)
         {
             var t = new ToggleSwitch { IsOn = v, OnContent = "", OffContent = "", MinWidth = 0 };
-            t.Toggled += (_, _) => { set(t.IsOn); S.Save(); };
+            t.Toggled += (_, _) =>
+            {
+                set(t.IsOn);
+                S.Save();
+            };
             Card(title, note, t);
         }
         // While its list is open, a box without a width of its own gets small, and the list opens beside its place
         ComboBox Choice(int selected, params string[] items)
         {
-            var widest = items.Max(x => { var b = new TextBlock { Text = x }; b.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); return b.DesiredSize.Width; });
-            return new() { ItemsSource = items, SelectedIndex = selected, MinWidth = Math.Ceiling(widest) + 52 };   // the arrow and the edges
+            var widest = items.Max(x =>
+            {
+                var b = new TextBlock { Text = x };
+                b.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+                return b.DesiredSize.Width;
+            });
+            return new()
+            {
+                ItemsSource = items,
+                SelectedIndex = selected,
+                MinWidth = Math.Ceiling(widest) + 52
+            };   // the arrow and the edges
         }
         Button Btn(string text, Action a)
-        { var b = new Button { Content = text }; b.Click += (_, _) => a(); return b; }
+        {
+            var b = new Button { Content = text };
+            b.Click += (_, _) => a();
+            return b;
+        }
 
         l.Add(new TextBlock { Text = Tr("Settings"), Style = App.Look("TitleTextBlockStyle") });
 
         Head(Tr("Gallery folders"));
         foreach (var p in S.EffectiveSources)
-            NoteIfGone(p, Card(p, Tr("The folder is not available"), Btn(Tr("Remove"), () => { S.Sources = [.. S.EffectiveSources.Where(x => x != p)]; Sources(); }))!);
+            NoteIfGone(p, Card(p, Tr("The folder is not available"), Btn(Tr("Remove"), () =>
+            {
+                S.Sources = [.. S.EffectiveSources.Where(x => x != p)];
+                Sources();
+            }))!);
         Card(Tr("Add a folder"), Tr("Photos and videos from it and all its subfolders will appear in the gallery"), Btn(Tr("Choose…"), async () =>
         {
             if (await _win.PickFolder() is { } d && !S.EffectiveSources.Contains(d, StringComparer.OrdinalIgnoreCase))
-            { S.Sources = [.. S.EffectiveSources, d]; Sources(); }
+            {
+                S.Sources = [.. S.EffectiveSources, d];
+                Sources();
+            }
         }));
         void Sources()
-        { S.Save(); _lib.Open(S.EffectiveSources); BuildSettings(); }
+        {
+            S.Save();
+            _lib.Open(S.EffectiveSources);
+            BuildSettings();
+        }
 
         Head(Tr("Viewing"));
         var lang = Choice(S.Language == "ru" ? 1 : 0, "English", "Русский");
@@ -834,14 +1063,32 @@ public sealed partial class ShellView : UserControl
         };
         Card(Tr("Language"), null, lang);
         var theme = Choice(S.Theme == "Light" ? 1 : S.Theme == "Dark" ? 2 : 0, Tr("Same as Windows"), Tr("Light"), Tr("Dark"));
-        theme.SelectionChanged += (_, _) => { S.Theme = theme.SelectedIndex switch { 1 => "Light", 2 => "Dark", _ => "System" }; S.Save(); _win.ApplyTheme(); };
+        theme.SelectionChanged += (_, _) =>
+        {
+            S.Theme = theme.SelectedIndex switch
+            {
+                1 => "Light",
+                2 => "Dark",
+                _ => "System"
+            };
+            S.Save();
+            _win.ApplyTheme();
+        };
         Card(Tr("Theme"), null, theme);
         var wheel = Choice(S.WheelFlips ? 0 : 1, Tr("Next / previous"), Tr("Zoom"));
-        wheel.SelectionChanged += (_, _) => { S.WheelFlips = wheel.SelectedIndex == 0; S.Save(); };
+        wheel.SelectionChanged += (_, _) =>
+        {
+            S.WheelFlips = wheel.SelectedIndex == 0;
+            S.Save();
+        };
         Card(Tr("Mouse wheel"), Tr("Over the picture. Hold Ctrl for the other action. Over the bar below it the wheel always goes to the next or previous file. While you hold the left button on a picture, it goes to the next or previous file and the zoom stays. With Shift it changes the zoom"), wheel);
         Switch(Tr("Show filmstrip"), Tr("Thumbnails of the other files at the bottom of the viewer. Press F to toggle"), S.ShowFilmstrip, v => S.ShowFilmstrip = v);
         var side = Choice((int)S.SideShows, Tr("Only folders"), Tr("Files inside the folders"), Tr("Folders above, files below"));
-        side.SelectionChanged += (_, _) => { S.SideShows = (SideShows)side.SelectedIndex; S.Save(); };
+        side.SelectionChanged += (_, _) =>
+        {
+            S.SideShows = (SideShows)side.SelectedIndex;
+            S.Save();
+        };
         Card(Tr("Sidebar of the viewer"), Tr("To the left of the picture. Click a folder to look through it. Press B to show or hide the sidebar"), side);
         Switch(Tr("Play videos automatically"), null, S.AutoplayVideo, v => S.AutoplayVideo = v);
         Switch(Tr("Decode videos on the graphics card"), Tr("Faster and saves power. If Safelight crashes during a video, it switches this off itself at the next start"), S.VideoOnCard, v => S.VideoOnCard = v);
@@ -850,15 +1097,30 @@ public sealed partial class ShellView : UserControl
         Head("Windows");
         var reg = Shell.Registered;
         var bs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        bs.Children.Add(Btn(reg ? Tr("Choose formats…") : Tr("Turn on…"), () => { Shell.Register(); Shell.OpenUri("ms-settings:defaultapps?registeredAppUser=Safelight"); BuildSettings(); }));
+        bs.Children.Add(Btn(reg ? Tr("Choose formats…") : Tr("Turn on…"), () =>
+        {
+            Shell.Register();
+            Shell.OpenUri("ms-settings:defaultapps?registeredAppUser=Safelight");
+            BuildSettings();
+        }));
         if (Shell.RegisteredExe != null)
-            bs.Children.Add(Btn(Tr("Remove"), () => { Shell.Unregister(); BuildSettings(); }));
+            bs.Children.Add(Btn(Tr("Remove"), () =>
+            {
+                Shell.Unregister();
+                BuildSettings();
+            }));
         Card(Tr("Open photos and videos in Safelight by default"), Tr("Adds Safelight to the Windows app list (registry entries of the current user) and opens Windows Settings, where you confirm the choice. “Remove” deletes these entries."), bs);
         if (Thumbnails.Available)
             Switch(Tr("Picture previews in Explorer"), Tr("Files that open in Safelight by default show the picture itself instead of the app icon, also in the table view. Windows makes the thumbnails, Safelight adds the formats it does not know. Only the registry entries of Safelight are used; turning it off deletes them."), Thumbnails.Enabled, Thumbnails.Set);
 
         Head(Tr("Storage"));
-        Card(Tr("Thumbnail cache"), $"{ViewerView.SizeText(Cache.Bytes)}  ·  {Paths.Data}", Btn(Tr("Clear"), async () => { await Task.Run(Cache.Clear); ThumbService.Reset(); BuildSettings(); _lib.Rescan(); }));
+        Card(Tr("Thumbnail cache"), $"{ViewerView.SizeText(Cache.Bytes)}  ·  {Paths.Data}", Btn(Tr("Clear"), async () =>
+        {
+            await Task.Run(Cache.Clear);
+            ThumbService.Reset();
+            BuildSettings();
+            _lib.Rescan();
+        }));
         Card($"Safelight {typeof(App).Assembly.GetName().Version?.ToString(3)}", Tr("Portable: settings and cache are kept in the Data folder next to the app"), Btn(Tr("Open folder"), () => Shell.OpenFolder(Paths.App)));
     }
 
@@ -869,7 +1131,24 @@ public sealed partial class ShellView : UserControl
             PreviewCanvas.Colours = _win.Colours;
     }
 
-    public void Close() { _closed = true; Tree.Close(); PreviewCanvas.Colours = null; _load.Cancel(); _prev.Cancel(); Gallery.Stop(); FolderGrid.Stop(); _watch?.Dispose(); _lib.Dispose(); }
+    /// <summary>The window is closing: nothing may touch it any more.</summary>
+    public void Close()
+    {
+        _closed = true;
+        _searchDelay.Stop();
+        _watchDelay.Stop();
+        _load.Cancel();
+        _prev.Cancel();
+        _watch?.Dispose();
+        _lib.Dispose();
+        Gallery.Stop();
+        FolderGrid.Stop();
+        Tree.Close();
+        PreviewCanvas.Colours = null;
+    }
 }
 
-static class Ext { public static void Apply<T>(this T t, Action<T> a) => a(t); }
+static class Ext
+{
+    public static void Apply<T>(this T t, Action<T> a) => a(t);
+}

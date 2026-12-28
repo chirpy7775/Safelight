@@ -2,7 +2,10 @@ using System.Collections.Frozen;
 
 namespace Safelight.Core;
 
-public enum MediaKind { Image, Video, Folder }
+public enum MediaKind
+{
+    Image, Video, Folder
+}
 
 public static class Formats
 {
@@ -43,7 +46,10 @@ public static class Formats
         if (!path.EndsWith(".ts", StringComparison.OrdinalIgnoreCase))
             return true;
         try
-        { using var f = File.OpenRead(path); return f.ReadByte() == 0x47; }
+        {
+            using var f = File.OpenRead(path);
+            return f.ReadByte() == 0x47;
+        }
         catch { return false; }
     }
 }

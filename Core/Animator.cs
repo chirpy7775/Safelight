@@ -12,7 +12,9 @@ public abstract class Animator : IDisposable
     /// <summary>Next full frame (premultiplied BGRA) and how long to show it. Called on a worker thread.
     /// The same buffer comes every time: it is good until the next call.</summary>
     public abstract (byte[] pixels, TimeSpan delay) Next();
-    public virtual void Dispose() { }
+    public virtual void Dispose()
+    {
+    }
 
     public static bool MayNeedPlayer(string path) => Path.GetExtension(path).ToLowerInvariant() is ".png" or ".apng" or ".avif" or ".avifs";
 
@@ -62,10 +64,15 @@ public abstract class Animator : IDisposable
                         return null;
                     // Too long for the memory: the first frame stays on the screen
                     if (all.Max(f => (double)f.Width * f.Height) * 4 * all.Count is var size && size > MostMemory)
-                    { Paths.LogError(path, new InvalidDataException($"The animation needs {size / 1e9:0.0} GB, only its first frame is shown")); return null; }
+                    {
+                        Paths.LogError(path, new InvalidDataException($"The animation needs {size / 1e9:0.0} GB, only its first frame is shown"));
+                        return null;
+                    }
                     Whole.Wait(ct);
                     try
-                    { return new MagickAnimator(path, ct); }
+                    {
+                        return new MagickAnimator(path, ct);
+                    }
                     finally { Whole.Release(); }
             }
         }
@@ -90,7 +97,10 @@ sealed class GifAnimator : Animator
     readonly byte[] _canvas;
     byte[]? _saved;
     int _i, _disposal, _x, _y, _w, _h;
-    public int Count { get; }
+    public int Count
+    {
+        get;
+    }
 
     public GifAnimator(string path)
     {
@@ -109,7 +119,11 @@ sealed class GifAnimator : Animator
     public override (byte[], TimeSpan) Next()
     {
         if (_i >= Count)
-        { _i = 0; _disposal = 0; Array.Clear(_canvas); }
+        {
+            _i = 0;
+            _disposal = 0;
+            Array.Clear(_canvas);
+        }
         if (_disposal == 2)
             ClearRect();
         else if (_disposal == 3 && _saved != null)
@@ -118,7 +132,9 @@ sealed class GifAnimator : Animator
         var f = ImageLoader.Wait(_d.GetFrameAsync((uint)_i++));
         IDictionary<string, BitmapTypedValue> p;
         try
-        { p = ImageLoader.Wait(f.BitmapProperties.GetPropertiesAsync(["/grctlext/Delay", "/grctlext/Disposal", "/imgdesc/Left", "/imgdesc/Top"])); }
+        {
+            p = ImageLoader.Wait(f.BitmapProperties.GetPropertiesAsync(["/grctlext/Delay", "/grctlext/Disposal", "/imgdesc/Left", "/imgdesc/Top"]));
+        }
         catch { p = new Dictionary<string, BitmapTypedValue>(); }
         _disposal = Get(p, "/grctlext/Disposal", 0);
         _x = Get(p, "/imgdesc/Left", 0);
@@ -126,7 +142,10 @@ sealed class GifAnimator : Animator
         _w = (int)f.PixelWidth;
         _h = (int)f.PixelHeight;
         if (_disposal == 3)
-        { _saved ??= new byte[_canvas.Length]; _canvas.CopyTo(_saved, 0); }
+        {
+            _saved ??= new byte[_canvas.Length];
+            _canvas.CopyTo(_saved, 0);
+        }
         var px = ImageLoader.Wait(f.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, new BitmapTransform(),
             ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage)).DetachPixelData();
         for (var y = 0; y < _h && y + _y < Height; y++)

@@ -2,9 +2,15 @@ using System.Text.RegularExpressions;
 
 namespace Safelight.Core;
 
-/// <summary>Where the date in the new name comes from. Name: only the day is known.</summary>
-public enum DateFrom { Picture, Name, File }
-public enum NewExtension { Same, Lower, Upper }
+/// <summary>Where the date in the new name comes from. The window tells it for each file.</summary>
+public enum DateFrom
+{
+    Picture, Name, File
+}
+public enum NewExtension
+{
+    Same, Lower, Upper
+}
 
 public sealed record NewName(string From, string To, DateFrom Date);
 
@@ -22,14 +28,15 @@ public static partial class BatchRename
     public static bool HasNumber(string template) => template.Contains('#');
     public static bool Allowed(string template) => Signs().Replace(template, "").IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
 
-    /// <summary>Some programs write only the day into the name of the file. Then the time comes from the file, if that is of the same day.</summary>
+    /// <summary>The date taken. Without it the one in the old name, or it would be lost, and only then the date of the file.</summary>
     public static (DateTime when, DateFrom from) DateOf(MediaItem m)
     {
-        if (m.Taken is not { } t)
+        if (m.Taken is { } taken)
+            return (taken, DateFrom.Picture);
+        if (MetaReader.DateFromName(m.Name) is not { } named)
             return (m.Modified, DateFrom.File);
-        if (t.TimeOfDay != TimeSpan.Zero || MetaReader.DateFromName(m.Name) != t)
-            return (t, DateFrom.Picture);
-        return (m.Modified.Date == t ? m.Modified : t, DateFrom.Name);
+        // Some programs write only the day into the name. The time comes from the file, if that is of the same day
+        return (named.TimeOfDay == TimeSpan.Zero && m.Modified.Date == named ? m.Modified : named, DateFrom.Name);
     }
 
     static string Fill(string template, MediaItem m, DateTime d, long number) => Signs().Replace(template, s => s.Value.ToUpperInvariant() switch
@@ -53,7 +60,10 @@ public static partial class BatchRename
         {
             var names = r[dir] = new(StringComparer.OrdinalIgnoreCase);
             try
-            { foreach (var p in Directory.EnumerateFileSystemEntries(dir)) names.Add(Path.GetFileName(p)); }
+            {
+                foreach (var p in Directory.EnumerateFileSystemEntries(dir))
+                    names.Add(Path.GetFileName(p));
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         return r;
@@ -73,7 +83,12 @@ public static partial class BatchRename
             var (d, from) = DateOf(files[i]);
             var e = Path.GetExtension(files[i].Path);
             var dir = Path.GetDirectoryName(files[i].Path)!;
-            want[i] = (dir, Fill(template, files[i], d, start + i), ext switch { NewExtension.Lower => e.ToLowerInvariant(), NewExtension.Upper => e.ToUpperInvariant(), _ => e }, from);
+            want[i] = (dir, Fill(template, files[i], d, start + i), ext switch
+            {
+                NewExtension.Lower => e.ToLowerInvariant(),
+                NewExtension.Upper => e.ToUpperInvariant(),
+                _ => e
+            }, from);
             if (taken.TryGetValue(dir, out var t))
                 t.Remove(files[i].Name);
             else
@@ -128,7 +143,10 @@ public static partial class BatchRename
         {
             for (; ; Thread.Sleep(50))
                 try
-                { File.Move(from, to); return; }
+                {
+                    File.Move(from, to);
+                    return;
+                }
                 catch (IOException e) when ((e.HResult & 0xFFFF) is 32 or 33 && waits-- > 0) { }
         }
 
@@ -138,7 +156,10 @@ public static partial class BatchRename
             {
                 var at = aside.GetValueOrDefault(x.from, x.from);
                 try
-                { Move(at, x.to); done.Add(x); }
+                {
+                    Move(at, x.to);
+                    done.Add(x);
+                }
                 catch (Exception e) when (Trouble(e))
                 {
                     failed.Add((x.from, e));
@@ -158,7 +179,10 @@ public static partial class BatchRename
                 if (File.Exists(free) && k < 1000)
                     continue;
                 try
-                { Move(at, free); at = free; }
+                {
+                    Move(at, free);
+                    at = free;
+                }
                 catch (Exception e) when (Trouble(e)) { Paths.LogError("rename", e); }
                 if (at != to)
                     done.Add((to, at));
@@ -176,7 +200,10 @@ public static partial class BatchRename
             var x = waiting.Values.First();
             var place = Path.Combine(Path.GetDirectoryName(x.from)!, $"~{Guid.NewGuid():N}{Path.GetExtension(x.from)}");
             try
-            { Move(x.from, place); aside[x.from] = place; }
+            {
+                Move(x.from, place);
+                aside[x.from] = place;
+            }
             catch (Exception e) when (Trouble(e)) { failed.Add((x.from, e)); waiting.Remove(x.to); }
             held.Remove(x.from);
             if (waiting.Remove(x.from, out var next))

@@ -22,12 +22,37 @@ public static class FileScan
 
     // Some programs leave times that do not exist. One such file must not spoil the whole folder
     static readonly DateTime NoTime = DateTime.UnixEpoch.ToLocalTime();
-    static DateTime Written(ref FileSystemEntry f) { try { return f.LastWriteTimeUtc.LocalDateTime; } catch (ArgumentOutOfRangeException) { return NoTime; } }
-    static DateTime Made(ref FileSystemEntry f) { try { return f.CreationTimeUtc.LocalDateTime; } catch (ArgumentOutOfRangeException) { return NoTime; } }
-    public static DateTime Time(Func<DateTime> read) { try { return read(); } catch (ArgumentOutOfRangeException) { return NoTime; } }
+    static DateTime Written(ref FileSystemEntry f)
+    {
+        try
+        {
+            return f.LastWriteTimeUtc.LocalDateTime;
+        }
+        catch (ArgumentOutOfRangeException) { return NoTime; }
+    }
+    static DateTime Made(ref FileSystemEntry f)
+    {
+        try
+        {
+            return f.CreationTimeUtc.LocalDateTime;
+        }
+        catch (ArgumentOutOfRangeException) { return NoTime; }
+    }
+    public static DateTime Time(Func<DateTime> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (ArgumentOutOfRangeException) { return NoTime; }
+    }
 
     /// <summary>Throws when the folder is gone or must not be read. All that follows here is only empty then.</summary>
-    public static void Open(string folder) { using var e = Directory.EnumerateFileSystemEntries(folder).GetEnumerator(); e.MoveNext(); }
+    public static void Open(string folder)
+    {
+        using var e = Directory.EnumerateFileSystemEntries(folder).GetEnumerator();
+        e.MoveNext();
+    }
 
     /// <param name="found">How many there are so far.</param>
     public static List<MediaItem> Media(string folder, bool recurse, CancellationToken ct = default, Action<int>? found = null)
@@ -53,7 +78,10 @@ public static class FileScan
         {
             ct.ThrowIfCancellationRequested();
             if (Formats.LooksLikeMedia(m.Path, m.Size))
-            { res.Add(m); found?.Invoke(res.Count); }
+            {
+                res.Add(m);
+                found?.Invoke(res.Count);
+            }
         }
         return res;
     }
@@ -63,7 +91,9 @@ public static class FileScan
         try
         {
             return new FileSystemEnumerable<MediaItem>(folder, (ref FileSystemEntry f) => new MediaItem { Path = f.ToFullPath(), Kind = MediaKind.Folder, Modified = Written(ref f), Created = Made(ref f) }, Opt(false))
-            { ShouldIncludePredicate = (ref FileSystemEntry f) => f.IsDirectory }.OrderBy(d => d.Name, NaturalComparer.Instance).ToList();
+            {
+                ShouldIncludePredicate = (ref FileSystemEntry f) => f.IsDirectory
+            }.OrderBy(d => d.Name, NaturalComparer.Instance).ToList();
         }
         catch { return []; }
     }
@@ -71,7 +101,9 @@ public static class FileScan
     public static bool HasSubfolders(string folder)
     {
         try
-        { return new DirectoryInfo(folder).EnumerateDirectories("*", Opt(false)).Any(); }
+        {
+            return new DirectoryInfo(folder).EnumerateDirectories("*", Opt(false)).Any();
+        }
         catch { return false; }
     }
 
@@ -82,7 +114,9 @@ public static class FileScan
         try
         {
             foreach (var isFolder in new FileSystemEnumerable<bool>(folder, (ref FileSystemEntry f) => f.IsDirectory, Opt(false))
-            { ShouldIncludePredicate = (ref FileSystemEntry f) => f.IsDirectory || Formats.IsMedia(f.FileName.ToString()) })
+            {
+                ShouldIncludePredicate = (ref FileSystemEntry f) => f.IsDirectory || Formats.IsMedia(f.FileName.ToString())
+            })
             {
                 if (isFolder)
                     return (true, files);
@@ -99,8 +133,8 @@ public static class FileScan
         // The dates may still be coming in on another thread, and an order that changes meanwhile is an error
         var dates = new Dictionary<MediaItem, DateTime>();
         if (by == SortBy.Date)
-        foreach (var m in list)
-            dates[m] = m.Date;
+            foreach (var m in list)
+                dates[m] = m.Date;
         Comparison<MediaItem> c = by switch
         {
             SortBy.Date => (a, b) => dates[a].CompareTo(dates[b]),

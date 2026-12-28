@@ -1,31 +1,77 @@
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Windows.Foundation;
 
 namespace Safelight.Views;
 
-/// <summary>Tells two quick clicks of the mouse from three: the answer to two of them waits a moment for the third one.</summary>
+/// <summary>Counts quick clicks of the mouse at one place. The system itself reports only double clicks, and only those of a very steady hand.</summary>
 sealed class Clicks
 {
-    readonly DispatcherTimer _wait = new() { Interval = TimeSpan.FromMilliseconds(280) };
-    long _three = -1000;
+    const double Near = 8;
+    static readonly long Quick = new Windows.UI.ViewManagement.UISettings().DoubleClickTime;
 
-    public event Action? Two, Three;
+    readonly DispatcherTimer? _third;
+    int _now, _done;   // which click in a row it is, and how many are finished
+    long _down;
+    Point _place;
+    object? _target;
 
-    public Clicks() => _wait.Tick += (_, _) => { _wait.Stop(); Two?.Invoke(); };
+    /// <summary>What was clicked.</summary>
+    public object? Target => _target;
+    public event Action? One, Two, Three;
 
-    /// <summary>The second click.</summary>
-    public void Double() { if (Environment.TickCount64 - _three > 600) { _wait.Stop(); _wait.Start(); } }
-
-    /// <summary>The button goes down.</summary>
-    /// <returns>It was the third click, and that is all it was for.</returns>
-    public bool Down()
+    /// <param name="three">Three clicks mean something too. Then the answer to two of them waits a moment for the third one.</param>
+    public Clicks(bool three)
     {
-        if (!_wait.IsEnabled)
-            return false;
-        _wait.Stop();
-        _three = Environment.TickCount64;
-        Three?.Invoke();
-        return true;
+        if (!three)
+            return;
+        _third = new()
+        {
+            Interval = TimeSpan.FromMilliseconds(280)
+        };
+        _third.Tick += (_, _) =>
+        {
+            Stop();
+            Two?.Invoke();
+        };
     }
 
-    public void Stop() => _wait.Stop();
+    /// <summary>The left button goes down.</summary>
+    /// <param name="target">What is clicked. Clicks on different things do not belong together.</param>
+    /// <returns>Which click in a row it is.</returns>
+    public int Down(PointerPoint p, object? target = null)
+    {
+        var now = Environment.TickCount64;
+        _now = _done < (_third == null ? 2 : 3) && now - _down < Quick && IsNear(p) && target == _target ? _done + 1 : 1;
+        (_done, _down, _place, _target) = (0, now, p.Position, target);
+        _third?.Stop();
+        return _now;
+    }
+
+    /// <summary>The button goes up. It was no click if it was held down longer or the mouse has moved.</summary>
+    public void Up(PointerPoint p)
+    {
+        if (_now == 0 || Environment.TickCount64 - _down > Quick || !IsNear(p))
+        {
+            _now = 0;
+            return;
+        }
+        (_done, _now) = (_now, 0);
+        if (_done == 1)
+            One?.Invoke();
+        else if (_done == 3)
+            Three?.Invoke();
+        else if (_third != null)
+            _third.Start();
+        else
+            Two?.Invoke();
+    }
+
+    public void Stop()
+    {
+        _third?.Stop();
+        _now = _done = 0;
+    }
+
+    bool IsNear(PointerPoint p) => Math.Abs(p.Position.X - _place.X) < Near && Math.Abs(p.Position.Y - _place.Y) < Near;
 }

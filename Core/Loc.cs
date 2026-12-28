@@ -16,7 +16,9 @@ public static class Loc
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = Culture;
         // The menus built into the controls, such as copy and paste in text boxes.
         try
-        { Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = _ru ? "ru-RU" : "en-US"; }
+        {
+            Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = _ru ? "ru-RU" : "en-US";
+        }
         catch { }
     }
 
@@ -82,6 +84,7 @@ public static class Loc
         ["Can’t open this file. It may be damaged, or the format is not supported."] = "Не удалось открыть файл. Возможно, он повреждён или формат не поддерживается.",
         ["File name"] = "Имя файла",
         ["Date taken"] = "Дата съёмки",
+        ["Date in the file name"] = "Дата в имени файла",
         ["Date modified"] = "Дата изменения",
         ["Size"] = "Размер",
         ["Location"] = "Место",
@@ -262,7 +265,7 @@ public static class Loc
         ["Reading the dates…"] = "Читаю даты…",
         ["Type a new name"] = "Введите новое имя",
         ["no change"] = "без изменений",
-        ["day from the old name"] = "день из старого имени",
+        ["date from the old name"] = "дата из старого имени",
         ["date of the file"] = "дата файла",
         ["no access"] = "нет доступа",
         ["the file is gone"] = "файла уже нет",

@@ -37,8 +37,8 @@ public sealed class DriveWatch : IDisposable
     internal static IEnumerable<string> Letters(int mask)
     {
         for (var i = 0; i < 26; i++)
-        if ((mask & 1 << i) != 0)
-            yield return $"{(char)('A' + i)}:\\";
+            if ((mask & 1 << i) != 0)
+                yield return $"{(char)('A' + i)}:\\";
     }
 
     public void Dispose() => RemoveWindowSubclass(_hwnd, _proc, 1);

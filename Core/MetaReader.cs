@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using MetadataExtractor;
@@ -17,14 +18,49 @@ public static partial class MetaReader
     public static IReadOnlyList<MDirectory> Read(string path)
     {
         try
-        { return ImageMetadataReader.ReadMetadata(path); }
+        {
+            if (!path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                return ImageMetadataReader.ReadMetadata(path);
+            using var png = WithoutPixels(path);
+            return ImageMetadataReader.ReadMetadata(png);
+        }
         catch { return []; }
+    }
+
+    /// <summary>A PNG would be read whole, pixels included. This leaves the pixels out.</summary>
+    static MemoryStream WithoutPixels(string path)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
+        var rest = new MemoryStream();
+        var head = new byte[8];
+        file.ReadExactly(head);   // the signature
+        rest.Write(head);
+        // Each part: length, type, data, checksum
+        while (file.ReadAtLeast(head, 8, throwOnEndOfStream: false) == 8)
+        {
+            var length = BinaryPrimitives.ReadInt32BigEndian(head);
+            if (length < 0 || file.Position + length > file.Length)
+                break;
+            if (head.AsSpan(4).SequenceEqual("IDAT"u8))
+            {
+                file.Seek(length + 4L, SeekOrigin.Current);
+                continue;
+            }
+            var part = new byte[length + 4];
+            file.ReadExactly(part);
+            rest.Write(head);
+            rest.Write(part);
+        }
+        rest.Position = 0;
+        return rest;
     }
 
     static IReadOnlyList<MDirectory> Read(byte[] file)
     {
         try
-        { return ImageMetadataReader.ReadMetadata(new MemoryStream(file, false)); }
+        {
+            return ImageMetadataReader.ReadMetadata(new MemoryStream(file, false));
+        }
         catch { return []; }
     }
 
@@ -41,19 +77,27 @@ public static partial class MetaReader
     {
         var dirs = Read(m.Path);
         m.Read = true;
-        m.Taken = DateOf(dirs, m.Name) ?? DateFromName(m.Name);
+        m.Taken = DateOf(dirs);
         var (w, h) = SizeOf(dirs);
         if (w == 0 && !m.IsVideo)
         {
             try
-            { ImageLoader.NeedMagick(); var i = new ImageMagick.MagickImageInfo(m.Path); (w, h) = ((int)i.Width, (int)i.Height); }
+            {
+                ImageLoader.NeedMagick();
+                var i = new ImageMagick.MagickImageInfo(m.Path);
+                (w, h) = ((int)i.Width, (int)i.Height);
+            }
             catch { }
         }
         if (w > 0 && h > 0)
-        { m.Width = w; m.Height = h; }
+        {
+            m.Width = w;
+            m.Height = h;
+        }
     }
 
-    static DateTime? DateOf(IReadOnlyList<MDirectory> dirs, string name)
+    /// <summary>The date the file itself gives: when it was shot, by the clock of the camera.</summary>
+    static DateTime? DateOf(IReadOnlyList<MDirectory> dirs)
     {
         foreach (var tag in new[] { ExifDirectoryBase.TagDateTimeOriginal, ExifDirectoryBase.TagDateTimeDigitized })
             foreach (var d in dirs.OfType<ExifSubIfdDirectory>())
@@ -62,32 +106,16 @@ public static partial class MetaReader
         foreach (var d in dirs.OfType<QuickTimeMetadataHeaderDirectory>())
             foreach (var t in d.Tags)
                 if (t.Name.Contains("Creation Date") && DateTimeOffset.TryParse(t.Description, CultureInfo.InvariantCulture, out var o) && Sane(o.LocalDateTime))
-                    return o.Offset == TimeSpan.Zero ? OfVideo(o.UtcDateTime, default, name) : o.DateTime;   // as on the clock of the phone, like in photos
+                    return o.Offset == TimeSpan.Zero ? o.LocalDateTime : o.DateTime;
         foreach (var d in dirs.OfType<QuickTimeMovieHeaderDirectory>())
             if (d.TryGetDateTime(QuickTimeMovieHeaderDirectory.TagCreated, out var t) && Sane(t))
-                return OfVideo(t, d.GetObject(QuickTimeMovieHeaderDirectory.TagDuration) is TimeSpan span ? span : default, name);
+                return DateTime.SpecifyKind(t, DateTimeKind.Utc).ToLocalTime();   // videos have the time in Greenwich inside
         return null;
-    }
-
-    /// <summary>Videos have the time in Greenwich inside, without the place, but many phones write the time on their own clock into the name. And after a conversion
-    /// the date inside may be that of the conversion. So of two dates far from each other the earlier one is right.</summary>
-    /// <param name="inside">The start or the end of the recording: both are usual.</param>
-    internal static DateTime OfVideo(DateTime inside, TimeSpan length, string name)
-    {
-        var here = DateTime.SpecifyKind(inside, DateTimeKind.Utc).ToLocalTime();
-        if (DateFromName(name) is not { } n)
-            return here;
-        if (n.TimeOfDay == TimeSpan.Zero)
-            return n < here.Date.AddDays(-1) ? n : here;
-        TimeSpan zones = TimeSpan.FromHours(14.5), near = TimeSpan.FromMinutes(5);
-        if (n > inside + zones)
-            return here;
-        // The Pixel names its files by the time in Greenwich too
-        return n > inside - length - near && n < inside + near ? here : n;
     }
 
     static bool Sane(DateTime t) => t.Year >= 1980 && t < DateTime.Now.AddDays(2);
 
+    /// <summary>The date in the name of a file. It is only shown next to the date of the file and never used in its place.</summary>
     public static DateTime? DateFromName(string name)
     {
         var m = NameDate().Match(name);
@@ -95,7 +123,10 @@ public static partial class MetaReader
             return null;
         int G(int i) => m.Groups[i].Success ? int.Parse(m.Groups[i].Value) : 0;
         try
-        { var t = new DateTime(G(1), G(2), G(3), G(4), G(5), G(6)); return Sane(t) ? t : null; }
+        {
+            var t = new DateTime(G(1), G(2), G(3), G(4), G(5), G(6));
+            return Sane(t) ? t : null;
+        }
         catch { return null; }
     }
 

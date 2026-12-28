@@ -57,7 +57,15 @@ public sealed partial class MediaGrid
     void Frame(object? s, object e)
     {
         if (!InWindow)
-        { Quiet(); if (IsLoaded && !_sleeping) { _sleeping = true; LayoutUpdated += Wake; } return; }
+        {
+            Quiet();
+            if (IsLoaded && !_sleeping)
+            {
+                _sleeping = true;
+                LayoutUpdated += Wake;
+            }
+            return;
+        }
         if (Fill())
             Quiet();
     }
@@ -80,8 +88,8 @@ public sealed partial class MediaGrid
             if (!IsLoaded)
                 return false;
             for (DependencyObject? o = this; o != null; o = VisualTreeHelper.GetParent(o))
-            if (o is UIElement { Visibility: Visibility.Collapsed })
-                return false;
+                if (o is UIElement { Visibility: Visibility.Collapsed })
+                    return false;
             return true;
         }
     }
@@ -113,14 +121,22 @@ public sealed partial class MediaGrid
     void Loosen()
     {
         foreach (var c in _live.Values)
-        if (c.Item == null || !_spare.TryAdd(c.Item, c))
-            _free.Add(c);
+            if (c.Item == null || !_spare.TryAdd(c.Item, c))
+                _free.Add(c);
         _live.Clear();
         foreach (var i in _heads.Keys)
             FreeHead(i);
     }
 
-    void FreeHead(int i) { if (_heads.Remove(i, out var t)) { Canvas.SetTop(t, -5000); t.Text = ""; _freeHeads.Push(t); } }
+    void FreeHead(int i)
+    {
+        if (_heads.Remove(i, out var t))
+        {
+            Canvas.SetTop(t, -5000);
+            t.Text = "";
+            _freeHeads.Push(t);
+        }
+    }
 
     /// <summary>Works for one frame.</summary>
     /// <returns>Everything is done.</returns>
@@ -143,20 +159,26 @@ public sealed partial class MediaGrid
 
         foreach (var (i, c) in _live)
             if (!InSight(i) && (i < keep || i > keepTo || c.Version != _version))
-            { _live.Remove(i); _free.Add(c); }
+            {
+                _live.Remove(i);
+                _free.Add(c);
+            }
         foreach (var i in _heads.Keys)
-        if (!InSight(i) && (i < keep || i > keepTo))
-            FreeHead(i);
+            if (!InSight(i) && (i < keep || i > keepTo))
+                FreeHead(i);
 
         // Grey tiles, or the right ones when they are at hand
         var done = true;
         for (var i = first; i <= last; i++)
-        if (!Put(i, Spent()))
-        { done = false; break; }
+            if (!Put(i, Spent()))
+            {
+                done = false;
+                break;
+            }
         if (seen != first && _aim != null)
-        foreach (var (i, c) in _live)
-        if (c.Version != _version)
-            Put(i, false);
+            foreach (var (i, c) in _live)
+                if (c.Version != _version)
+                    Put(i, false);
         foreach (var c in _spare.Values)
             _free.Add(c);
         _spare.Clear();
@@ -164,8 +186,8 @@ public sealed partial class MediaGrid
         // Their files
         var size = Pixels;
         for (var i = first; i <= last && done; i++)
-        if (!Give(i, size, Spent()))
-            done = false;
+            if (!Give(i, size, Spent()))
+                done = false;
 
         // What comes next in this direction, then a little of what was before
         if (done)
@@ -186,32 +208,56 @@ public sealed partial class MediaGrid
         for (var i = last; i >= first; i--)
         {
             if (Spent(Budget * 1.5))
-            { pictures = false; break; }
+            {
+                pictures = false;
+                break;
+            }
             if (_live.TryGetValue(i, out var c) && !c.Picture(false, calm))
                 pictures = false;
         }
         if (done && pictures)
         {
-            void Ahead(int i)
-            { if (!InSight(i) && _live.TryGetValue(i, out var c)) c.Picture(true, true); }
+            // What comes next in this direction, the nearest first. What was left behind is not needed any more
             if (_down)
-            for (var i = last + 1; i <= keepTo; i++)
-                Ahead(i);
-            for (var i = first - 1; i >= keep; i--)
-                Ahead(i);
-            if (!_down)
-            for (var i = last + 1; i <= keepTo; i++)
-                Ahead(i);
+                for (var i = last + 1; i <= keepTo; i++)
+                    Ahead(i);
+            else
+                for (var i = first - 1; i >= keep; i--)
+                    Ahead(i);
+            foreach (var (i, c) in _live)
+                if (c.Loading && !InSight(i) && i < first == _down)
+                    c.Cancel();
+            void Ahead(int i)
+            {
+                if (!InSight(i) && _live.TryGetValue(i, out var c))
+                    c.Picture(true, true);
+            }
         }
 
         // The mouse, and the boxes for selecting
         if (done && moved < 0.5)
         {
             foreach (var c in _late)
-            { if (Spent()) { done = false; break; } _late.Remove(c); if (c.Item != null) c.Visual(); }
+            {
+                if (Spent())
+                {
+                    done = false;
+                    break;
+                }
+                _late.Remove(c);
+                if (c.Item != null)
+                    c.Visual();
+            }
             foreach (var c in _live.Values)
-            if (c.Late)
-            { if (Spent()) { done = false; break; } c.Visual(); }
+                if (c.Late)
+                {
+                    if (Spent())
+                    {
+                        done = false;
+                        break;
+                    }
+                    c.Visual();
+                }
         }
         else if (_late.Count > 0)
             done = false;
@@ -229,7 +275,13 @@ public sealed partial class MediaGrid
             {
                 if (!_freeHeads.TryPop(out t))
                 {
-                    t = new() { FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Padding = new(2, 17, 0, 0), IsHitTestVisible = false };
+                    t = new()
+                    {
+                        FontSize = 16,
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                        Padding = new(2, 17, 0, 0),
+                        IsHitTestVisible = false
+                    };
                     Area.Children.Add(t);
                 }
                 _heads[i] = t;
@@ -239,13 +291,21 @@ public sealed partial class MediaGrid
             return true;
         }
         if (_live.TryGetValue(i, out var c))
-        { if (c.Version == _version) return true; }
+        {
+            if (c.Version == _version)
+                return true;
+        }
         else
         {
             if (_spare.Remove((MediaItem)_items[i], out c))
-            { }
+            {
+            }
             else if (_free.Count > 0)
-            { c = _free[^1]; _free.RemoveAt(_free.Count - 1); c.Clear(); }
+            {
+                c = _free[^1];
+                _free.RemoveAt(_free.Count - 1);
+                c.Clear();
+            }
             else if (spent)
                 return false;
             else
@@ -273,8 +333,17 @@ public sealed partial class MediaGrid
     {
         var c = new MediaCell(_shape.lines, _shape.caption, _slim);
         var e = c.Root;
-        e.Tapped += (_, a) => { OnTapped(c); a.Handled = true; };
-        e.DoubleTapped += (_, a) => { if (!_slim && c.Item is { } m) { a.Handled = true; Opened?.Invoke(m); } };
+        e.Tapped += (_, a) =>
+        {
+            OnTapped(c);
+            a.Handled = true;
+        };
+        e.PointerPressed += (_, a) =>
+        {
+            if (!_slim && a.GetCurrentPoint(Root) is { Properties.IsLeftButtonPressed: true } p)
+                _clicks.Down(p, c.Item);
+        };
+        e.PointerReleased += (_, a) => _clicks.Up(a.GetCurrentPoint(Root));
         e.RightTapped += (_, a) => OnRightTapped(c, a);
         e.DragStarting += (_, a) => OnDragStarting(c, a);
         e.PointerEntered += (_, _) => Over(c, true);

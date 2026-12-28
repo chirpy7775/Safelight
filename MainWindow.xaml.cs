@@ -22,7 +22,10 @@ public sealed partial class MainWindow : Window
     bool _noColours;
     bool _full;
 
-    public nint Hwnd { get; }
+    public nint Hwnd
+    {
+        get;
+    }
     public bool HasShell => _shell != null;
 
     /// <summary>For the pictures in this window. Asked for after the first one is on the screen: it must not wait for this.</summary>
@@ -32,7 +35,9 @@ public sealed partial class MainWindow : Window
         {
             if (_colours == null && !_noColours)
                 try
-                { _colours = new(Hwnd, AppWindow); }
+                {
+                    _colours = new(Hwnd, AppWindow);
+                }
                 catch (Exception e) { _noColours = true; Paths.LogError("monitor", e); }
             return _colours;
         }
@@ -43,22 +48,38 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         _drives = new(Hwnd);
-        _drives.Changed += (path, there) => DispatcherQueue.TryEnqueue(() => { _viewer?.DriveChanged(path, there); _shell?.DriveChanged(path, there); });
+        _drives.Changed += (path, there) => DispatcherQueue.TryEnqueue(() =>
+        {
+            _viewer?.DriveChanged(path, there);
+            _shell?.DriveChanged(path, there);
+        });
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         try
-        { AppWindow.SetIcon(Path.Combine(Paths.App, "Assets", "Safelight.ico")); }
+        {
+            AppWindow.SetIcon(Path.Combine(Paths.App, "Assets", "Safelight.ico"));
+        }
         catch { }
         Root.ActualThemeChanged += (_, _) => ApplyTheme();
         Root.Loaded += (_, _) => ApplyTheme();
         Restore();
         Root.SizeChanged += (_, _) => UpdatePassthrough();
-        Closed += (_, _) => { _drives.Dispose(); SavePlacement(); _viewer?.Close(); _shell?.Close(); _colours?.Dispose(); _noColours = true; };
+        Closed += (_, _) =>
+        {
+            _drives.Dispose();
+            SavePlacement();
+            _viewer?.Close();
+            _shell?.Close();
+            _colours?.Dispose();
+            _noColours = true;
+        };
 
         if (!string.IsNullOrEmpty(path) && Directory.Exists(path))
             ShowShell(path);
         else if (!string.IsNullOrEmpty(path))
-        { View(null, 0, path); }
+        {
+            View(null, 0, path);
+        }
         else
             ShowShell();
     }
@@ -69,10 +90,25 @@ public sealed partial class MainWindow : Window
     {
         _viewer?.Close();
         ViewerHost.Children.Clear();
+        _shell?.Pause();
         var v = _viewer = new ViewerView(this, file);
-        v.BackRequested += () => { if (v.Standalone && _shell == null) Close(); else CloseViewer(); };
+        v.BackRequested += () =>
+        {
+            if (v.Standalone && _shell == null)
+                Close();
+            else
+                CloseViewer();
+        };
         // A little later: the click is still being worked on
-        v.Left += () => DispatcherQueue.TryEnqueue(() => { if (v != _viewer) return; if (_shell == null) ShowShell(v.Back); else CloseViewer(true); });
+        v.Left += () => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (v != _viewer)
+                return;
+            if (_shell == null)
+                ShowShell(v.Back);
+            else
+                CloseViewer(true);
+        });
         v.Deleted += p => _shell?.OnFilesGone(p);
         ViewerHost.Children.Add(v);
         ShellHost.Visibility = Visibility.Collapsed;
@@ -108,7 +144,10 @@ public sealed partial class MainWindow : Window
     public void ShowShell(string? folder = null)
     {
         if (_shell == null)
-        { _shell = new ShellView(this, folder ?? _viewer?.Back, folder != null, null, _viewer?.Current?.Path, _viewer?.Deep == true); ShellHost.Children.Add(_shell); }
+        {
+            _shell = new ShellView(this, folder ?? _viewer?.Back, folder != null, null, _viewer?.Current?.Path, _viewer?.Deep == true);
+            ShellHost.Children.Add(_shell);
+        }
         if (_viewer != null)
             CloseViewer();
         else
@@ -136,7 +175,11 @@ public sealed partial class MainWindow : Window
     // ---- title bar ----
 
     /// <summary>Buttons inside the title bar must get clicks instead of dragging the window.</summary>
-    public void Passthrough(params FrameworkElement[] e) { _pass = e; UpdatePassthrough(); }
+    public void Passthrough(params FrameworkElement[] e)
+    {
+        _pass = e;
+        UpdatePassthrough();
+    }
 
     void UpdatePassthrough() => DispatcherQueue.TryEnqueue(() =>
     {
@@ -144,7 +187,10 @@ public sealed partial class MainWindow : Window
         {
             var src = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
             if (_full || Root.XamlRoot == null)
-            { src.ClearRegionRects(NonClientRegionKind.Passthrough); return; }
+            {
+                src.ClearRegionRects(NonClientRegionKind.Passthrough);
+                return;
+            }
             var k = Root.XamlRoot.RasterizationScale;
             src.SetRegionRects(NonClientRegionKind.Passthrough, _pass.Where(e => e.IsLoaded && e.ActualWidth > 0).Select(e =>
             {
@@ -213,7 +259,12 @@ public sealed partial class MainWindow : Window
             AppWindow.MoveAndResize(new(a.X + (a.Width - w2) / 2, a.Y + (a.Height - h2) / 2, w2, h2));
         }
         if (AppWindow.Presenter is OverlappedPresenter p)
-        { p.PreferredMinimumWidth = 640; p.PreferredMinimumHeight = 460; if (s.Maximized) p.Maximize(); }
+        {
+            p.PreferredMinimumWidth = 640;
+            p.PreferredMinimumHeight = 460;
+            if (s.Maximized)
+                p.Maximize();
+        }
     }
 
     void SavePlacement()
@@ -247,7 +298,12 @@ public sealed partial class MainWindow : Window
     public async Task<string?> Ask(string title, string value, string ok)
     {
         var box = new TextBox { Text = value };
-        box.Loaded += (_, _) => { box.Focus(FocusState.Programmatic); var dot = value.LastIndexOf('.'); box.Select(0, dot > 0 ? dot : value.Length); };
+        box.Loaded += (_, _) =>
+        {
+            box.Focus(FocusState.Programmatic);
+            var dot = value.LastIndexOf('.');
+            box.Select(0, dot > 0 ? dot : value.Length);
+        };
         var d = new ContentDialog { XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme, Title = title, Content = box, PrimaryButtonText = ok, CloseButtonText = Tr("Cancel"), DefaultButton = ContentDialogButton.Primary };
         return await d.ShowAsync() == ContentDialogResult.Primary ? box.Text.Trim() : null;
     }

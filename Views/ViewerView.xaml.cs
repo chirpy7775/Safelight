@@ -56,15 +56,35 @@ public sealed partial class ViewerView : UserControl
         Canvas.Swiped += d => Go(d);
         Canvas.DoubleClicked += () => Left?.Invoke();
         Canvas.TripleClicked += () => _win.ToggleFullScreen();
-        Canvas.DeviceLost += () => { _ready.Clear(); if (_i >= 0) DispatcherQueue.TryEnqueue(() => _ = ShowAsync(_i, 1)); };
+        Canvas.DeviceLost += () =>
+        {
+            _ready.Clear();
+            if (_i >= 0)
+                DispatcherQueue.TryEnqueue(() => _ = ShowAsync(_i, 1));
+        };
         ZoomSlider.ValueChanged += (_, e) => { if (!_slider) Canvas.ZoomTo(Math.Pow(2, e.NewValue)); };
         Stage.PointerWheelChanged += OnWheel;
         Bottom.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);   // without it the wheel passes through the empty places
-        Bottom.PointerWheelChanged += (_, e) => { Flip(e.GetCurrentPoint(Bottom).Properties.MouseWheelDelta); e.Handled = true; };
+        Bottom.PointerWheelChanged += (_, e) =>
+        {
+            Flip(e.GetCurrentPoint(Bottom).Properties.MouseWheelDelta);
+            e.Handled = true;
+        };
         Stage.PointerMoved += (_, e) => OnMove(e);
-        Root.PointerMoved += (_, e) => { var q = e.GetCurrentPoint(Root).Position; if (_full && !Canvas.Held && (Math.Abs(q.X - _at.X) + Math.Abs(q.Y - _at.Y) > 2)) WakeBars(q.Y); _at = q; };
+        Root.PointerMoved += (_, e) =>
+        {
+            var q = e.GetCurrentPoint(Root).Position;
+            if (_full && !Canvas.Held && (Math.Abs(q.X - _at.X) + Math.Abs(q.Y - _at.Y) > 2))
+                WakeBars(q.Y);
+            _at = q;
+        };
         Stage.PointerExited += (_, _) => { PrevBtn.Opacity = NextBtn.Opacity = 0; };
-        Root.SizeChanged += (_, _) => { NameText.MaxWidth = Math.Max(60, (ActualWidth - 260) / 2 - 114); FitSide(); CenterStrip(false); };
+        Root.SizeChanged += (_, _) =>
+        {
+            NameText.MaxWidth = Math.Max(60, (ActualWidth - 260) / 2 - 114);
+            FitSide();
+            CenterStrip(false);
+        };
         StripScroll.SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() => CenterStrip(false));   // the info pane takes a part of the width
         Strip.SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() => CenterStrip(false));         // the pictures of the folder come after the first one
         PreviewKeyDown += OnKey;
@@ -72,26 +92,58 @@ public sealed partial class ViewerView : UserControl
         {
             var p = e.GetCurrentPoint(this).Properties;
             if (p.IsXButton1Pressed)
-            { Go(-1); e.Handled = true; }
+            {
+                Go(-1);
+                e.Handled = true;
+            }
             else if (p.IsXButton2Pressed)
-            { Go(1); e.Handled = true; }
+            {
+                Go(1);
+                e.Handled = true;
+            }
         };
         // A click on the picture or a closed menu leaves nothing focused, and then no key reaches the viewer.
         AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => KeepFocus()), true);
         LostFocus += (_, _) => KeepFocus();
         MoreMenu.Closed += (_, _) => KeepFocus();
-        MoreMenu.Opening += (_, _) => { StripItemMenu.IsChecked = StripBtn.IsChecked == true; SideItemMenu.IsChecked = SideBtn.IsChecked == true; };
-        Stage.RightTapped += (_, e) => { MoreMenu.ShowAt(Stage, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = e.GetPosition(Stage) }); e.Handled = true; };
-        _idle.Tick += (_, _) => { _idle.Stop(); if (_full) Bars(false, false); };
+        MoreMenu.Opening += (_, _) =>
+        {
+            StripItemMenu.IsChecked = StripBtn.IsChecked == true;
+            SideItemMenu.IsChecked = SideBtn.IsChecked == true;
+        };
+        Stage.RightTapped += (_, e) =>
+        {
+            MoreMenu.ShowAt(Stage, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = e.GetPosition(Stage) });
+            e.Handled = true;
+        };
+        _idle.Tick += (_, _) =>
+        {
+            _idle.Stop();
+            if (_full)
+                Bars(false, false);
+        };
         // A video is shown to its end, one that can't be played is skipped.
         _slides.Tick += (_, _) => { if (Current?.IsVideo != true || _video?.Failed == true) Go(1, true); };
-        _toast.Tick += (_, _) => { _toast.Stop(); Toast.Opacity = 0; };
-        _follow.Tick += (_, _) => { _follow.Stop(); if (Side && !_reading) ShowPlace(); };
+        _toast.Tick += (_, _) =>
+        {
+            _toast.Stop();
+            Toast.Opacity = 0;
+        };
+        _follow.Tick += (_, _) =>
+        {
+            _follow.Stop();
+            if (Side && !_reading)
+                ShowPlace();
+        };
         StripBtn.IsChecked = Settings.Current.ShowFilmstrip;
         InfoBtn.IsChecked = Settings.Current.ShowInfo;
         SideBtn.IsChecked = Settings.Current.ShowSidebar;
         SideVisible();
-        Loaded += (_, _) => { Focus(FocusState.Programmatic); _win.Passthrough(GalleryBtn, SideBtn, Tools); };
+        Loaded += (_, _) =>
+        {
+            Focus(FocusState.Programmatic);
+            _win.Passthrough(GalleryBtn, SideBtn, Tools);
+        };
         Tools.SizeChanged += (_, _) => _win.Passthrough(GalleryBtn, SideBtn, Tools);
         _ = MatchMonitor();
     }
@@ -110,8 +162,8 @@ public sealed partial class ViewerView : UserControl
         if (!IsLoaded || XamlRoot == null || VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(p => p.Child is not ToolTip))
             return;
         for (var e = FocusManager.GetFocusedElement(XamlRoot) as DependencyObject; e != null; e = VisualTreeHelper.GetParent(e))
-        if (e == this)
-            return;
+            if (e == this)
+                return;
         Focus(FocusState.Programmatic);
     });
 
@@ -121,7 +173,12 @@ public sealed partial class ViewerView : UserControl
     {
         var m = MediaItem.FromFile(path);
         if (m == null)
-        { NameText.Text = Path.GetFileName(path); ErrorText.Text = Tr("File not found"); ErrorPanel.Visibility = Visibility.Visible; return; }
+        {
+            NameText.Text = Path.GetFileName(path);
+            ErrorText.Text = Tr("File not found");
+            ErrorPanel.Visibility = Visibility.Visible;
+            return;
+        }
         _list = [m];
         _ = ShowAsync(0, 1);
         _ = LoadFolder(m);
@@ -144,7 +201,10 @@ public sealed partial class ViewerView : UserControl
         var cur = Current ?? m;
         var i = list.FindIndex(x => Same(x.Path, cur.Path));
         if (i < 0)
-        { list.Insert(0, cur); i = 0; }
+        {
+            list.Insert(0, cur);
+            i = 0;
+        }
         else
             list[i] = cur;
         _list = list;
@@ -207,9 +267,16 @@ public sealed partial class ViewerView : UserControl
         _reading = false;
         List<MediaItem> list, unread = [];
         if (whole != null)
-        { (list, _sorts, unread) = whole.Result; _order = null; }
+        {
+            (list, _sorts, unread) = whole.Result;
+            _order = null;
+        }
         else
-        { (list, _order) = reading!.Result; _sorts = null; list = [.. list]; }
+        {
+            (list, _order) = reading!.Result;
+            _sorts = null;
+            list = [.. list];
+        }
         list.RemoveAll(m => _deleted.Contains(m.Path));
         var cur = Current;
         var i = cur == null ? -1 : list.FindIndex(x => Same(x.Path, cur.Path));
@@ -218,10 +285,18 @@ public sealed partial class ViewerView : UserControl
         else if (cur != null && Belongs(cur) && File.Exists(cur.Path))
             list.Insert(i = 0, cur);   // in a hidden folder
         if (list.Count == 0)
-        { ShowNothing(dir, false); return; }
+        {
+            ShowNothing(dir, false);
+            return;
+        }
         _list = list;
         if (i >= 0)
-        { _i = i; MarkStrip(); if (!_work.ContainsKey(Key(cur!))) Preload(1); }
+        {
+            _i = i;
+            MarkStrip();
+            if (!_work.ContainsKey(Key(cur!)))
+                Preload(1);
+        }
         else
             _ = ShowAsync(0, 1);
         FillStrip();
@@ -239,7 +314,9 @@ public sealed partial class ViewerView : UserControl
         if (_pane != null)
             _pane.Busy = true;
         try
-        { await Task.Run(() => Library.ReadDates(unread, ct), ct); }
+        {
+            await Task.Run(() => Library.ReadDates(unread, ct), ct);
+        }
         catch (OperationCanceledException) { return; }
         catch (Exception e) { Paths.LogError("dates", e); }
         if (ct.IsCancellationRequested || _gone)
@@ -303,7 +380,10 @@ public sealed partial class ViewerView : UserControl
         _i = -1;
         DropWork();
         if (VideoHost.Visibility == Visibility.Visible)
-        { _video?.Stop(); VideoHost.Visibility = Visibility.Collapsed; }
+        {
+            _video?.Stop();
+            VideoHost.Visibility = Visibility.Collapsed;
+        }
         Canvas.Visibility = Visibility.Visible;
         Canvas.SetImage(null, 0, 0);
         _folder = dir;
@@ -321,7 +401,11 @@ public sealed partial class ViewerView : UserControl
             ShowPlace();
     }
 
-    void Usable(bool on) { foreach (var b in new Control[] { RotLBtn, RotRBtn, DeleteBtn, CopyBtn, MoreBtn, FavBtn }) b.IsEnabled = on; }
+    void Usable(bool on)
+    {
+        foreach (var b in new Control[] { RotLBtn, RotRBtn, DeleteBtn, CopyBtn, MoreBtn, FavBtn })
+            b.IsEnabled = on;
+    }
 
     public void Go(int d, bool wrap = false)
     {
@@ -329,7 +413,11 @@ public sealed partial class ViewerView : UserControl
             return;
         var n = _i + d;
         if (n < 0 || n >= _list.Count)
-        { if (!wrap) return; n = (n + _list.Count) % _list.Count; }
+        {
+            if (!wrap)
+                return;
+            n = (n + _list.Count) % _list.Count;
+        }
         if (n != _i)
             _ = ShowAsync(n, d);
     }
@@ -356,7 +444,10 @@ public sealed partial class ViewerView : UserControl
         MarkStrip();
         PointSide();
         if (_slides.IsEnabled)
-        { _slides.Stop(); _slides.Start(); }
+        {
+            _slides.Stop();
+            _slides.Start();
+        }
 
         var player = m.IsVideo || Animator.MayNeedPlayer(m.Path) && await Task.Run(() => Animator.NeedsPlayer(m.Path));
         if (ticket != _show)
@@ -392,13 +483,20 @@ public sealed partial class ViewerView : UserControl
             return;
         }
         if (VideoHost.Visibility == Visibility.Visible)
-        { _video?.Stop(); VideoHost.Visibility = Visibility.Collapsed; }
+        {
+            _video?.Stop();
+            VideoHost.Visibility = Visibility.Collapsed;
+        }
         Canvas.Visibility = Visibility.Visible;
 
         try
         {
             if (Find(m) is { } hit)
-            { Canvas.SetImage(hit.Bmp, hit.W, hit.H); m.Width = hit.W; m.Height = hit.H; }
+            {
+                Canvas.SetImage(hit.Bmp, hit.W, hit.H);
+                m.Width = hit.W;
+                m.Height = hit.H;
+            }
             else
             {
                 // The thumbnail appears instantly and is replaced by the full picture.
@@ -425,7 +523,11 @@ public sealed partial class ViewerView : UserControl
                 }
                 else
                     t = null;
-                _ = Task.Delay(350, ct).ContinueWith(_ => { if (ticket == _show && !full.IsCompleted) Ring.IsActive = true; }, ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.FromCurrentSynchronizationContext());
+                _ = Task.Delay(350, ct).ContinueWith(_ =>
+                {
+                    if (ticket == _show && !full.IsCompleted)
+                        Ring.IsActive = true;
+                }, ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.FromCurrentSynchronizationContext());
                 var r = await full;
                 if (ticket != _show)
                     return;
@@ -449,7 +551,10 @@ public sealed partial class ViewerView : UserControl
             if (!File.Exists(m.Path))
                 ErrorText.Text = Tr("The file has been deleted or moved");
             else
-            { ErrorText.Text = Tr("Can’t open this file. It may be damaged, or the format is not supported."); Paths.LogError(m.Path, e); }
+            {
+                ErrorText.Text = Tr("Can’t open this file. It may be damaged, or the format is not supported.");
+                Paths.LogError(m.Path, e);
+            }
             ErrorIcon.Glyph = "\uE7BA";
             ErrorPanel.Visibility = Visibility.Visible;
         }
@@ -461,7 +566,11 @@ public sealed partial class ViewerView : UserControl
     {
         for (var n = _ready.First; n != null; n = n.Next)
             if (n.Value.key == Key(m))
-            { _ready.Remove(n); _ready.AddFirst(n); return n.Value.r; }
+            {
+                _ready.Remove(n);
+                _ready.AddFirst(n);
+                return n.Value.r;
+            }
         return null;
     }
 
@@ -498,23 +607,26 @@ public sealed partial class ViewerView : UserControl
             }
             else
                 r = await Task.Run(async () =>
-            {
-                var place = Decoders.WaitAsync(ct);
-                var queued = await Task.WhenAny(place, work.Hurry.Task) == place;
-                if (queued)
-                    await place;
-                else
-                    _ = place.ContinueWith(_ => Decoders.Release(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
-                try
                 {
-                    var d = ImageLoader.Load(m.Path, 0, ct);
-                    ct.ThrowIfCancellationRequested();
-                    return new Ready(ImageLoader.Upload(d), d.FullWidth, d.FullHeight, (long)d.Width * d.Height * 4);
-                }
-                finally { if (queued) Decoders.Release(); }
-            }, ct);
+                    var place = Decoders.WaitAsync(ct);
+                    var queued = await Task.WhenAny(place, work.Hurry.Task) == place;
+                    if (queued)
+                        await place;
+                    else
+                        _ = place.ContinueWith(_ => Decoders.Release(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+                    try
+                    {
+                        var d = ImageLoader.Load(m.Path, 0, ct);
+                        ct.ThrowIfCancellationRequested();
+                        return new Ready(ImageLoader.Upload(d), d.FullWidth, d.FullHeight, (long)d.Width * d.Height * 4);
+                    }
+                    finally { if (queued) Decoders.Release(); }
+                }, ct);
             if (_gone)
-            { r.Bmp.Dispose(); throw new OperationCanceledException(); }
+            {
+                r.Bmp.Dispose();
+                throw new OperationCanceledException();
+            }
             _ready.AddFirst((key, r));
             // The current picture and two neighbours on each side, within 300 MB of video memory.
             long sum = 0;
@@ -528,7 +640,11 @@ public sealed partial class ViewerView : UserControl
                     _ready.Remove(n);
                     // Without this the driver keeps the memory of closed pictures, up to gigabytes of it
                     if (n.Value.r.Bmp != Canvas.Image && (Current is not { } c || n.Value.key != Key(c)))
-                    { n.Value.r.Bmp.Dispose(); if (++_closed % 4 == 0) _ = Task.Run(Trim); }
+                    {
+                        n.Value.r.Bmp.Dispose();
+                        if (++_closed % 4 == 0)
+                            _ = Task.Run(Trim);
+                    }
                 }
                 n = next;
             }
@@ -544,7 +660,14 @@ public sealed partial class ViewerView : UserControl
     }
 
     int _closed;
-    static void Trim() { try { CanvasDevice.GetSharedDevice().Trim(); } catch { } }
+    static void Trim()
+    {
+        try
+        {
+            CanvasDevice.GetSharedDevice().Trim();
+        }
+        catch { }
+    }
 
     /// <summary>When everything around is ready and nobody is flipping, the memory used for decoding goes back to Windows.</summary>
     async Task Tidy()
@@ -552,7 +675,11 @@ public sealed partial class ViewerView : UserControl
         var ticket = _show;
         await Task.Delay(1500);
         if (ticket == _show && _work.Count == 0)
-            await Task.Run(() => { GC.Collect(2, GCCollectionMode.Aggressive, true, true); Trim(); });
+            await Task.Run(() =>
+            {
+                GC.Collect(2, GCCollectionMode.Aggressive, true, true);
+                Trim();
+            });
     }
 
     void Preload(int dir)
@@ -562,8 +689,8 @@ public sealed partial class ViewerView : UserControl
         if (Current is { } c && _ready.FirstOrDefault(x => x.key == Key(c)).r is { Bytes: > 80_000_000 } r)
             near = near.Take(r.Bytes > 300_000_000 ? 1 : 2);
         foreach (var m in near)
-        if (Find(m) == null)
-            _ = Decode(m).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+            if (Find(m) == null)
+                _ = Decode(m).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
     }
 
     /// <summary>Stops decoding what is no longer next to the current picture.</summary>
@@ -571,8 +698,11 @@ public sealed partial class ViewerView : UserControl
     {
         var keep = Enumerable.Range(_i - 2, 5).Where(n => n >= 0 && n < _list.Count).Select(n => Key(_list[n])).ToHashSet();
         foreach (var (key, w) in _work.ToList())
-        if (!keep.Contains(key))
-        { _work.Remove(key); w.Stop.Cancel(); }
+            if (!keep.Contains(key))
+            {
+                _work.Remove(key);
+                w.Stop.Cancel();
+            }
     }
 
     async Task Animate(MediaItem m, int ticket, CancellationToken ct)
@@ -581,7 +711,10 @@ public sealed partial class ViewerView : UserControl
         if (a == null)
             return;
         if (ticket != _show)
-        { a.Dispose(); return; }
+        {
+            a.Dispose();
+            return;
+        }
         var cts = _anim = new CancellationTokenSource();
         try
         {
@@ -600,7 +733,10 @@ public sealed partial class ViewerView : UserControl
                     break;
                 // A separate bitmap: the cached first frame must stay intact.
                 if (first)
-                { Canvas.SetImage(CanvasBitmap.CreateFromBytes(CanvasDevice.GetSharedDevice(), px, a.Width, a.Height, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized), a.Width, a.Height, true); first = false; }
+                {
+                    Canvas.SetImage(CanvasBitmap.CreateFromBytes(CanvasDevice.GetSharedDevice(), px, a.Width, a.Height, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized), a.Width, a.Height, true);
+                    first = false;
+                }
                 else
                     Canvas.SetPixels(px);
                 due += delay.TotalMilliseconds;
@@ -614,7 +750,10 @@ public sealed partial class ViewerView : UserControl
     void Status()
     {
         if (Current is not { } m)
-        { StatusText.Text = ""; return; }
+        {
+            StatusText.Text = "";
+            return;
+        }
         var s = new List<string>();
         if (m.Width > 0)
             s.Add($"{m.Width} × {m.Height}");
@@ -631,7 +770,12 @@ public sealed partial class ViewerView : UserControl
         InfoPane.Visibility = InfoBtn.IsChecked == true && !_full ? Visibility.Visible : Visibility.Collapsed;
         if (InfoPane.Visibility == Visibility.Collapsed)
             return;
-        var more = await Task.Run(() => { if (!m.Read && !m.Offline) MetaReader.Fill(m); return MetaReader.Details(m.Path); });
+        var more = await Task.Run(() =>
+        {
+            if (!m.Read && !m.Offline)
+                MetaReader.Fill(m);
+            return MetaReader.Details(m.Path);
+        });
         if (ct.IsCancellationRequested || Current != m)
             return;
         Show();
@@ -655,7 +799,11 @@ public sealed partial class ViewerView : UserControl
             if (click == null)
                 p.Children.Add(new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
             else
-            { var b = new HyperlinkButton { Content = new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap }, Padding = new(0) }; b.Click += (_, _) => click(); p.Children.Add(b); }
+            {
+                var b = new HyperlinkButton { Content = new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap }, Padding = new(0) };
+                b.Click += (_, _) => click();
+                p.Children.Add(b);
+            }
             InfoList.Children.Add(p);
         }
         void Show()
@@ -665,6 +813,8 @@ public sealed partial class ViewerView : UserControl
             static string When(DateTime d) => d.ToString("d MMMM yyyy, HH:mm", Culture);
             if (m.Taken is { } taken)
                 Add(Tr("Date taken"), When(taken));
+            if (MetaReader.DateFromName(m.Name) is { } named && (m.Taken == null || When(named) != When(m.Taken.Value)))
+                Add(Tr("Date in the file name"), named.TimeOfDay == TimeSpan.Zero ? named.ToString("d MMMM yyyy", Culture) : When(named));
             if (m.Taken == null || When(m.Modified) != When(m.Taken.Value))
                 Add(Tr("Date modified"), When(m.Modified));
             if (m.Width > 0)
@@ -700,15 +850,19 @@ public sealed partial class ViewerView : UserControl
             return;
         var pad = Math.Max(0, StripScroll.ActualWidth / 2 - StripItem / 2);
         if (Strip.Margin.Left != pad)
-        { Strip.Margin = new(pad, 0, pad, 0); StripScroll.UpdateLayout(); }
+        {
+            Strip.Margin = new(pad, 0, pad, 0);
+            StripScroll.UpdateLayout();
+        }
         StripScroll.ChangeView(_i * (StripItem + 4), null, null, !animate);
     }
 
+    readonly HashSet<StripCell> _cells = [];   // that are in use. To ask the list for each file takes a second with tens of thousands of them
+
     void MarkStrip()
     {
-        for (var i = Math.Max(0, _i - 40); i < Math.Min(_list.Count, _i + 40); i++)
-            if (Strip.TryGetElement(i) is StripCell c)
-                c.Mark(i == _i);
+        foreach (var c in _cells)
+            c.Mark(c.Item == Current);
     }
 
     sealed partial class StripCell : UserControl
@@ -730,7 +884,11 @@ public sealed partial class ViewerView : UserControl
             g.Children.Add(_frame);
             Content = g;
         }
-        public void Mark(bool on) { _frame.Style = on ? App.Look("SelectedFrame") : null; _b.Opacity = on ? 1 : 0.75; }
+        public void Mark(bool on)
+        {
+            _frame.Style = on ? App.Look("SelectedFrame") : null;
+            _b.Opacity = on ? 1 : 0.75;
+        }
         public async void Bind(MediaItem m, bool on)
         {
             Item = m;
@@ -739,10 +897,19 @@ public sealed partial class ViewerView : UserControl
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, m.Name);
             var cts = _cts = new CancellationTokenSource();
             try
-            { var i = await ThumbService.GetAsync(m, cts.Token, ThumbService.For(StripItem * (XamlRoot?.RasterizationScale ?? 1))); if (Item == m && !cts.IsCancellationRequested) _img.Source = i; }
+            {
+                var i = await ThumbService.GetAsync(m, cts.Token, ThumbService.For(StripItem * (XamlRoot?.RasterizationScale ?? 1)));
+                if (Item == m && !cts.IsCancellationRequested)
+                    _img.Source = i;
+            }
             catch (Exception e) { Paths.LogError("strip", e); }
         }
-        public void Unbind() { _cts?.Cancel(); _img.Source = null; Item = null; }
+        public void Unbind()
+        {
+            _cts?.Cancel();
+            _img.Source = null;
+            Item = null;
+        }
     }
 
     sealed partial class StripFactory(ViewerView v) : IElementFactory
@@ -754,11 +921,28 @@ public sealed partial class ViewerView : UserControl
             if (_pool.Count > 0)
                 c = _pool.Pop();
             else
-            { c = new(); c.Tapped += (s, e) => { var i = v._list.IndexOf(((StripCell)s).Item!); if (i >= 0 && i != v._i) _ = v.ShowAsync(i, Math.Sign(i - v._i)); }; }
+            {
+                c = new();
+                c.Tapped += (s, e) =>
+                {
+                    var i = v._list.IndexOf(((StripCell)s).Item!);
+                    if (i >= 0 && i != v._i)
+                        _ = v.ShowAsync(i, Math.Sign(i - v._i));
+                };
+            }
             c.Bind((MediaItem)a.Data, v.Current == a.Data);
+            v._cells.Add(c);
             return c;
         }
-        public void RecycleElement(ElementFactoryRecycleArgs a) { if (a.Element is StripCell c) { c.Unbind(); _pool.Push(c); } }
+        public void RecycleElement(ElementFactoryRecycleArgs a)
+        {
+            if (a.Element is StripCell c)
+            {
+                c.Unbind();
+                v._cells.Remove(c);
+                _pool.Push(c);
+            }
+        }
     }
 
     // ---- sidebar ----
@@ -811,8 +995,16 @@ public sealed partial class ViewerView : UserControl
             _side.FolderPicked += (p, files) => _ = OpenFolder(p, files);
             _side.Opened += Open;
             _side.Refreshed += Fresh;
-            _side.MenuAsked += (m, f, e, p) => { Open(m, f); MoreMenu.ShowAt(e, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = p }); };
-            pane.Stretched += by => { Settings.Current.SideWidth = Math.Clamp(SideHost.ActualWidth + by, 200, 600); FitSide(); };
+            _side.MenuAsked += (m, f, e, p) =>
+            {
+                Open(m, f);
+                MoreMenu.ShowAt(e, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = p });
+            };
+            pane.Stretched += by =>
+            {
+                Settings.Current.SideWidth = Math.Clamp(SideHost.ActualWidth + by, 200, 600);
+                FitSide();
+            };
             SideHost.Children.Add(pane);
         }
         FillSide();
@@ -830,46 +1022,85 @@ public sealed partial class ViewerView : UserControl
     /// <summary>The folder of the current file, or the one without files.</summary>
     string? Here => Current is { } m ? Path.GetDirectoryName(m.Path) : _folder;
 
-    void FillSide() { if (!Side) return; _side!.SetFiles(_order != null && !_reading ? Here : null, _list, _order ?? default); _side.Point(_i, Current); }
+    void FillSide()
+    {
+        if (!Side)
+            return;
+        _side!.SetFiles(_order != null && !_reading ? Here : null, _list, _order ?? default);
+        _side.Point(_i, Current);
+    }
     /// <summary>The folders follow a little later: a list from the gallery can go to another one with every file.</summary>
-    void PointSide() { if (!Side) return; _side!.Point(_i, Current); _follow.Stop(); _follow.Start(); }
-    void ShowPlace() { if (Here is { } dir) _side!.ShowPlace(dir, Current); }
+    void PointSide()
+    {
+        if (!Side)
+            return;
+        _side!.Point(_i, Current);
+        _follow.Stop();
+        _follow.Start();
+    }
+    void ShowPlace()
+    {
+        if (Here is { } dir)
+            _side!.ShowPlace(dir, Current);
+    }
 
     /// <summary>A click in the sidebar.</summary>
     /// <param name="folder">The files are flipped through as they are in this folder. Null: the list stays the same.</param>
     void Open(MediaItem m, TreeFolder? folder)
     {
         if (_deep)
-        { OpenDeep(m, folder); return; }
+        {
+            OpenDeep(m, folder);
+            return;
+        }
         var waited = _reading && _folder != null;
         if (waited || folder != null)
-        { Ask(); _reading = false; }   // a folder that is still being read is not wanted any more
+        {
+            Ask();
+            _reading = false;
+        }   // a folder that is still being read is not wanted any more
         if (folder == null)
         {
             if (waited && Current is { } c)
-            { _folder = Path.GetDirectoryName(c.Path); ShowPlace(); }
+            {
+                _folder = Path.GetDirectoryName(c.Path);
+                ShowPlace();
+            }
             Go(_list.FindIndex(x => Same(x.Path, m.Path)));
             return;
         }
         _folder = folder.Path;
         // The sidebar may have read the folder later than the viewer
         if (_order != null && _list.Count == folder.Files.Count && _list.Zip(folder.Files).All(x => Same(x.First.Path, x.Second.Item.Path)))
-        { Go(_list.FindIndex(x => Same(x.Path, m.Path))); return; }
+        {
+            Go(_list.FindIndex(x => Same(x.Path, m.Path)));
+            return;
+        }
         List<MediaItem> list = [.. folder.Files.Select(x => x.Item)];
         var i = list.FindIndex(x => Same(x.Path, m.Path));
         if (i < 0)
-        { list = [m]; i = 0; }
+        {
+            list = [m];
+            i = 0;
+        }
         var cur = Current;
         _list = list;
         _order = folder.Sort;
         if (cur != null && Same(cur.Path, m.Path))
-        { list[i] = cur; _i = i; MarkStrip(); }
+        {
+            list[i] = cur;
+            _i = i;
+            MarkStrip();
+        }
         else
             _ = ShowAsync(i, 1);
         FillStrip();
 
         void Go(int n)
-        { if (n >= 0 && n != _i) _ = ShowAsync(n, Math.Sign(n - _i)); }
+        {
+            if (n >= 0 && n != _i)
+                _ = ShowAsync(n, Math.Sign(n - _i));
+        }
     }
 
     /// <summary>The same with the subfolders. A file from elsewhere opens at once, and then its folder is the one that is shown.</summary>
@@ -879,7 +1110,10 @@ public sealed partial class ViewerView : UserControl
         var n = _list.FindIndex(x => Same(x.Path, m.Path));
         var known = n >= 0;
         if (known)
-        { if (n != _i) _ = ShowAsync(n, Math.Sign(n - _i)); }
+        {
+            if (n != _i)
+                _ = ShowAsync(n, Math.Sign(n - _i));
+        }
         else
         {
             _list = folder == null ? [m] : [.. folder.Files.Select(x => x.Item)];
@@ -887,7 +1121,10 @@ public sealed partial class ViewerView : UserControl
             _sorts = null;
             n = _list.FindIndex(x => Same(x.Path, m.Path));
             if (n < 0)
-            { _list = [m]; n = 0; }
+            {
+                _list = [m];
+                n = 0;
+            }
             _ = ShowAsync(n, 1);
         }
         if (known && inside)
@@ -911,7 +1148,12 @@ public sealed partial class ViewerView : UserControl
         var video = VideoHost.Visibility == Visibility.Visible;
         // Through the magnifier the same place of the next picture is seen
         if (Canvas.Held)
-        { if (Down(VirtualKey.Shift)) Canvas.MagnifyBy(Math.Pow(1.25, d / 120.0)); else Flip(d); }
+        {
+            if (Down(VirtualKey.Shift))
+                Canvas.MagnifyBy(Math.Pow(1.25, d / 120.0));
+            else
+                Flip(d);
+        }
         else if (Settings.Current.WheelFlips != Down(VirtualKey.Control))
             Flip(d);
         else if (video)
@@ -934,7 +1176,10 @@ public sealed partial class ViewerView : UserControl
     void OnMove(PointerRoutedEventArgs e)
     {
         if (Canvas.Held)
-        { PrevBtn.Opacity = NextBtn.Opacity = 0; return; }
+        {
+            PrevBtn.Opacity = NextBtn.Opacity = 0;
+            return;
+        }
         var x = e.GetCurrentPoint(Stage).Position.X;
         var w = Stage.ActualWidth;
         var zone = Math.Min(180, w / 3);
@@ -942,7 +1187,15 @@ public sealed partial class ViewerView : UserControl
         NextBtn.Opacity = x > w - zone && NextBtn.IsEnabled ? 1 : 0;
     }
 
-    void UpdateArrows() { PrevBtn.IsEnabled = _i > 0; NextBtn.IsEnabled = _i < _list.Count - 1; if (!PrevBtn.IsEnabled) PrevBtn.Opacity = 0; if (!NextBtn.IsEnabled) NextBtn.Opacity = 0; }
+    void UpdateArrows()
+    {
+        PrevBtn.IsEnabled = _i > 0;
+        NextBtn.IsEnabled = _i < _list.Count - 1;
+        if (!PrevBtn.IsEnabled)
+            PrevBtn.Opacity = 0;
+        if (!NextBtn.IsEnabled)
+            NextBtn.Opacity = 0;
+    }
 
     void OnKey(object s, KeyRoutedEventArgs e)
     {
@@ -1101,12 +1354,20 @@ public sealed partial class ViewerView : UserControl
         if (Current is not { } m)
             return;
         if (Settings.Current.ConfirmDelete && !await _win.Confirm(Tr("Delete this file?"), Tr("“{0}” will be moved to the Recycle Bin.", m.Name), Tr("Delete")))
-        { Focus(FocusState.Programmatic); return; }
+        {
+            Focus(FocusState.Programmatic);
+            return;
+        }
         var playing = VideoHost.Visibility == Visibility.Visible;
         if (playing)
-        { _video?.Stop(); await Task.Delay(150); }
+        {
+            _video?.Stop();
+            await Task.Delay(150);
+        }
         try
-        { await _win.DeleteFiles([m.Path]); }
+        {
+            await _win.DeleteFiles([m.Path]);
+        }
         catch (Exception e) { Paths.LogError("delete", e); }
         Focus(FocusState.Programmatic);
         // The folder may have been read again meanwhile, so look for the path, not for the object.
@@ -1126,7 +1387,13 @@ public sealed partial class ViewerView : UserControl
         Deleted?.Invoke([m.Path]);
         _side?.Gone(m.Path);
         if (_list.Count == 0)
-        { if (Side && (_order != null || _deep)) ShowNothing(_deep ? _folder! : Path.GetDirectoryName(m.Path)!, false); else BackRequested?.Invoke(); return; }
+        {
+            if (Side && (_order != null || _deep))
+                ShowNothing(_deep ? _folder! : Path.GetDirectoryName(m.Path)!, false);
+            else
+                BackRequested?.Invoke();
+            return;
+        }
         FillStrip();
         await ShowAsync(Math.Min(i, _list.Count - 1), 1);
     }
@@ -1190,12 +1457,23 @@ public sealed partial class ViewerView : UserControl
             _ = OpenFolder(_folder!, null);   // the old names have been read already
     }
 
-    public void Say(string s) { ToastText.Text = s; Toast.Opacity = 1; _toast.Stop(); _toast.Start(); }
+    public void Say(string s)
+    {
+        ToastText.Text = s;
+        Toast.Opacity = 1;
+        _toast.Stop();
+        _toast.Start();
+    }
 
     void SlideShow()
     {
         if (_slides.IsEnabled)
-        { _slides.Stop(); if (_full) _win.ToggleFullScreen(); return; }
+        {
+            _slides.Stop();
+            if (_full)
+                _win.ToggleFullScreen();
+            return;
+        }
         if (_list.Count == 0)
             return;
         if (!_full)
@@ -1243,7 +1521,11 @@ public sealed partial class ViewerView : UserControl
                 if (ext is not (".jpg" or ".jpeg" or ".png" or ".bmp"))
                 {
                     p = Path.Combine(Paths.Data, "wallpaper.jpg");
-                    await Task.Run(() => { var i = ImageLoader.Load(m.Path); File.WriteAllBytes(p, ImageLoader.Encode(i.Pixels, i.Width, i.Height)); });
+                    await Task.Run(() =>
+                    {
+                        var i = ImageLoader.Load(m.Path);
+                        File.WriteAllBytes(p, ImageLoader.Encode(i.Pixels, i.Width, i.Height));
+                    });
                 }
                 Say(Shell.SetWallpaper(p) ? Tr("Desktop background changed") : Tr("Windows did not change the desktop background"));
                 break;
@@ -1251,7 +1533,14 @@ public sealed partial class ViewerView : UserControl
     }
 
     void Menu_Click(object s, RoutedEventArgs e) => Command((string)((FrameworkElement)s).Tag);
-    void ZoomMenu_Click(object s, RoutedEventArgs e) { var z = double.Parse((string)((FrameworkElement)s).Tag, System.Globalization.CultureInfo.InvariantCulture); if (z == 0) Canvas.Fit(); else Canvas.ZoomTo(z); }
+    void ZoomMenu_Click(object s, RoutedEventArgs e)
+    {
+        var z = double.Parse((string)((FrameworkElement)s).Tag, System.Globalization.CultureInfo.InvariantCulture);
+        if (z == 0)
+            Canvas.Fit();
+        else
+            Canvas.ZoomTo(z);
+    }
     void Prev_Click(object s, RoutedEventArgs e) => Go(-1);
     void Next_Click(object s, RoutedEventArgs e) => Go(1);
     void RotateL_Click(object s, RoutedEventArgs e) => Rotate(false);
@@ -1261,15 +1550,63 @@ public sealed partial class ViewerView : UserControl
     void ZoomIn_Click(object s, RoutedEventArgs e) => Canvas.ZoomBy(1.25);
     void ZoomOut_Click(object s, RoutedEventArgs e) => Canvas.ZoomBy(0.8);
     void Full_Click(object s, RoutedEventArgs e) => _win.ToggleFullScreen();
-    void HideStrip_Click(object s, RoutedEventArgs e) { StripBtn.IsChecked = false; Strip_Click(s, e); }
-    void StripMenu_Click(object s, RoutedEventArgs e) { StripBtn.IsChecked = StripItemMenu.IsChecked; Strip_Click(s, e); }
-    void Strip_Click(object s, RoutedEventArgs e) { Settings.Current.ShowFilmstrip = StripBtn.IsChecked == true; StripVisible(); DispatcherQueue.TryEnqueue(() => CenterStrip(false)); }
-    void SideMenu_Click(object s, RoutedEventArgs e) { SideBtn.IsChecked = SideItemMenu.IsChecked; Side_Click(s, e); }
-    void Side_Click(object s, RoutedEventArgs e) { Settings.Current.ShowSidebar = SideBtn.IsChecked == true; SideVisible(); }
-    void Info_Click(object s, RoutedEventArgs e) { Settings.Current.ShowInfo = InfoBtn.IsChecked == true; if (Current is { } m) _ = Info(m, _cts.Token); FitSide(); }
-    void InfoClose_Click(object s, RoutedEventArgs e) { InfoBtn.IsChecked = false; Info_Click(s, e); }
-    void Gallery_Click(object s, RoutedEventArgs e) { if (Standalone) _win.ShowShell(); else BackRequested?.Invoke(); }
-    async void Copy_Click(object s, RoutedEventArgs e) { if (Current is { } m) { try { await Shell.CopyToClipboard([m.Path]); Say(Tr("Copied")); } catch { Say(Tr("The clipboard is in use by another app")); } } }
+    void HideStrip_Click(object s, RoutedEventArgs e)
+    {
+        StripBtn.IsChecked = false;
+        Strip_Click(s, e);
+    }
+    void StripMenu_Click(object s, RoutedEventArgs e)
+    {
+        StripBtn.IsChecked = StripItemMenu.IsChecked;
+        Strip_Click(s, e);
+    }
+    void Strip_Click(object s, RoutedEventArgs e)
+    {
+        Settings.Current.ShowFilmstrip = StripBtn.IsChecked == true;
+        StripVisible();
+        DispatcherQueue.TryEnqueue(() => CenterStrip(false));
+    }
+    void SideMenu_Click(object s, RoutedEventArgs e)
+    {
+        SideBtn.IsChecked = SideItemMenu.IsChecked;
+        Side_Click(s, e);
+    }
+    void Side_Click(object s, RoutedEventArgs e)
+    {
+        Settings.Current.ShowSidebar = SideBtn.IsChecked == true;
+        SideVisible();
+    }
+    void Info_Click(object s, RoutedEventArgs e)
+    {
+        Settings.Current.ShowInfo = InfoBtn.IsChecked == true;
+        if (Current is { } m)
+            _ = Info(m, _cts.Token);
+        FitSide();
+    }
+    void InfoClose_Click(object s, RoutedEventArgs e)
+    {
+        InfoBtn.IsChecked = false;
+        Info_Click(s, e);
+    }
+    void Gallery_Click(object s, RoutedEventArgs e)
+    {
+        if (Standalone)
+            _win.ShowShell();
+        else
+            BackRequested?.Invoke();
+    }
+    async void Copy_Click(object s, RoutedEventArgs e)
+    {
+        if (Current is { } m)
+        {
+            try
+            {
+                await Shell.CopyToClipboard([m.Path]);
+                Say(Tr("Copied"));
+            }
+            catch { Say(Tr("The clipboard is in use by another app")); }
+        }
+    }
     void Fav_Click(object s, RoutedEventArgs e)
     {
         if (Current is not { } m)
@@ -1305,7 +1642,12 @@ public sealed partial class ViewerView : UserControl
         if (on)
             Bars(false, false);
         else
-        { _idle.Stop(); _slides.Stop(); Bars(true, true); DispatcherQueue.TryEnqueue(() => CenterStrip(false)); }
+        {
+            _idle.Stop();
+            _slides.Stop();
+            Bars(true, true);
+            DispatcherQueue.TryEnqueue(() => CenterStrip(false));
+        }
         Focus(FocusState.Programmatic);
     }
 
@@ -1342,8 +1684,7 @@ public sealed partial class ViewerView : UserControl
         _side?.Close();
         foreach (var w in _work.Values.ToList())
             w.Stop.Cancel();
-        for (var i = 0; i < _list.Count; i++)
-        if (Strip.TryGetElement(i) is StripCell c)
+        foreach (var c in _cells)
             c.Unbind();
         _work.Clear();
         _video?.Close();

@@ -21,11 +21,27 @@ public sealed partial class MediaGrid : UserControl
     int _cur = -1, _anchor = -1;
     double _tile = 168;
 
-    public bool ShowNames { get; set; }
-    public bool Mosaic { get; set; }
-    public bool Dated { get; set; }
+    public bool ShowNames
+    {
+        get; set;
+    }
+    public bool Mosaic
+    {
+        get; set;
+    }
+    public bool Dated
+    {
+        get; set;
+    }
     /// <summary>In the sidebar of the viewer: a click only opens the file, and all keys belong to the viewer.</summary>
-    public bool Slim { get => _slim; set { _slim = value; Scroll.Padding = value ? new(8, 0, 12, 8) : new(20, 0, 12, 24); } }
+    public bool Slim
+    {
+        get => _slim; set
+        {
+            _slim = value;
+            Scroll.Padding = value ? new(8, 0, 12, 8) : new(20, 0, 12, 24);
+        }
+    }
     bool _slim;
     /// <summary>Lines with the date, the type and the size instead of tiles.</summary>
     public bool Lines
@@ -42,7 +58,12 @@ public sealed partial class MediaGrid : UserControl
             if (keep == null)
                 return;
             // The new rows are measured first
-            DispatcherQueue.TryEnqueue(() => { Scroll.UpdateLayout(); if (_items.IndexOf(keep) is var i and >= 0) JumpTo(_layout.OffsetOf(i) - 60); });
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                Scroll.UpdateLayout();
+                if (_items.IndexOf(keep) is var i and >= 0)
+                    JumpTo(_layout.OffsetOf(i) - 60);
+            });
         }
     }
     bool _lines;
@@ -60,6 +81,7 @@ public sealed partial class MediaGrid : UserControl
     public event Action<SortBy>? SortAsked;
 
     readonly Wheel _wheel;
+    readonly Clicks _clicks = new(three: false);
     readonly Dictionary<SortBy, FontIcon> _arrows = [];
 
     public MediaGrid()
@@ -67,14 +89,44 @@ public sealed partial class MediaGrid : UserControl
         InitializeComponent();
         _wheel = new(() => Top, () => Scroll.ScrollableHeight, JumpTo);
         BuildHeads();
-        Area.SizeChanged += (_, e) => { if (e.NewSize.Width == _layout.Width) return; _layout.Width = e.NewSize.Width; Area.Height = _layout.Height; _version++; Fill(); Ask(); };
+        // A little later: the second click is still being worked on
+        _clicks.Two += () =>
+        {
+            if (_clicks.Target is MediaItem m && !Ctrl && !Shift)
+                DispatcherQueue.TryEnqueue(() => Opened?.Invoke(m));
+        };
+        Area.SizeChanged += (_, e) =>
+        {
+            if (e.NewSize.Width == _layout.Width)
+                return;
+            _layout.Width = e.NewSize.Width;
+            Area.Height = _layout.Height;
+            _version++;
+            Fill();
+            Ask();
+        };
         Scroll.ViewChanged += (_, _) => Ask();
-        Scroll.ScrollCompleted += (_, e) => { if (e.CorrelationId == _jump) { _aim = null; Ask(); } };
+        Scroll.ScrollCompleted += (_, e) =>
+        {
+            if (e.CorrelationId == _jump)
+            {
+                _aim = null;
+                Ask();
+            }
+        };
         Loaded += (_, _) => Ask();
         Root.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OnWheel), true);
         Root.PreviewKeyDown += OnKey;
         // The tiles keep theirs
-        Root.Tapped += (_, _) => { if (!_slim) { FocusGrid(); if (!Ctrl) ClearSelection(); } };
+        Root.Tapped += (_, _) =>
+        {
+            if (!_slim)
+            {
+                FocusGrid();
+                if (!Ctrl)
+                    ClearSelection();
+            }
+        };
         Root.DragOver += (_, e) =>
         {
             if (FilesDropped == null || !e.DataView.Contains(StandardDataFormats.StorageItems))
@@ -97,7 +149,16 @@ public sealed partial class MediaGrid : UserControl
                 e.Content = Month(_items[i] is DateHeader h ? h.Date : ((MediaItem)_items[i]).Date);
         };
         Scroll.Loaded += (_, _) => AttachDates();
-        SizeChanged += (_, _) => { Ask(); DispatcherQueue.TryEnqueue(() => { Labels(); if (_slim) ToMiddle(); }); };
+        SizeChanged += (_, _) =>
+        {
+            Ask();
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                Labels();
+                if (_slim)
+                    ToMiddle();
+            });
+        };
     }
 
     void BuildHeads()
@@ -121,7 +182,11 @@ public sealed partial class MediaGrid : UserControl
                 HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left
             };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, text);
-            b.Click += (_, _) => { SortAsked?.Invoke(by); FocusGrid(); };
+            b.Click += (_, _) =>
+            {
+                SortAsked?.Invoke(by);
+                FocusGrid();
+            };
             Grid.SetColumn(b, column);
             Heads.Children.Add(b);
         }
@@ -133,7 +198,10 @@ public sealed partial class MediaGrid : UserControl
     public void ShowSort(SortBy by, bool desc)
     {
         foreach (var (k, a) in _arrows)
-        { a.Visibility = k == by ? Visibility.Visible : Visibility.Collapsed; a.Glyph = desc ? "\uE70D" : "\uE70E"; }
+        {
+            a.Visibility = k == by ? Visibility.Visible : Visibility.Collapsed;
+            a.Glyph = desc ? "\uE70D" : "\uE70E";
+        }
     }
 
     double Caption => ShowNames ? 28 : 0;
@@ -147,21 +215,38 @@ public sealed partial class MediaGrid : UserControl
     static bool Down(VirtualKey k) => InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(CoreVirtualKeyStates.Down);
     static bool Ctrl => Down(VirtualKey.Control);
     static bool Shift => Down(VirtualKey.Shift);
-    static string Month(DateTime d) { var s = d.ToString("MMMM yyyy", Lang); return char.ToUpper(s[0], Lang) + s[1..]; }
+    static string Month(DateTime d)
+    {
+        var s = d.ToString("MMMM yyyy", Lang);
+        return char.ToUpper(s[0], Lang) + s[1..];
+    }
 
     // ---- data ----
 
     public double Tile
     {
         get => _tile;
-        set { value = Math.Clamp(value, 72, 420); if (Math.Abs(value - _tile) < 0.5) return; _tile = value; Relayout(); }
+        set
+        {
+            value = Math.Clamp(value, 72, 420);
+            if (Math.Abs(value - _tile) < 0.5)
+                return;
+            _tile = value;
+            Relayout();
+        }
     }
 
     IReadOnlyList<MediaItem> _source = [];
     bool _byMonth;
     public IEnumerable<MediaItem> Media => _items.OfType<MediaItem>().Where(m => !m.IsFolder);
     public int Count => _source.Count;
-    public string EmptyMessage { set { EmptyText.Text = value; } }
+    public string EmptyMessage
+    {
+        set
+        {
+            EmptyText.Text = value;
+        }
+    }
     /// <summary>Nothing is there yet, but it is being looked for.</summary>
     public bool Waiting
     {
@@ -183,7 +268,16 @@ public sealed partial class MediaGrid : UserControl
         SetItems(source, false);
         if (keep == null || _items.IndexOf(keep) is not (>= 0 and var i))
             return;
-        DispatcherQueue.TryEnqueue(() => { if (chosen != null) ToMiddle(); else { Scroll.UpdateLayout(); JumpTo(_layout.OffsetOf(i)); } });
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (chosen != null)
+                ToMiddle();
+            else
+            {
+                Scroll.UpdateLayout();
+                JumpTo(_layout.OffsetOf(i));
+            }
+        });
     }
 
     public void SetItems(IReadOnlyList<MediaItem> source, bool resetScroll)
@@ -202,7 +296,11 @@ public sealed partial class MediaGrid : UserControl
         }
         Show(items);
         if (resetScroll)
-        { _sel.Clear(); _cur = _anchor = -1; JumpTo(0); }
+        {
+            _sel.Clear();
+            _cur = _anchor = -1;
+            JumpTo(0);
+        }
         else
         {
             var there = source.Select(m => m.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -210,8 +308,8 @@ public sealed partial class MediaGrid : UserControl
             _cur = cur == null ? -1 : _items.FindIndex(o => o is MediaItem m && string.Equals(m.Path, cur, StringComparison.OrdinalIgnoreCase));
             // The current photo is gone (deleted): the arrow keys go on from its neighbour, not from the start.
             if (cur != null && _cur < 0)
-            for (_cur = Math.Min(was, _items.Count - 1); _cur > 0 && _items[_cur] is not MediaItem;)
-                _cur--;
+                for (_cur = Math.Min(was, _items.Count - 1); _cur > 0 && _items[_cur] is not MediaItem;)
+                    _cur--;
             if (_cur >= 0 && _items[_cur] is not MediaItem)
                 _cur = -1;
             _anchor = _cur;
@@ -247,7 +345,10 @@ public sealed partial class MediaGrid : UserControl
             {
                 var d = _byMonth ? new DateTime(m.Date.Year, m.Date.Month, 1) : m.Date.Date;
                 if (d != last)
-                { list.Add(new DateHeader(d, _byMonth)); last = d; }
+                {
+                    list.Add(new DateHeader(d, _byMonth));
+                    last = d;
+                }
                 list.Add(m);
             }
         }
@@ -297,7 +398,11 @@ public sealed partial class MediaGrid : UserControl
         {
             var i = _items.IndexOf(keep);
             if (i >= 0)
-                DispatcherQueue.TryEnqueue(() => { Scroll.UpdateLayout(); JumpTo(_layout.OffsetOf(i)); });
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    Scroll.UpdateLayout();
+                    JumpTo(_layout.OffsetOf(i));
+                });
         }
         foreach (var c in _live.Values)
             c.Sharpen(Pixels);
@@ -354,26 +459,41 @@ public sealed partial class MediaGrid : UserControl
     public List<MediaItem> Targets => _sel.Count > 0 ? Selected : Current is { } c ? [c] : [];
     public int SelectedCount => _sel.Count;
 
-    public void ClearSelection() { if (_sel.Count == 0) return; _sel.Clear(); Repaint(); }
-    public void SelectAll() { foreach (var m in _items.OfType<MediaItem>()) _sel.Add(m.Path); Repaint(); }
+    public void ClearSelection()
+    {
+        if (_sel.Count == 0)
+            return;
+        _sel.Clear();
+        Repaint();
+    }
+    public void SelectAll()
+    {
+        foreach (var m in _items.OfType<MediaItem>())
+            _sel.Add(m.Path);
+        Repaint();
+    }
 
     public void Repaint()
     {
         foreach (var (i, c) in _live)
-        if (c.Item is { } m)
-            c.Bind(m, _sel.Contains(m.Path), i == _cur, Pixels);
+            if (c.Item is { } m)
+                c.Bind(m, _sel.Contains(m.Path), i == _cur, Pixels);
         Ask();
         SelectionChanged?.Invoke();
     }
 
     /// <summary>The dates of the photos have been read.</summary>
-    public void ShowDetails() { foreach (var c in _live.Values) c.Details(); }
+    public void ShowDetails()
+    {
+        foreach (var c in _live.Values)
+            c.Details();
+    }
 
     void Marks()
     {
         foreach (var (i, c) in _live)
-        if (c.Item is { } m)
-            c.Mark(_sel.Contains(m.Path), i == _cur);
+            if (c.Item is { } m)
+                c.Mark(_sel.Contains(m.Path), i == _cur);
         Ask();
         SelectionChanged?.Invoke();
     }
@@ -434,20 +554,41 @@ public sealed partial class MediaGrid : UserControl
 
     bool InSight => Current != null && _layout.RectOf(_cur) is var r && r.Y >= Top && r.Bottom <= Top + Scroll.ViewportHeight;
 
-    void Range(int a, int b) { for (int i = Math.Min(a, b), e = Math.Max(a, b); i <= e; i++) if (i >= 0 && i < _items.Count && _items[i] is MediaItem m) _sel.Add(m.Path); }
+    void Range(int a, int b)
+    {
+        for (int i = Math.Min(a, b), e = Math.Max(a, b); i <= e; i++)
+            if (i >= 0 && i < _items.Count && _items[i] is MediaItem m)
+                _sel.Add(m.Path);
+    }
 
     void OnTapped(MediaCell c)
     {
         if (c.Item is not { } m)
             return;
         if (_slim)
-        { Opened?.Invoke(m); return; }
+        {
+            Opened?.Invoke(m);
+            return;
+        }
         FocusGrid();
         if (Shift)
-        { if (!Ctrl) _sel.Clear(); Range(_anchor < 0 ? c.Index : _anchor, c.Index); SetCurrent(c.Index, false); Marks(); return; }
+        {
+            if (!Ctrl)
+                _sel.Clear();
+            Range(_anchor < 0 ? c.Index : _anchor, c.Index);
+            SetCurrent(c.Index, false);
+            Marks();
+            return;
+        }
         _anchor = c.Index;
         if (Ctrl)
-        { if (!_sel.Remove(m.Path)) _sel.Add(m.Path); SetCurrent(c.Index, false); Marks(); return; }
+        {
+            if (!_sel.Remove(m.Path))
+                _sel.Add(m.Path);
+            SetCurrent(c.Index, false);
+            Marks();
+            return;
+        }
         SetCurrent(c.Index, false);
         _sel.Clear();
         _sel.Add(m.Path);
@@ -459,10 +600,17 @@ public sealed partial class MediaGrid : UserControl
         if (c.Item is not { } m)
             return;
         if (_slim)
-        { e.Handled = true; MenuAsked?.Invoke(m, c.Root, e.GetPosition(c.Root)); return; }
+        {
+            e.Handled = true;
+            MenuAsked?.Invoke(m, c.Root, e.GetPosition(c.Root));
+            return;
+        }
         FocusGrid();
         if (!_sel.Contains(m.Path))
-        { _sel.Clear(); _sel.Add(m.Path); }
+        {
+            _sel.Clear();
+            _sel.Add(m.Path);
+        }
         SetCurrent(c.Index, false);
         Marks();
         Menu(m).ShowAt(c.Root, e.GetPosition(c.Root));
@@ -475,7 +623,13 @@ public sealed partial class MediaGrid : UserControl
         void Add(string text, string glyph, string action, string? key = null)
         {
             var i = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph }, KeyboardAcceleratorTextOverride = key ?? "" };
-            i.Click += (_, _) => { if (action == "open") Opened?.Invoke(m); else Action?.Invoke(action); };
+            i.Click += (_, _) =>
+            {
+                if (action == "open")
+                    Opened?.Invoke(m);
+                else
+                    Action?.Invoke(action);
+            };
             f.Items.Add(i);
         }
         Add(Tr("Open"), "\uE8E5", "open", "Enter");
@@ -500,15 +654,31 @@ public sealed partial class MediaGrid : UserControl
 
     // ---- input ----
 
-    /// <summary>The window is closing: the tiles need no pictures any more.</summary>
-    public void Stop() { _stopped = true; Quiet(); foreach (var c in _live.Values) c.Cancel(); }
+    /// <summary>The viewer covers the list: no pictures are made for it until <see cref="Repaint"/>.</summary>
+    public void Pause()
+    {
+        foreach (var c in _live.Values)
+            c.Cancel();
+    }
+
+    /// <summary>The window is closing.</summary>
+    public void Stop()
+    {
+        _stopped = true;
+        Quiet();
+        Pause();
+    }
 
     public void FocusGrid() => Scroll.Focus(FocusState.Programmatic);
 
     void OnWheel(object s, PointerRoutedEventArgs e)
     {
         if (!Ctrl)
-        { if (!e.Handled) e.Handled = _wheel.Turn(e.GetCurrentPoint(Root), Scroll.ViewportHeight, Lines ? MediaLayout.LineHeight : 48); return; }
+        {
+            if (!e.Handled)
+                e.Handled = _wheel.Turn(e.GetCurrentPoint(Root), Scroll.ViewportHeight, Lines ? MediaLayout.LineHeight : 48);
+            return;
+        }
         e.Handled = true;
         if (Lines)
             return;
@@ -548,15 +718,26 @@ public sealed partial class MediaGrid : UserControl
                 return;
             case VirtualKey.Enter:
                 if (Current is { } c)
-                { e.Handled = true; Opened?.Invoke(c); }
+                {
+                    e.Handled = true;
+                    Opened?.Invoke(c);
+                }
                 return;
             case VirtualKey.Space:
                 if (Current is { } c2)
-                { if (!_sel.Remove(c2.Path)) _sel.Add(c2.Path); Marks(); e.Handled = true; }
+                {
+                    if (!_sel.Remove(c2.Path))
+                        _sel.Add(c2.Path);
+                    Marks();
+                    e.Handled = true;
+                }
                 return;
             case VirtualKey.Escape:
                 if (_sel.Count > 0)
-                { ClearSelection(); e.Handled = true; }
+                {
+                    ClearSelection();
+                    e.Handled = true;
+                }
                 return;
             case VirtualKey.A when Ctrl:
                 SelectAll();
@@ -605,9 +786,18 @@ public sealed partial class MediaGrid : UserControl
             return;
         SetCurrent(i, true);
         if (Shift)
-        { if (_anchor < 0) _anchor = i; _sel.Clear(); Range(_anchor, i); }
+        {
+            if (_anchor < 0)
+                _anchor = i;
+            _sel.Clear();
+            Range(_anchor, i);
+        }
         else
-        { _sel.Clear(); _sel.Add(Current!.Path); _anchor = i; }
+        {
+            _sel.Clear();
+            _sel.Add(Current!.Path);
+            _anchor = i;
+        }
         Marks();
     }
 
@@ -618,13 +808,19 @@ public sealed partial class MediaGrid : UserControl
     internal static async void Carry(DragStartingEventArgs e, List<string> paths)
     {
         if (paths.Count == 0)
-        { e.Cancel = true; return; }
+        {
+            e.Cancel = true;
+            return;
+        }
         var d = e.GetDeferral();
         try
         {
             var items = await Shell.Items(paths);
             if (items.Count == 0)
-            { e.Cancel = true; return; }
+            {
+                e.Cancel = true;
+                return;
+            }
             e.Data.SetStorageItems(items);
             e.Data.RequestedOperation = DataPackageOperation.Copy | DataPackageOperation.Move;
         }

@@ -25,7 +25,10 @@ public sealed class MonitorColours : IDisposable
     bool _closed;
 
     /// <summary>Null when the picture can be drawn as it is.</summary>
-    public ColorManagementProfile? Profile { get; private set; }
+    public ColorManagementProfile? Profile
+    {
+        get; private set;
+    }
     public event Action? Changed;
 
     public MonitorColours(nint hwnd, AppWindow window)
@@ -84,7 +87,9 @@ public sealed class MonitorColours : IDisposable
         if (ColourProfile.Parse(icc, out var ok) == null && ok)
             return null;
         try
-        { return ColorManagementProfile.CreateCustom(icc); }
+        {
+            return ColorManagementProfile.CreateCustom(icc);
+        }
         catch (Exception e) { Paths.LogError("monitor profile", e); return null; }
     }
 

@@ -212,10 +212,19 @@ Test 'magnifier' {
     Check (Titled '2 Purple.jpg') 'the wheel does not go to the next picture'
 }
 # Two or more quick clicks at one place of the window
-function Twice($h, [double]$X = 0.5, [double]$Y = 0.5, [int]$Times = 2) {
+# A hand moves the mouse a little between the clicks
+function Twice($h, [double]$X = 0.5, [double]$Y = 0.5, [int]$Times = 2, [int]$Shake = 0) {
     $r = [Win]::Rect($h); [void][Win]::SetForegroundWindow($h)
     [void][Win]::SetCursorPos($r.L + ($r.R - $r.L) * $X, $r.T + ($r.B - $r.T) * $Y); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 300
-    foreach ($n in 1..$Times) { [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40; [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 60 }
+    foreach ($n in 1..$Times) { [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40; [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); [Win]::mouse_event(1, $Shake, $Shake, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 60 }
+}
+function TwiceOn($h, [string]$Name, [int]$Shake = 0) {
+    # The tile, not the line of the same name in the tree on the left
+    $c = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $Name)
+    $e = Wait { [Windows.Automation.AutomationElement]::FromHandle($h).FindAll('Descendants', $c) | ForEach-Object { $_.Current.BoundingRectangle } | Where-Object Width -gt 0 | Sort-Object X | Select-Object -Last 1 }
+    Check $e "no $Name"
+    $r = [Win]::Rect($h)
+    Twice $h (($e.X + $e.Width / 2 - $r.L) / ($r.R - $r.L)) (($e.Y + $e.Height / 2 - $r.T) / ($r.B - $r.T)) 2 $Shake
 }
 Test 'double click' {
     Given @{ StartPage = 'Gallery'; Sources = @($pics) }
@@ -249,6 +258,30 @@ Test 'double click' {
     Check ([Win]::Title($h) -eq '04 Purple.jpg') 'two clicks on a tile open the file and close it again'
     Twice $h
     Check (Titled 'Safelight') 'a double click does not go back to the gallery'
+}
+Test 'double click on folders and videos' {
+    $dir = "$work\clicks"
+    New-Item -ItemType Directory "$dir\inner" | Out-Null
+    Copy-Item "$pics\01 Red.jpg" "$dir\inner\first.jpg"; Copy-Item "$PSScriptRoot\samples\clip.mp4" "$dir\inner\second.mp4"
+    foreach ($list in $false, $true) {
+        foreach ($shake in 0, 1, 3) {
+            Given @{ StartPage = 'Folders'; LastFolder = $dir; FolderList = $list; FolderTile = 200 }
+            Start-Process $exe
+            $h = Titled 'Safelight'; Check $h 'no window'
+            Start-Sleep 1
+            TwiceOn $h 'inner' $shake
+            Check (Find $h 'first.jpg') "two clicks do not open the folder: list $list, the mouse moves by $shake"
+            if ($shake -lt 3) { Quit; continue }
+            TwiceOn $h 'second.mp4' $shake
+            Check (Titled 'second.mp4') 'the video does not open'
+            Start-Sleep 2
+            Check ([Win]::Title($h) -eq 'second.mp4') 'two clicks open the video and close it again'
+            Twice $h 0.5 0.4 2 $shake
+            Check (Titled 'Safelight') 'a double click on the video does not go back to the folder'
+            Check (Find $h 'first.jpg') 'the folder is not shown'
+            Quit
+        }
+    }
 }
 Test 'triple click' {
     Given @{ ShowFilmstrip = $false; AutoplayVideo = $false }
