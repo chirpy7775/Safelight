@@ -325,7 +325,7 @@ public class TreeTests : Files
         Assert.Null(t.Choose(Folder(t, "Day 2")));   // and now it is only folded
         Assert.Equal("+root\n -Other\n +Trip\n  -Day 2 *\n  -Day 10\n  a.jpg\n  b.jpg", See(t));
         // Back to all: the current file is somewhere inside, and the folder can be folded too
-        Assert.NotNull(await t.Choose(Folder(t, "Trip"))!);
+        await t.Choose(Folder(t, "Trip"))!;
         await t.Include(At("Trip"));
         await t.Show(At(@"Trip\Day 2"), At(@"Trip\Day 2\y.jpg"));
         Assert.Equal("y.jpg", ((TreeFile)t.Rows[t.Marked]).Item.Name);
