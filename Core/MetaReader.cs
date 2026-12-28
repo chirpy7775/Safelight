@@ -16,18 +16,23 @@ public static partial class MetaReader
 
     public static IReadOnlyList<MDirectory> Read(string path)
     {
-        try { return ImageMetadataReader.ReadMetadata(path); } catch { return []; }
+        try
+        { return ImageMetadataReader.ReadMetadata(path); }
+        catch { return []; }
     }
 
     static IReadOnlyList<MDirectory> Read(byte[] file)
     {
-        try { return ImageMetadataReader.ReadMetadata(new MemoryStream(file, false)); } catch { return []; }
+        try
+        { return ImageMetadataReader.ReadMetadata(new MemoryStream(file, false)); }
+        catch { return []; }
     }
 
     public static int Orientation(string path, byte[]? file = null)
     {
         foreach (var d in (file != null ? Read(file) : Read(path)).OfType<ExifIfd0Directory>())
-            if (d.TryGetInt32(ExifDirectoryBase.TagOrientation, out var o)) return o;
+            if (d.TryGetInt32(ExifDirectoryBase.TagOrientation, out var o))
+                return o;
         return 1;
     }
 
@@ -40,16 +45,20 @@ public static partial class MetaReader
         var (w, h) = SizeOf(dirs);
         if (w == 0 && !m.IsVideo)
         {
-            try { ImageLoader.NeedMagick(); var i = new ImageMagick.MagickImageInfo(m.Path); (w, h) = ((int)i.Width, (int)i.Height); } catch { }
+            try
+            { ImageLoader.NeedMagick(); var i = new ImageMagick.MagickImageInfo(m.Path); (w, h) = ((int)i.Width, (int)i.Height); }
+            catch { }
         }
-        if (w > 0 && h > 0) { m.Width = w; m.Height = h; }
+        if (w > 0 && h > 0)
+        { m.Width = w; m.Height = h; }
     }
 
     static DateTime? DateOf(IReadOnlyList<MDirectory> dirs, string name)
     {
         foreach (var tag in new[] { ExifDirectoryBase.TagDateTimeOriginal, ExifDirectoryBase.TagDateTimeDigitized })
             foreach (var d in dirs.OfType<ExifSubIfdDirectory>())
-                if (d.TryGetDateTime(tag, out var t) && Sane(t)) return t;
+                if (d.TryGetDateTime(tag, out var t) && Sane(t))
+                    return t;
         foreach (var d in dirs.OfType<QuickTimeMetadataHeaderDirectory>())
             foreach (var t in d.Tags)
                 if (t.Name.Contains("Creation Date") && DateTimeOffset.TryParse(t.Description, CultureInfo.InvariantCulture, out var o) && Sane(o.LocalDateTime))
@@ -66,10 +75,13 @@ public static partial class MetaReader
     internal static DateTime OfVideo(DateTime inside, TimeSpan length, string name)
     {
         var here = DateTime.SpecifyKind(inside, DateTimeKind.Utc).ToLocalTime();
-        if (DateFromName(name) is not { } n) return here;
-        if (n.TimeOfDay == TimeSpan.Zero) return n < here.Date.AddDays(-1) ? n : here;
+        if (DateFromName(name) is not { } n)
+            return here;
+        if (n.TimeOfDay == TimeSpan.Zero)
+            return n < here.Date.AddDays(-1) ? n : here;
         TimeSpan zones = TimeSpan.FromHours(14.5), near = TimeSpan.FromMinutes(5);
-        if (n > inside + zones) return here;
+        if (n > inside + zones)
+            return here;
         // The Pixel names its files by the time in Greenwich too
         return n > inside - length - near && n < inside + near ? here : n;
     }
@@ -79,9 +91,12 @@ public static partial class MetaReader
     public static DateTime? DateFromName(string name)
     {
         var m = NameDate().Match(name);
-        if (!m.Success) return null;
+        if (!m.Success)
+            return null;
         int G(int i) => m.Groups[i].Success ? int.Parse(m.Groups[i].Value) : 0;
-        try { var t = new DateTime(G(1), G(2), G(3), G(4), G(5), G(6)); return Sane(t) ? t : null; } catch { return null; }
+        try
+        { var t = new DateTime(G(1), G(2), G(3), G(4), G(5), G(6)); return Sane(t) ? t : null; }
+        catch { return null; }
     }
 
     static (int, int) SizeOf(IReadOnlyList<MDirectory> dirs)
@@ -89,15 +104,20 @@ public static partial class MetaReader
         int w = 0, h = 0, o = 1;
         foreach (var d in dirs)
         {
-            if (d is ExifIfd0Directory && d.TryGetInt32(ExifDirectoryBase.TagOrientation, out var v)) o = v;
-            if (d is ExifDirectoryBase or QuickTimeMovieHeaderDirectory) continue;
+            if (d is ExifIfd0Directory && d.TryGetInt32(ExifDirectoryBase.TagOrientation, out var v))
+                o = v;
+            if (d is ExifDirectoryBase or QuickTimeMovieHeaderDirectory)
+                continue;
             int dw = 0, dh = 0;
             foreach (var t in d.Tags)
             {
-                if (t.Name is "Image Width" or "Width") d.TryGetInt32(t.Type, out dw);
-                else if (t.Name is "Image Height" or "Height") d.TryGetInt32(t.Type, out dh);
+                if (t.Name is "Image Width" or "Width")
+                    d.TryGetInt32(t.Type, out dw);
+                else if (t.Name is "Image Height" or "Height")
+                    d.TryGetInt32(t.Type, out dh);
             }
-            if ((long)dw * dh > (long)w * h) (w, h) = (dw, dh);
+            if ((long)dw * dh > (long)w * h)
+                (w, h) = (dw, dh);
         }
         // HEIC/AVIF report the size before their own rotation box; the thumbnail corrects it later.
         return o is >= 5 and <= 8 ? (h, w) : (w, h);
@@ -112,18 +132,24 @@ public static partial class MetaReader
         var sub = dirs.OfType<ExifSubIfdDirectory>().Where(d => d.TagCount > 3).FirstOrDefault();
         var make = ifd0?.GetDescription(ExifDirectoryBase.TagMake)?.Trim();
         var model = ifd0?.GetDescription(ExifDirectoryBase.TagModel)?.Trim();
-        if (model != null) r.Add((Tr("Camera"), make != null && !model.StartsWith(make, StringComparison.OrdinalIgnoreCase) ? $"{make} {model}" : model));
+        if (model != null)
+            r.Add((Tr("Camera"), make != null && !model.StartsWith(make, StringComparison.OrdinalIgnoreCase) ? $"{make} {model}" : model));
         if (sub != null)
         {
             var lens = sub.GetDescription(ExifDirectoryBase.TagLensModel);
-            if (!string.IsNullOrWhiteSpace(lens)) r.Add((Tr("Lens"), lens));
+            if (!string.IsNullOrWhiteSpace(lens))
+                r.Add((Tr("Lens"), lens));
             var shot = new List<string>();
-            if (sub.TryGetRational(ExifDirectoryBase.TagFNumber, out var f)) shot.Add($"ƒ/{f.ToDouble():0.#}");
+            if (sub.TryGetRational(ExifDirectoryBase.TagFNumber, out var f))
+                shot.Add($"ƒ/{f.ToDouble():0.#}");
             if (sub.TryGetRational(ExifDirectoryBase.TagExposureTime, out var e) && e.ToDouble() > 0)
                 shot.Add(e.ToDouble() < 0.4 ? $"1/{1 / e.ToDouble():0} {Tr("s")}" : $"{e.ToDouble():0.#} {Tr("s")}");
-            if (sub.TryGetRational(ExifDirectoryBase.TagFocalLength, out var fl)) shot.Add($"{fl.ToDouble():0.#} {Tr("mm")}");
-            if (sub.TryGetInt32(ExifDirectoryBase.TagIsoEquivalent, out var iso)) shot.Add($"ISO {iso}");
-            if (shot.Count > 0) r.Add((Tr("Exposure"), string.Join("  ·  ", shot)));
+            if (sub.TryGetRational(ExifDirectoryBase.TagFocalLength, out var fl))
+                shot.Add($"{fl.ToDouble():0.#} {Tr("mm")}");
+            if (sub.TryGetInt32(ExifDirectoryBase.TagIsoEquivalent, out var iso))
+                shot.Add($"ISO {iso}");
+            if (shot.Count > 0)
+                r.Add((Tr("Exposure"), string.Join("  ·  ", shot)));
         }
         var gps = dirs.OfType<GpsDirectory>().FirstOrDefault();
         if (gps != null && gps.TryGetGeoLocation(out var g) && !g.IsZero)

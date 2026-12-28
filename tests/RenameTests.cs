@@ -21,8 +21,11 @@ public class RenameTests : Files
     (string, string) To(string from, string to) => (At(from), At(to));
 
     [Theory]
-    [InlineData("$Y$M$D_$H$N$S", "20250920_193800.JPG")] [InlineData("$y-$m-$d $h.$n.$s", "2025-09-20 19.38.00.JPG")]
-    [InlineData("*_###", "DSC_001_007.JPG")] [InlineData("Image#####", "Image00007.JPG")] [InlineData("#", "7.JPG")]
+    [InlineData("$Y$M$D_$H$N$S", "20250920_193800.JPG")]
+    [InlineData("$y-$m-$d $h.$n.$s", "2025-09-20 19.38.00.JPG")]
+    [InlineData("*_###", "DSC_001_007.JPG")]
+    [InlineData("Image#####", "Image00007.JPG")]
+    [InlineData("#", "7.JPG")]
     [InlineData("$X 100% $", "$X 100% $.JPG")]
     public void Template(string template, string name) => Assert.Equal([name], Plan(template, [Item("DSC_001.JPG", Shot)], 7));
 
@@ -36,7 +39,12 @@ public class RenameTests : Files
     }
 
     [Theory]
-    [InlineData("$Y$M$D", true)] [InlineData("*", true)] [InlineData("a:b", false)] [InlineData("a?", false)] [InlineData(@"a\b", false)] [InlineData("a/b", false)]
+    [InlineData("$Y$M$D", true)]
+    [InlineData("*", true)]
+    [InlineData("a:b", false)]
+    [InlineData("a?", false)]
+    [InlineData(@"a\b", false)]
+    [InlineData("a/b", false)]
     public void CharactersThatAreNotAllowed(string template, bool ok) => Assert.Equal(ok, BatchRename.Allowed(template));
 
     [Fact]
@@ -94,7 +102,8 @@ public class RenameTests : Files
     {
         Put("a.jpg", "b.jpg");
         var (done, failed) = BatchRename.Run([To("a.jpg", "b.jpg")]);
-        Assert.Empty(done); Assert.Equal(At("a.jpg"), Assert.Single(failed).path);
+        Assert.Empty(done);
+        Assert.Equal(At("a.jpg"), Assert.Single(failed).path);
         Assert.Equal(["a.jpg=a.jpg", "b.jpg=b.jpg"], There);
     }
 
@@ -104,7 +113,8 @@ public class RenameTests : Files
         Put("1.jpg", "2.jpg", "3.jpg", "a.jpg", "b.jpg", "c.jpg", "x.jpg", "y.jpg", "Case.JPG");
         (string, string)[] names = [To("1.jpg", "2.jpg"), To("2.jpg", "3.jpg"), To("3.jpg", "4.jpg"), To("a.jpg", "b.jpg"), To("b.jpg", "c.jpg"), To("c.jpg", "a.jpg"), To("x.jpg", "y.jpg"), To("y.jpg", "x.jpg"), To("Case.JPG", "case.jpg")];
         var (done, failed) = BatchRename.Run(names);
-        Assert.Empty(failed); Assert.Equal(9, done.Count);
+        Assert.Empty(failed);
+        Assert.Equal(9, done.Count);
         Assert.Equal(["2.jpg=1.jpg", "3.jpg=2.jpg", "4.jpg=3.jpg", "a.jpg=c.jpg", "b.jpg=a.jpg", "c.jpg=b.jpg", "case.jpg=Case.JPG", "x.jpg=y.jpg", "y.jpg=x.jpg"], There);
 
         // And everything back
@@ -140,7 +150,8 @@ public class RenameTests : Files
     public void HeartsOfManyFiles()
     {
         var s = new Settings();
-        foreach (var n in new[] { "a", "b", "other" }) s.Favorites.Add(At(n));
+        foreach (var n in new[] { "a", "b", "other" })
+            s.Favorites.Add(At(n));
         Assert.True(s.MoveFavorites(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [At("A")] = At("b"), [At("b")] = At("c"), [At("d")] = At("e") }));
         Assert.Equal([At("b"), At("c"), At("other")], s.Favorites.Order());
         Assert.False(s.MoveFavorites(new Dictionary<string, string> { [At("none")] = At("x") }));
@@ -156,7 +167,9 @@ public class RenamedInTheCache : Files
         MediaItem Item(string name, int size) => new() { Path = At(name), Size = size, Modified = new(2024, 1, 2, 3, 4, 5), Width = size, Height = 30, Taken = new(2020, 5, 6), Read = true };
         MediaItem a = Item("a.jpg", 5), b = Item("b.jpg", 6), b1 = a.At(At("b.jpg")), a1 = b.At(At("a.jpg"));
         Cache.PutMeta([a, b]);
-        Cache.PutThumb(ThumbService.Key(a, false), new([1], 10, 20, 0)); Cache.PutThumb(ThumbService.Key(a, true), new([2], 10, 20, 0)); Cache.PutThumb(ThumbService.Key(b, false), new([3], 10, 20, 0));
+        Cache.PutThumb(ThumbService.Key(a, false), new([1], 10, 20, 0));
+        Cache.PutThumb(ThumbService.Key(a, true), new([2], 10, 20, 0));
+        Cache.PutThumb(ThumbService.Key(b, false), new([3], 10, 20, 0));
         Cache.Renamed([(a, b1), (b, a1)]);
         Assert.Equal([1], Cache.GetThumb(ThumbService.Key(b1, false))!.Data);
         Assert.Equal([2], Cache.GetThumb(ThumbService.Key(b1, true))!.Data);

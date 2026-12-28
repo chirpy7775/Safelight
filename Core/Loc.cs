@@ -15,7 +15,9 @@ public static class Loc
         Culture = CultureInfo.GetCultureInfo(_ru ? "ru-RU" : "en-GB");
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = Culture;
         // The menus built into the controls, such as copy and paste in text boxes.
-        try { Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = _ru ? "ru-RU" : "en-US"; } catch { }
+        try
+        { Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = _ru ? "ru-RU" : "en-US"; }
+        catch { }
     }
 
     public static string Tr(string en) => _ru && Russian.TryGetValue(en, out var s) ? s : en;

@@ -28,8 +28,12 @@ public static partial class VideoCrash
     {
         lock (Gate)
         {
-            if (path != null) Now[who] = path; else if (!Now.Remove(who)) return;
-            if (_waits) return;
+            if (path != null)
+                Now[who] = path;
+            else if (!Now.Remove(who))
+                return;
+            if (_waits)
+                return;
             _waits = true;
             _written = _written.ContinueWith(_ => Write(), TaskScheduler.Default);
         }
@@ -38,8 +42,10 @@ public static partial class VideoCrash
     static void Write()
     {
         string[] lines;
-        lock (Gate) { _waits = false; lines = [.. Now.Values]; }
-        try { if (lines.Length > 0) File.WriteAllLines(Note, [$"{Environment.ProcessId}", .. lines]); else File.Delete(Note); }
+        lock (Gate)
+        { _waits = false; lines = [.. Now.Values]; }
+        try
+        { if (lines.Length > 0) File.WriteAllLines(Note, [$"{Environment.ProcessId}", .. lines]); else File.Delete(Note); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
@@ -51,11 +57,14 @@ public static partial class VideoCrash
     {
         try
         {
-            if (!File.Exists(Note)) return;
+            if (!File.Exists(Note))
+                return;
             var (then, lines) = (File.GetLastWriteTimeUtc(Note), File.ReadAllLines(Note));
-            if (lines.Length < 2 || !int.TryParse(lines[0], out var pid)) return;
+            if (lines.Length < 2 || !int.TryParse(lines[0], out var pid))
+                return;
             // After a crash it may take a moment to go
-            try { using var p = Process.GetProcessById(pid); if (p.ProcessName == Path.GetFileNameWithoutExtension(Paths.Exe) && !p.WaitForExit(2000)) return; }
+            try
+            { using var p = Process.GetProcessById(pid); if (p.ProcessName == Path.GetFileNameWithoutExtension(Paths.Exe) && !p.WaitForExit(2000)) return; }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException) { }   // it has gone
             catch (System.ComponentModel.Win32Exception) { return; }   // it runs as administrator
             File.Delete(Note);
@@ -68,7 +77,8 @@ public static partial class VideoCrash
     /// <summary>On the thread of the interface, as everything that saves the settings.</summary>
     public static async void Finish()
     {
-        if (_asked == null) return;
+        if (_asked == null)
+            return;
         try
         {
             if (await _asked is { } what)
@@ -86,13 +96,15 @@ public static partial class VideoCrash
     {
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            if (attempt > 0) Thread.Sleep(3000);   // Windows writes it down some seconds after the crash
+            if (attempt > 0)
+                Thread.Sleep(3000);   // Windows writes it down some seconds after the crash
             var age = (long)(DateTime.UtcNow - then).TotalMilliseconds + 5000;
             using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "wevtutil.exe"),
                 ["qe", "Application", $"/q:*[System[Provider[@Name='Application Error'] and EventID=1000 and TimeCreated[timediff(@SystemTime) <= {age}]]]", "/f:xml", "/rd:true", "/c:20", "/uni:true"])
-                { RedirectStandardOutput = true, StandardOutputEncoding = Encoding.Unicode, CreateNoWindow = true })!;
+            { RedirectStandardOutput = true, StandardOutputEncoding = Encoding.Unicode, CreateNoWindow = true })!;
             var text = p.StandardOutput.ReadToEnd();
-            if (Find(text, pid, Paths.Exe) is { } what) return what;
+            if (Find(text, pid, Paths.Exe) is { } what)
+                return what;
         }
         return null;
     }
@@ -104,9 +116,11 @@ public static partial class VideoCrash
         {
             // The program, its version and time, the module, its version and time, the code, the place, the process, its start, the paths of both
             var d = Data().Matches(e).Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).ToList();
-            if (d.Count < 12 || !string.Equals(d[10], exe, StringComparison.OrdinalIgnoreCase)) continue;
+            if (d.Count < 12 || !string.Equals(d[10], exe, StringComparison.OrdinalIgnoreCase))
+                continue;
             var id = d[8].StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? d[8][2..] : d[8];
-            if (int.TryParse(id, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var n) && n == pid) return $"{d[3]} {d[4]}, {d[6]} at {d[7]}, Safelight {d[1]}";
+            if (int.TryParse(id, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var n) && n == pid)
+                return $"{d[3]} {d[4]}, {d[6]} at {d[7]}, Safelight {d[1]}";
         }
         return null;
     }

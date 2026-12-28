@@ -22,7 +22,8 @@ public static class Paths
         lock (LogLock)
             try
             {
-                if (new FileInfo(Log) is { Exists: true, Length: > 1 << 20 }) File.Move(Log, System.IO.Path.ChangeExtension(Log, "old.log"), true);
+                if (new FileInfo(Log) is { Exists: true, Length: > 1 << 20 })
+                    File.Move(Log, System.IO.Path.ChangeExtension(Log, "old.log"), true);
                 File.AppendAllText(Log, $"{DateTime.Now:s} [{where}] {what}\r\n");
             }
             catch { }
@@ -34,7 +35,10 @@ public static class Paths
         try
         {
             foreach (var f in new DirectoryInfo(Temp).EnumerateFiles())
-                if (f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1)) try { f.Delete(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                if (f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1))
+                    try
+                    { f.Delete(); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

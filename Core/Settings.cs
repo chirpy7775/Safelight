@@ -70,9 +70,11 @@ public sealed class Settings
         var there = File.Exists(file);
         var s = there ? Read(file) : null;
         var unread = there && s == null;
-        if (s == null && File.Exists(Beside(file, "backup"))) s = Read(Beside(file, "backup"));
+        if (s == null && File.Exists(Beside(file, "backup")))
+            s = Read(Beside(file, "backup"));
         s ??= new Settings();
-        s._file = file; s._unread = unread;
+        s._file = file;
+        s._unread = unread;
         return s;
     }
 
@@ -104,11 +106,16 @@ public sealed class Settings
             for (var attempt = 0; ; attempt++)
                 try
                 {
-                    if (!kept && _unread) File.Move(_file, Beside(_file, "broken"), true);
-                    else if (!kept) File.Copy(_file, Beside(_file, "backup"), true);
+                    if (!kept && _unread)
+                        File.Move(_file, Beside(_file, "broken"), true);
+                    else if (!kept)
+                        File.Copy(_file, Beside(_file, "backup"), true);
                     kept = true;
                     // Who is reading the file does not let it be replaced, but mostly lets it be written. If that goes wrong, there is the copy
-                    if (attempt < 10) File.Move(tmp, _file, true); else { File.WriteAllBytes(_file, File.ReadAllBytes(tmp)); File.Delete(tmp); }
+                    if (attempt < 10)
+                        File.Move(tmp, _file, true);
+                    else
+                    { File.WriteAllBytes(_file, File.ReadAllBytes(tmp)); File.Delete(tmp); }
                     break;
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 15) { Thread.Sleep(50); }
@@ -122,7 +129,8 @@ public sealed class Settings
     {
         var inside = from.TrimEnd('\\') + "\\";
         var moved = Favorites.Where(p => string.Equals(p, from, StringComparison.OrdinalIgnoreCase) || p.StartsWith(inside, StringComparison.OrdinalIgnoreCase)).ToList();
-        foreach (var p in moved) { Favorites.Remove(p); Favorites.Add(to.TrimEnd('\\') + p[(inside.Length - 1)..]); }
+        foreach (var p in moved)
+        { Favorites.Remove(p); Favorites.Add(to.TrimEnd('\\') + p[(inside.Length - 1)..]); }
         return moved.Count > 0;
     }
 
@@ -130,8 +138,10 @@ public sealed class Settings
     public bool MoveFavorites(IReadOnlyDictionary<string, string> to)
     {
         var moved = Favorites.Where(to.ContainsKey).ToList();
-        foreach (var p in moved) Favorites.Remove(p);
-        foreach (var p in moved) Favorites.Add(to[p]);
+        foreach (var p in moved)
+            Favorites.Remove(p);
+        foreach (var p in moved)
+            Favorites.Add(to[p]);
         return moved.Count > 0;
     }
 }

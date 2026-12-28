@@ -33,7 +33,8 @@ public sealed partial class SideSplit : UserControl, ISide
     void Share(double folders)
     {
         S.SideFolders = folders = Math.Clamp(folders, 0.1, 0.9);
-        FoldersRow.Height = new(folders, GridUnitType.Star); FilesRow.Height = new(1 - folders, GridUnitType.Star);
+        FoldersRow.Height = new(folders, GridUnitType.Star);
+        FilesRow.Height = new(1 - folders, GridUnitType.Star);
     }
 
     string? _whole;

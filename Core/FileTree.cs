@@ -19,21 +19,30 @@ public sealed record Place(string Path, Func<string> Name, string Glyph)
             new(System.IO.Path.Combine(Special(Environment.SpecialFolder.UserProfile), "Downloads"), () => Tr("Downloads"), "\uE896"),
             new(Special(Environment.SpecialFolder.DesktopDirectory), () => Tr("Desktop"), "\uE8FC")
         ];
-        foreach (var d in DriveInfo.GetDrives()) l.Add(Drive(d));
+        foreach (var d in DriveInfo.GetDrives())
+            l.Add(Drive(d));
         l.RemoveAll(p => p.Path.Length == 0);
         return l;
     }
 
     public static Place Drive(DriveInfo d) => new(d.RootDirectory.FullName, () =>
     {
-        var label = ""; try { label = d.VolumeLabel; } catch { }
+        var label = "";
+        try
+        { label = d.VolumeLabel; }
+        catch { }
         return $"{(label.Length > 0 ? label : Tr("Drive"))} ({d.Name.TrimEnd('\\')})";
-    }, "\uEDA2") { Order = 100 + d.Name[0] };
+    }, "\uEDA2")
+    { Order = 100 + d.Name[0] };
 
     /// <summary>Does it answer? A drive that has just been connected may need a moment.</summary>
     public bool There(bool late)
     {
-        for (var i = late ? 10 : 1; ; Thread.Sleep(300)) if (Directory.Exists(Path)) return true; else if (--i == 0) return false;
+        for (var i = late ? 10 : 1; ; Thread.Sleep(300))
+        if (Directory.Exists(Path))
+            return true;
+        else if (--i == 0)
+            return false;
     }
 
     static string Norm(string p) => p.TrimEnd('\\') + "\\";
@@ -111,11 +120,15 @@ public sealed class FileTree
     {
         var (there, name, has) = await Task.Run(() => p.There(late) ? (true, p.Name(), FileScan.Has(p.Path)) : (false, "", default));
         _waiting.Remove(p.Path);
-        if (_closed || _roots.Any(r => Place.Same(r.Path, p.Path))) return;
-        if (there) _roots.Insert(_roots.Count(r => r.Order < order), new TreeFolder(p.Path, name, p.Glyph, null, order) { Has = has });
+        if (_closed || _roots.Any(r => Place.Same(r.Path, p.Path)))
+            return;
+        if (there)
+            _roots.Insert(_roots.Count(r => r.Order < order), new TreeFolder(p.Path, name, p.Glyph, null, order) { Has = has });
         // The nearest place is the best one, but the choice of the user is not to be changed
-        if (_dir != null && !_chosen && Place.Inside(_dir, p.Path)) { _at = null; await Show(_dir, _file); }
-        else if (there) Rebuild(false);
+        if (_dir != null && !_chosen && Place.Inside(_dir, p.Path))
+        { _at = null; await Show(_dir, _file); }
+        else if (there)
+            Rebuild(false);
     }
 
     /// <summary>A drive has been connected or removed.</summary>
@@ -125,10 +138,12 @@ public sealed class FileTree
         if (_roots.Find(r => Place.Same(r.Path, p.Path)) is { } old)
         {
             _roots.Remove(old);
-            if (_at != null && Root(_at) == old) { _ask++; (_at, _chosen) = (null, false); }
+            if (_at != null && Root(_at) == old)
+            { _ask++; (_at, _chosen) = (null, false); }
             Rebuild(false);
         }
-        if (!there) return Task.CompletedTask;
+        if (!there)
+            return Task.CompletedTask;
         _waiting.Add(p.Path);
         return Ask(p, p.Order, true);
     }
@@ -137,7 +152,8 @@ public sealed class FileTree
     {
         var there = Directory.Exists(dir);
         List<(string, string, (bool, bool))> folders = [];
-        try { folders = [.. FileScan.Folders(dir).AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(x => (x.Path, x.Name, FileScan.Has(x.Path)))]; }
+        try
+        { folders = [.. FileScan.Folders(dir).AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(x => (x.Path, x.Name, FileScan.Has(x.Path)))]; }
         catch (Exception e) { Paths.LogError(dir, e); }
         var (files, sort) = given ?? Library.Folder(dir);
         return new(there, folders, files, sort);
@@ -147,19 +163,26 @@ public sealed class FileTree
     {
         var n = ++f.Asked;
         var c = await look;
-        if (n != f.Asked || _closed) return;   // it is being read anew already
+        if (n != f.Asked || _closed)
+            return;   // it is being read anew already
         var needed = _dir != null && Place.Inside(_dir, f.Path);
-        if (!c.There && f.Parent is { } p && !needed) { p.Folders = [.. p.Folders.Where(x => x != f)]; return; }
+        if (!c.There && f.Parent is { } p && !needed)
+        { p.Folders = [.. p.Folders.Where(x => x != f)]; return; }
         var old = f.Folders.ToDictionary(x => x.Name, StringComparer.Ordinal);
         var now = new List<TreeFolder>(c.Folders.Count);
         foreach (var (path, name, has) in c.Folders)
         {
-            if (!old.Remove(name, out var x)) x = new(path, name, "\uE8B7", f);
-            x.Has = has; now.Add(x);
+            if (!old.Remove(name, out var x))
+                x = new(path, name, "\uE8B7", f);
+            x.Has = has;
+            now.Add(x);
         }
         // A hidden folder is not listed, but when the current file is in it, it has to be there
-        if (needed) foreach (var x in old.Values.Where(x => Place.Inside(_dir!, x.Path))) Put(now, x);
-        f.Folders = now; f.Known = true;
+        if (needed)
+        foreach (var x in old.Values.Where(x => Place.Inside(_dir!, x.Path)))
+            Put(now, x);
+        f.Folders = now;
+        f.Known = true;
         Take(f, c.Files, c.Sort);
     }
 
@@ -172,7 +195,8 @@ public sealed class FileTree
         List<MediaItem> now = [.. files];
         MediaItem.Keep(now, f.Files.Select(x => x.Item));
         f.Has = (f.Folders.Count > 0, now.Count > 0);
-        if (now.SequenceEqual(f.Files.Select(x => x.Item))) return false;
+        if (now.SequenceEqual(f.Files.Select(x => x.Item)))
+            return false;
         f.Files = [.. now.Select(m => new TreeFile(m, f))];
         return true;
     }
@@ -180,7 +204,8 @@ public sealed class FileTree
     IEnumerable<TreeFolder> All()
     {
         var next = new Stack<TreeFolder>(_roots);
-        while (next.TryPop(out var f)) { yield return f; foreach (var x in f.Folders) next.Push(x); }
+        while (next.TryPop(out var f))
+        { yield return f; foreach (var x in f.Folders) next.Push(x); }
     }
 
     /// <summary>The same folder can be there twice: Pictures are also on the drive C.</summary>
@@ -190,17 +215,23 @@ public sealed class FileTree
 
     void Rebuild(bool point)
     {
-        if (_closed) return;
+        if (_closed)
+            return;
         var rows = new List<object>();
         void Add(TreeFolder f)
         {
             rows.Add(f);
-            if (!f.IsOpen) return;
-            foreach (var x in f.Folders) Add(x);
-            if (!_onlyFolders) rows.AddRange(f.Files);
+            if (!f.IsOpen)
+                return;
+            foreach (var x in f.Folders)
+                Add(x);
+            if (!_onlyFolders)
+                rows.AddRange(f.Files);
         }
-        foreach (var r in _roots) Add(r);
-        if (!rows.SequenceEqual(Rows)) Rows = rows;   // the same lines stay on the screen
+        foreach (var r in _roots)
+            Add(r);
+        if (!rows.SequenceEqual(Rows))
+            Rows = rows;   // the same lines stay on the screen
         Mark();
         Changed?.Invoke(point);
     }
@@ -208,15 +239,23 @@ public sealed class FileTree
     void Mark()
     {
         Marked = -1;
-        if (_at == null) return;
+        if (_at == null)
+            return;
         var f = _at;
-        for (var p = f.Parent; p != null; p = p.Parent) if (!p.IsOpen) f = p;
+        for (var p = f.Parent; p != null; p = p.Parent)
+        if (!p.IsOpen)
+            f = p;
         var row = -1;
-        for (var i = 0; i < Rows.Count && row < 0; i++) if (Rows[i] == f) row = i;
+        for (var i = 0; i < Rows.Count && row < 0; i++)
+        if (Rows[i] == f)
+            row = i;
         Marked = row;
-        if (row < 0 || f != _at || !f.IsOpen || _file == null || _onlyFolders) return;
+        if (row < 0 || f != _at || !f.IsOpen || _file == null || _onlyFolders)
+            return;
         // The files are behind all that is in the subfolders
-        for (var i = row + 1; i < Rows.Count; i++) if (Rows[i] is TreeFile t && t.In == f && Eq(t.Item.Path, _file)) { Marked = i; return; }
+        for (var i = row + 1; i < Rows.Count; i++)
+        if (Rows[i] is TreeFile t && t.In == f && Eq(t.Item.Path, _file))
+        { Marked = i; return; }
     }
 
     /// <summary>What the user has opened stays open.</summary>
@@ -228,10 +267,14 @@ public sealed class FileTree
     public void SetFiles(string? dir, List<MediaItem> files, (SortBy, bool) sort)
     {
         _given = dir == null ? null : (dir, files, sort);
-        if (dir == null) return;
+        if (dir == null)
+            return;
         var other = false;
-        foreach (var f in Of(dir)) if (f.Known) other |= Take(f, files, sort);
-        if (other) Rebuild(false);
+        foreach (var f in Of(dir))
+        if (f.Known)
+            other |= Take(f, files, sort);
+        if (other)
+            Rebuild(false);
     }
 
     /// <summary>With a folder: where only folders are shown, the mark stays on it. Otherwise it is where the current file is.</summary>
@@ -239,14 +282,17 @@ public sealed class FileTree
     {
         Whole = folder;
         Changed?.Invoke(false);
-        if (folder != null && _onlyFolders) await Show(folder, _file);
+        if (folder != null && _onlyFolders)
+            await Show(folder, _file);
     }
 
     /// <summary>Another file of the same folder. For a different folder nothing happens until <see cref="Show"/>.</summary>
     public void Point(string? file)
     {
-        if (_onlyFolders) { _file = file; return; }
-        if (_at == null || Eq(file, _file) || file != null && !Place.Same(_at.Path, Path.GetDirectoryName(file)!)) return;
+        if (_onlyFolders)
+        { _file = file; return; }
+        if (_at == null || Eq(file, _file) || file != null && !Place.Same(_at.Path, Path.GetDirectoryName(file)!))
+            return;
         _file = file;
         Mark();
         Changed?.Invoke(true);
@@ -255,13 +301,18 @@ public sealed class FileTree
     /// <summary>Opens the way to the folder and marks the file in it.</summary>
     public async Task Show(string dir, string? file)
     {
-        if (_onlyFolders && Whole != null) dir = Whole;
-        _dir = dir; _file = file;
+        if (_onlyFolders && Whole != null)
+            dir = Whole;
+        _dir = dir;
+        _file = file;
         if (_at != null && Place.Same(_at.Path, dir))   // the user may have closed it, and then it stays so
         {
-            if (_onlyFolders) return;
-            Mark(); Changed?.Invoke(true);
-            if (_at.Known && file != null && !_at.Files.Any(x => Eq(x.Item.Path, file))) { await Fill(_at, Task.Run(() => Look(dir))); Rebuild(true); }
+            if (_onlyFolders)
+                return;
+            Mark();
+            Changed?.Invoke(true);
+            if (_at.Known && file != null && !_at.Files.Any(x => Eq(x.Item.Path, file)))
+            { await Fill(_at, Task.Run(() => Look(dir))); Rebuild(true); }
             return;
         }
         var ticket = ++_ask;
@@ -270,7 +321,8 @@ public sealed class FileTree
         var root = stay ? Root(_at!) : _roots.Where(x => Place.Inside(dir, x.Path)).MaxBy(x => x.Path.Length);
         if (root == null)
         {
-            if (_waiting.Any(p => Place.Inside(dir, p))) return;   // comes back when the place has answered
+            if (_waiting.Any(p => Place.Inside(dir, p)))
+                return;   // comes back when the place has answered
             // A network folder without a letter, or a drive that has just been plugged in
             var top = Path.GetPathRoot(dir) is { Length: > 0 } x ? x : dir;
             _roots.Add(root = new(top, top.TrimEnd('\\'), "\uEDA2", null, int.MaxValue) { Has = (true, false) });
@@ -281,7 +333,8 @@ public sealed class FileTree
         {
             var (p, given) = (d, _given is { } g && Place.Same(g.dir, d) ? (g.files, g.sort) : ((List<MediaItem>, (SortBy, bool))?)null);
             looks[Key(d)] = Task.Run(() => Look(p, given));
-            if (Place.Same(d, root.Path) || Path.GetDirectoryName(d) == null) break;
+            if (Place.Same(d, root.Path) || Path.GetDirectoryName(d) == null)
+                break;
         }
         static string Key(string d) => d.TrimEnd('\\');
         List<TreeFolder> way = [root];
@@ -290,13 +343,19 @@ public sealed class FileTree
             var last = Place.Same(f.Path, dir);
             var fill = !f.Known || last ? Fill(f, looks[Key(f.Path)]) : Task.CompletedTask;
             await fill;
-            if (ticket != _ask || _closed) return;
-            if (last) break;
+            if (ticket != _ask || _closed)
+                return;
+            if (last)
+                break;
             f = f.Folders.FirstOrDefault(x => Place.Inside(dir, x.Path)) ?? Missing(f, dir);
         }
-        foreach (var f in All().Where(f => f.Passing && !way.Contains(f)).ToList()) f.IsOpen = f.Passing = false;
-        foreach (var f in way) if (!f.IsOpen && !(_onlyFolders && f == way[^1])) f.IsOpen = f.Passing = true;
-        _at = way[^1]; _chosen = stay;
+        foreach (var f in All().Where(f => f.Passing && !way.Contains(f)).ToList())
+            f.IsOpen = f.Passing = false;
+        foreach (var f in way)
+        if (!f.IsOpen && !(_onlyFolders && f == way[^1]))
+            f.IsOpen = f.Passing = true;
+        _at = way[^1];
+        _chosen = stay;
         Rebuild(true);
     }
 
@@ -308,7 +367,9 @@ public sealed class FileTree
         var end = dir.IndexOf('\\', start);
         var path = end < 0 ? dir : dir[..end];
         var x = new TreeFolder(path, path[start..], "\uE8B7", f) { Has = (true, false) };
-        List<TreeFolder> l = [.. f.Folders]; Put(l, x); f.Folders = l;
+        List<TreeFolder> l = [.. f.Folders];
+        Put(l, x);
+        f.Folders = l;
         return x;
     }
 
@@ -318,33 +379,43 @@ public sealed class FileTree
         var other = false;
         foreach (var f in Of(Path.GetDirectoryName(path)!))
         {
-            if (!f.Files.Any(x => Eq(x.Item.Path, path))) continue;
+            if (!f.Files.Any(x => Eq(x.Item.Path, path)))
+                continue;
             f.Files = [.. f.Files.Where(x => !Eq(x.Item.Path, path))];
-            f.Has = (f.Folders.Count > 0, f.Files.Count > 0); other = true;
+            f.Has = (f.Folders.Count > 0, f.Files.Count > 0);
+            other = true;
         }
-        if (other) Rebuild(false);
+        if (other)
+            Rebuild(false);
     }
 
     /// <param name="now">The files under their new names, by the old paths.</param>
     public void Renamed(IReadOnlyDictionary<string, MediaItem> now)
     {
-        if (_file != null && now.TryGetValue(_file, out var m)) _file = m.Path;
+        if (_file != null && now.TryGetValue(_file, out var m))
+            _file = m.Path;
         var other = false;
         foreach (var f in All().ToList())
         {
-            if (!f.Files.Any(x => now.ContainsKey(x.Item.Path))) continue;
+            if (!f.Files.Any(x => now.ContainsKey(x.Item.Path)))
+                continue;
             List<MediaItem> l = [.. f.Files.Select(x => now.GetValueOrDefault(x.Item.Path, x.Item))];
-            if (f.Sort.by is SortBy.Name or SortBy.Type) FileScan.Sort(l, f.Sort.by, f.Sort.desc);
-            f.Files = [.. l.Select(x => new TreeFile(x, f))]; other = true;
+            if (f.Sort.by is SortBy.Name or SortBy.Type)
+                FileScan.Sort(l, f.Sort.by, f.Sort.desc);
+            f.Files = [.. l.Select(x => new TreeFile(x, f))];
+            other = true;
         }
-        if (other) Rebuild(true);
+        if (other)
+            Rebuild(true);
     }
 
     /// <summary>The picture has been turned: the thumbnail is another one.</summary>
     public void Touch(MediaItem m)
     {
         foreach (var f in Of(Path.GetDirectoryName(m.Path)!))
-            foreach (var x in f.Files) if (x.Item != m && Eq(x.Item.Path, m.Path)) (x.Item.Size, x.Item.Modified, x.Item.Width, x.Item.Height) = (m.Size, m.Modified, m.Width, m.Height);
+            foreach (var x in f.Files)
+            if (x.Item != m && Eq(x.Item.Path, m.Path))
+                (x.Item.Size, x.Item.Modified, x.Item.Width, x.Item.Height) = (m.Size, m.Modified, m.Width, m.Height);
     }
 
     // ---- the user ----
@@ -352,23 +423,32 @@ public sealed class FileTree
     /// <summary>A click on the arrow: what is open in the viewer stays there.</summary>
     public async Task Toggle(TreeFolder f)
     {
-        f.IsOpen = !f.IsOpen; f.Passing = false;
-        if (f.IsOpen) Settle(f);
+        f.IsOpen = !f.IsOpen;
+        f.Passing = false;
+        if (f.IsOpen)
+            Settle(f);
         Rebuild(false);
-        if (!f.IsOpen) return;
+        if (!f.IsOpen)
+            return;
         await Fill(f, Task.Run(() => Look(f.Path)));
         Rebuild(false);
-        if (!_closed) Refreshed?.Invoke(f);
+        if (!_closed)
+            Refreshed?.Invoke(f);
     }
 
     /// <summary>A click on the name: this folder is to be shown in the viewer.</summary>
     /// <returns>Its files, or null when the folder was open in the viewer already and is only folded or unfolded.</returns>
     public Task<(List<MediaItem> files, (SortBy by, bool desc) sort)>? Choose(TreeFolder f)
     {
-        if ((Whole != null && !_onlyFolders ? Place.Same(f.Path, Whole) : _at == f) && (_file != null || f.IsOpen)) { _ = Toggle(f); return null; }
+        if ((Whole != null && !_onlyFolders ? Place.Same(f.Path, Whole) : _at == f) && (_file != null || f.IsOpen))
+        { _ = Toggle(f); return null; }
         _ask++;
-        _at = f; _dir = f.Path; _file = null; _chosen = true;
-        f.IsOpen = true; Settle(f);
+        _at = f;
+        _dir = f.Path;
+        _file = null;
+        _chosen = true;
+        f.IsOpen = true;
+        Settle(f);
         Rebuild(false);
         var look = Task.Run(() => Look(f.Path));
         return Files();
@@ -385,7 +465,10 @@ public sealed class FileTree
     public void Choose(TreeFile t)
     {
         _ask++;
-        _at = t.In; _dir = t.In.Path; _file = t.Item.Path; _chosen = true;
+        _at = t.In;
+        _dir = t.In.Path;
+        _file = t.Item.Path;
+        _chosen = true;
         Settle(t.In);
         Mark();
         Changed?.Invoke(false);

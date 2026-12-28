@@ -38,8 +38,12 @@ public static class Formats
     /// <summary>".ts" is also TypeScript: a transport stream starts with the 0x47 sync byte.</summary>
     public static bool LooksLikeMedia(string path, long size)
     {
-        if (size == 0) return false;
-        if (!path.EndsWith(".ts", StringComparison.OrdinalIgnoreCase)) return true;
-        try { using var f = File.OpenRead(path); return f.ReadByte() == 0x47; } catch { return false; }
+        if (size == 0)
+            return false;
+        if (!path.EndsWith(".ts", StringComparison.OrdinalIgnoreCase))
+            return true;
+        try
+        { using var f = File.OpenRead(path); return f.ReadByte() == 0x47; }
+        catch { return false; }
     }
 }

@@ -24,11 +24,13 @@ public static class Program
     static Task<MpvPlayer>? _player;
     public static async Task<MpvPlayer?> TakePlayer(string path)
     {
-        if (Interlocked.Exchange(ref _player, null) is not { } t) return null;
+        if (Interlocked.Exchange(ref _player, null) is not { } t)
+            return null;
         try
         {
             var p = await t;
-            if (string.Equals(PrefetchPath, path, StringComparison.OrdinalIgnoreCase)) return p;
+            if (string.Equals(PrefetchPath, path, StringComparison.OrdinalIgnoreCase))
+                return p;
             p.Dispose();
         }
         catch (Exception e) { Paths.LogError("mpv", e); }
@@ -47,11 +49,16 @@ public static class Program
     [STAThread]
     static int Main(string[] args)
     {
-        if (args is ["--previews"]) return Previews();
+        if (args is ["--previews"])
+            return Previews();
         var path = args.FirstOrDefault(a => a.Length > 0);
-        if (path != null) try { path = Path.GetFullPath(path); } catch { }
+        if (path != null)
+            try
+            { path = Path.GetFullPath(path); }
+            catch { }
         _mutex = new Mutex(true, "Local\\" + Id, out var first);
-        if (!first && HandOver(path ?? "")) return 0;
+        if (!first && HandOver(path ?? ""))
+            return 0;
         Listen();
 
         new Thread(ReadAhead) { IsBackground = true }.Start();
@@ -100,7 +107,8 @@ public static class Program
             try
             {
                 using var f = new FileStream(Path.Combine(Paths.App, n), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
-                while (f.Read(b) > 0) { }
+                while (f.Read(b) > 0)
+                { }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
@@ -119,13 +127,15 @@ public static class Program
             while (true)
             {
                 limit.Change(5000, Timeout.Infinite);
-                if (input.ReadAtLeast(ask, ask.Length, false) < ask.Length) return 0;
+                if (input.ReadAtLeast(ask, ask.Length, false) < ask.Length)
+                    return 0;
                 limit.Change(30000, Timeout.Infinite);
                 var side = Math.Clamp(BitConverter.ToInt32(ask, 4), 16, 2560);
                 var source = new RemoteFile(input, output, BitConverter.ToInt64(ask, 8));
                 var ext = Encoding.Unicode.GetString(ask, 16, 32).TrimEnd('\0');
                 DecodedImage? i = null;
-                try { i = BitConverter.ToInt32(ask) == 1 ? VideoPreview(source, ext, side) : PicturePreview(source, ext, side); }
+                try
+                { i = BitConverter.ToInt32(ask) == 1 ? VideoPreview(source, ext, side) : PicturePreview(source, ext, side); }
                 catch (Exception e) { Paths.LogError("preview " + ext, e); }
                 source.Finish(i);
             }
@@ -143,8 +153,10 @@ public static class Program
         for (var k = 0; k < b.Length; k += 4)
         {
             int a = b[k + 3];
-            if (a is 0 or 255) continue;
-            for (var c = k; c < k + 3; c++) b[c] = (byte)Math.Min(255, b[c] * 255 / a);
+            if (a is 0 or 255)
+                continue;
+            for (var c = k; c < k + 3; c++)
+                b[c] = (byte)Math.Min(255, b[c] * 255 / a);
         }
         return i;
     }
@@ -152,7 +164,8 @@ public static class Program
     static DecodedImage? VideoPreview(RemoteFile source, string ext, int side)
     {
         using var v = new VideoThumbnailer(exact: true);
-        if (v.Grab(source, ext, side) is not { } g) return null;
+        if (v.Grab(source, ext, side) is not { } g)
+            return null;
         var i = new DecodedImage(g.px, g.w, g.h, g.fw, g.fh);
         var k = (double)side / Math.Max(i.Width, i.Height);
         int w = Math.Max(1, (int)Math.Round(i.Width * k)), h = Math.Max(1, (int)Math.Round(i.Height * k));
@@ -175,13 +188,15 @@ public static class Program
         {
             lock (_lock)
             {
-                if (_done || Position >= length || to.Length == 0) return 0;
+                if (_done || Position >= length || to.Length == 0)
+                    return 0;
                 Ask(Position, to.Length);
                 output.Flush();
                 Span<byte> head = stackalloc byte[4];
                 input.ReadExactly(head);
                 var n = BitConverter.ToInt32(head);
-                if (n < 0 || n > to.Length) throw new IOException();
+                if (n < 0 || n > to.Length)
+                    throw new IOException();
                 input.ReadExactly(to[..n]);
                 Position += n;
                 return n;
@@ -193,7 +208,8 @@ public static class Program
             {
                 _done = true;
                 Ask(-1, i == null ? 0 : i.Width * i.Height * 4);
-                if (i != null) output.Write([.. BitConverter.GetBytes(i.Width), .. BitConverter.GetBytes(i.Height), .. i.Pixels.AsSpan(0, i.Width * i.Height * 4)]);
+                if (i != null)
+                    output.Write([.. BitConverter.GetBytes(i.Width), .. BitConverter.GetBytes(i.Height), .. i.Pixels.AsSpan(0, i.Width * i.Height * 4)]);
                 output.Flush();
             }
         }
@@ -214,10 +230,12 @@ public static class Program
     {
         for (var until = Environment.TickCount64 + 10000; Environment.TickCount64 < until;)
         {
-            try { if (Send(path)) return true; }
+            try
+            { if (Send(path)) return true; }
             catch (UnauthorizedAccessException) { return false; }   // that one runs as administrator
             catch (Exception e) when (e is IOException or TimeoutException) { }
-            try { if (_mutex!.WaitOne(100)) return false; }
+            try
+            { if (_mutex!.WaitOne(100)) return false; }
             catch (AbandonedMutexException) { return false; }   // it has just closed, and this one takes its place
         }
         return false;
@@ -242,7 +260,8 @@ public static class Program
         lock (Gate)
         {
             _open = open;
-            foreach (var p in _early!) open(p);
+            foreach (var p in _early!)
+                open(p);
             _early = null;
         }
     }
@@ -251,7 +270,8 @@ public static class Program
     {
         lock (Gate)
         {
-            if (_early == null) return _open!(path);
+            if (_early == null)
+                return _open!(path);
             _early.Add(path);
             return true;
         }

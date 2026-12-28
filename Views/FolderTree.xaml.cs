@@ -43,7 +43,8 @@ public sealed partial class FolderTree : UserControl
     /// <summary>Opens the way to a folder and selects it.</summary>
     public void Show(string path)
     {
-        if (_shown != null && Place.Same(_shown, path)) return;
+        if (_shown != null && Place.Same(_shown, path))
+            return;
         _shown = path;
         Select(path);
     }
@@ -51,17 +52,20 @@ public sealed partial class FolderTree : UserControl
     void BuildRoots()
     {
         var i = 0;
-        foreach (var p in Place.All()) _ = Add(p, Math.Max(i++, p.Order), false);
+        foreach (var p in Place.All())
+            _ = Add(p, Math.Max(i++, p.Order), false);
     }
 
     /// <summary>Each one appears when its drive has answered: a sleeping drive must not hold the others or the window.</summary>
     async Task Add(Place p, int order, bool late)
     {
         var (there, title, more) = await Task.Run(() => p.There(late) ? (true, p.Name(), FileScan.HasSubfolders(p.Path)) : (false, "", false));
-        if (!there || _closed || RootOf(p.Path) != null) return;
+        if (!there || _closed || RootOf(p.Path) != null)
+            return;
         var at = Tree.RootNodes.Count(n => ((FolderNode)n.Content).Order < order);
         Tree.RootNodes.Insert(at, new TreeViewNode { Content = new FolderNode(p.Path, title, p.Glyph, order), HasUnrealizedChildren = more });
-        if (_shown != null && Place.Inside(_shown, p.Path)) Select(_shown);
+        if (_shown != null && Place.Inside(_shown, p.Path))
+            Select(_shown);
     }
 
     TreeViewNode? RootOf(string path) => Tree.RootNodes.FirstOrDefault(n => Place.Same(((FolderNode)n.Content).Path, path));
@@ -70,7 +74,8 @@ public sealed partial class FolderTree : UserControl
     public Task DriveChanged(string path, bool there)
     {
         // Also the old one with the same letter: it can be another disk now
-        if (RootOf(path) is { } old) { _select++; Tree.RootNodes.Remove(old); }
+        if (RootOf(path) is { } old)
+        { _select++; Tree.RootNodes.Remove(old); }
         return there && Place.Drive(new(path)) is var p ? Add(p, p.Order, true) : Task.CompletedTask;
     }
 
@@ -78,19 +83,22 @@ public sealed partial class FolderTree : UserControl
     public Task CheckDrives()
     {
         var now = DriveInfo.GetDrives().Select(d => d.Name).ToList();
-        foreach (var n in Tree.RootNodes.Select(n => ((FolderNode)n.Content).Path).Where(p => p.Length == 3 && !now.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList()) _ = DriveChanged(n, false);
+        foreach (var n in Tree.RootNodes.Select(n => ((FolderNode)n.Content).Path).Where(p => p.Length == 3 && !now.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList())
+            _ = DriveChanged(n, false);
         return Task.WhenAll(now.Where(d => RootOf(d) == null).Select(d => Place.Drive(new(d))).Select(p => Add(p, p.Order, false)).ToList());
     }
 
     static Task Realize(TreeViewNode n)
     {
-        if (!n.HasUnrealizedChildren) return Task.CompletedTask;
+        if (!n.HasUnrealizedChildren)
+            return Task.CompletedTask;
         var f = (FolderNode)n.Content;
         return f.Filling ??= Fill();
         async Task Fill()
         {
             var inside = await Task.Run(() => FileScan.Folders(f.Path).AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(x => (x.Path, x.Name, More: FileScan.HasSubfolders(x.Path))).ToList());
-            foreach (var x in inside) n.Children.Add(new TreeViewNode { Content = new FolderNode(x.Path, x.Name, "\uE8B7"), HasUnrealizedChildren = x.More });
+            foreach (var x in inside)
+                n.Children.Add(new TreeViewNode { Content = new FolderNode(x.Path, x.Name, "\uE8B7"), HasUnrealizedChildren = x.More });
             n.HasUnrealizedChildren = false;
         }
     }
@@ -101,15 +109,18 @@ public sealed partial class FolderTree : UserControl
     /// <summary>Without subfolders the arrow cannot be seen, but it would still take the clicks that are meant for the folder.</summary>
     static void Arrow(TreeViewItem i)
     {
-        if (i.DataContext is TreeViewNode n && Inner<Grid>(i, "ExpandCollapseChevron") is { } a) a.IsHitTestVisible = n.HasChildren || n.HasUnrealizedChildren;
+        if (i.DataContext is TreeViewNode n && Inner<Grid>(i, "ExpandCollapseChevron") is { } a)
+            a.IsHitTestVisible = n.HasChildren || n.HasUnrealizedChildren;
     }
 
     void Tree_Expanding(TreeView s, TreeViewExpandingEventArgs e) => _ = Realize(e.Node);
 
     void Tree_ItemInvoked(TreeView s, TreeViewItemInvokedEventArgs e)
     {
-        if (e.InvokedItem is not TreeViewNode { Content: FolderNode f }) return;
-        _select++; _shown = f.Path;
+        if (e.InvokedItem is not TreeViewNode { Content: FolderNode f })
+            return;
+        _select++;
+        _shown = f.Path;
         Picked?.Invoke(f.Path);
     }
 
@@ -120,13 +131,16 @@ public sealed partial class FolderTree : UserControl
         while (node != null && !Place.Same(((FolderNode)node.Content).Path, path))
         {
             await Realize(node);
-            if (ticket != _select || _closed) return;
+            if (ticket != _select || _closed)
+                return;
             node.IsExpanded = true;
             var next = node.Children.FirstOrDefault(n => Place.Inside(path, ((FolderNode)n.Content).Path));
-            if (next == null) break;
+            if (next == null)
+                break;
             node = next;
         }
-        if (node == null) { Tree.SelectedNode = null; return; }
+        if (node == null)
+        { Tree.SelectedNode = null; return; }
         Tree.SelectedNode = node;
         _ = ScrollTree(node);
     }
@@ -137,8 +151,10 @@ public sealed partial class FolderTree : UserControl
         for (var i = 0; i < 20; i++)
         {
             await Task.Delay(60);
-            if (Tree.SelectedNode != node) return;
-            if (Inner<ListViewBase>(Tree) is not { ActualHeight: > 0 } l || !l.Items.Contains(node)) continue;
+            if (Tree.SelectedNode != node)
+                return;
+            if (Inner<ListViewBase>(Tree) is not { ActualHeight: > 0 } l || !l.Items.Contains(node))
+                continue;
             l.UpdateLayout();
             l.ScrollIntoView(node, ScrollIntoViewAlignment.Leading);
             return;
@@ -148,14 +164,16 @@ public sealed partial class FolderTree : UserControl
     /// <summary>The list inside the tree is there only after the first layout.</summary>
     void WheelInTree(object? s, object e)
     {
-        if (Inner<ListViewBase>(Tree) is not { ItemsPanelRoot: { } rows } l || Inner<ScrollViewer>(l) is not { } v) return;
+        if (Inner<ListViewBase>(Tree) is not { ItemsPanelRoot: { } rows } l || Inner<ScrollViewer>(l) is not { } v)
+            return;
         Tree.LayoutUpdated -= WheelInTree;
         var wheel = new Wheel(() => v.VerticalOffset, () => v.ScrollableHeight, y => v.ChangeView(null, y, null, true));
         rows.PointerWheelChanged += (_, a) => a.Handled = wheel.Turn(a.GetCurrentPoint(rows), v.ViewportHeight, 32);
         // The very first click of the wheel does not come here when the mouse has not moved yet. Without inertia it is not smooth either; only a finger needs that
         v.IsScrollInertiaEnabled = false;
         PointerEventHandler who = (_, a) => v.IsScrollInertiaEnabled = a.Pointer.PointerDeviceType == PointerDeviceType.Touch;
-        v.AddHandler(PointerEnteredEvent, who, true); v.AddHandler(PointerPressedEvent, who, true);
+        v.AddHandler(PointerEnteredEvent, who, true);
+        v.AddHandler(PointerPressedEvent, who, true);
     }
 
     static T? Inner<T>(DependencyObject o, string? name = null) where T : class
@@ -163,8 +181,10 @@ public sealed partial class FolderTree : UserControl
         for (int i = 0, n = VisualTreeHelper.GetChildrenCount(o); i < n; i++)
         {
             var c = VisualTreeHelper.GetChild(o, i);
-            if (c is T t && (name == null || c is FrameworkElement { Name: var x } && x == name)) return t;
-            if (Inner<T>(c, name) is { } l) return l;
+            if (c is T t && (name == null || c is FrameworkElement { Name: var x } && x == name))
+                return t;
+            if (Inner<T>(c, name) is { } l)
+                return l;
         }
         return null;
     }

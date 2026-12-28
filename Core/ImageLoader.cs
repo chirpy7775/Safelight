@@ -19,7 +19,9 @@ public static class ImageLoader
     public static void NeedMagick() => _ = MagickReady.Value;
     static readonly Lazy<bool> MagickReady = new(() =>
     {
-        try { Paths.Ensure(); MagickNET.SetTempDirectory(Paths.Temp); return true; } catch { return false; }
+        try
+        { Paths.Ensure(); MagickNET.SetTempDirectory(Paths.Temp); return true; }
+        catch { return false; }
     });
 
     /// <param name="box">Fit inside this square; 0 means full size.</param>
@@ -29,7 +31,8 @@ public static class ImageLoader
     public static DecodedImage Load(string path, int box = 0, CancellationToken ct = default, int cover = 0, Action<long>? room = null, byte[]? file = null)
     {
         ct.ThrowIfCancellationRequested();
-        if (Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" or ".jpe" or ".jfif" or ".webp") room = null;
+        if (Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" or ".jpe" or ".jfif" or ".webp")
+            room = null;
         double Fit(int w, int h)
         {
             room?.Invoke((long)w * h * 4);
@@ -37,14 +40,17 @@ public static class ImageLoader
             var k = Math.Min(1.0, (double)(box > 0 ? box : MaxTexture) / Math.Max(w, h));
             return cover > 0 ? Math.Min(k, (double)cover / Math.Min(w, h)) : k;
         }
-        if (LoadFast(path, file, Fit, ct) is { } fast) return fast;
+        if (LoadFast(path, file, Fit, ct) is { } fast)
+            return fast;
         if (room != null)
-            try { NeedMagick(); var i = new MagickImageInfo(path); room((long)i.Width * i.Height * 8); }   // its own copy and ours
+            try
+            { NeedMagick(); var i = new MagickImageInfo(path); room((long)i.Width * i.Height * 8); }   // its own copy and ours
             catch (MagickException) { }
         room = null;
         var d = LoadAny(path, file, box, ct);
         var k = Fit(d.Width, d.Height);
-        if (cover == 0 || k > 0.9) return d;
+        if (cover == 0 || k > 0.9)
+            return d;
         int w = Math.Max(1, (int)Math.Round(d.Width * k)), h = Math.Max(1, (int)Math.Round(d.Height * k));
         return d with { Pixels = Pixels.Resize(d.Pixels, d.Width, d.Height, w, h), Width = w, Height = h };
     }
@@ -53,15 +59,18 @@ public static class ImageLoader
     {
         var ext = Path.GetExtension(path).ToLowerInvariant();
         var webp = ext == ".webp";
-        if (!webp && (!Formats.IsWic(path) || ext == ".ico")) return null;
+        if (!webp && (!Formats.IsWic(path) || ext == ".ico"))
+            return null;
         byte[]? file = null;
         try
         {
-            if (data != null) return webp ? Webp.Load(data, fit, ct) : Wic.Load(data, fit, ct);
+            if (data != null)
+                return webp ? Webp.Load(data, fit, ct) : Wic.Load(data, fit, ct);
             int length;
             using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan))
             {
-                if (f.Length is 0 or > 256 << 20) return null;
+                if (f.Length is 0 or > 256 << 20)
+                    return null;
                 length = (int)f.Length;
                 file = System.Buffers.ArrayPool<byte>.Shared.Rent(length);
                 f.ReadExactly(file, 0, length);
@@ -75,9 +84,11 @@ public static class ImageLoader
 
     static DecodedImage LoadAny(string path, byte[]? file, int box, CancellationToken ct)
     {
-        if (Formats.IsRaw(path)) return LoadRaw(path, file, box, ct);
+        if (Formats.IsRaw(path))
+            return LoadRaw(path, file, box, ct);
         var wicFirst = Formats.IsWic(path);
-        try { return wicFirst ? LoadWic(path, file, box, ct) : LoadMagick(path, file, box, ct); }
+        try
+        { return wicFirst ? LoadWic(path, file, box, ct) : LoadMagick(path, file, box, ct); }
         catch (OperationCanceledException) { throw; }
         catch (FileNotFoundException) { throw; }
         catch
@@ -109,7 +120,8 @@ public static class ImageLoader
     public static IRandomAccessStream Open(string path)
     {
         var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
-        if (f.Length > 256 << 20) return f.AsRandomAccessStream();
+        if (f.Length > 256 << 20)
+            return f.AsRandomAccessStream();
         using (f)
         {
             var b = new byte[f.Length];
@@ -128,7 +140,8 @@ public static class ImageLoader
             for (uint i = 0; i < dec.FrameCount; i++)
             {
                 var f = Wait(dec.GetFrameAsync(i));
-                if (frame == null || f.PixelWidth > frame.PixelWidth) frame = f;
+                if (frame == null || f.PixelWidth > frame.PixelWidth)
+                    frame = f;
             }
         }
         frame ??= Wait(dec.GetFrameAsync(0));
@@ -140,8 +153,11 @@ public static class ImageLoader
         int sw = w, sh = h;
         if (k < 1)
         {
-            sw = Math.Max(1, (int)Math.Round(w * k)); sh = Math.Max(1, (int)Math.Round(h * k));
-            t.ScaledWidth = (uint)sw; t.ScaledHeight = (uint)sh; t.InterpolationMode = BitmapInterpolationMode.Fant;
+            sw = Math.Max(1, (int)Math.Round(w * k));
+            sh = Math.Max(1, (int)Math.Round(h * k));
+            t.ScaledWidth = (uint)sw;
+            t.ScaledHeight = (uint)sh;
+            t.InterpolationMode = BitmapInterpolationMode.Fant;
         }
         ct.ThrowIfCancellationRequested();
         var data = Wait(frame.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, t,
@@ -152,7 +168,8 @@ public static class ImageLoader
     static MagickReadSettings From(string path, byte[]? file, MagickReadSettings s)
     {
         // Some formats have no signature to tell them by
-        if (file != null && MagickFormatInfo.Create(path) is { } f) s.Format = f.Format;
+        if (file != null && MagickFormatInfo.Create(path) is { } f)
+            s.Format = f.Format;
         return s;
     }
 
@@ -161,28 +178,37 @@ public static class ImageLoader
         NeedMagick();
         var settings = From(path, file, new() { FrameIndex = 0, FrameCount = 1 });
         var ext = Path.GetExtension(path).ToLowerInvariant();
-        if (ext is ".svg" or ".svgz") { settings.BackgroundColor = MagickColors.Transparent; settings.Density = new Density(box is > 0 and < 1000 ? 96 : 288); }
+        if (ext is ".svg" or ".svgz")
+        { settings.BackgroundColor = MagickColors.Transparent; settings.Density = new Density(box is > 0 and < 1000 ? 96 : 288); }
         using var img = new MagickImage();
         img.Progress += (_, e) => { if (ct.IsCancellationRequested) e.Cancel = true; };
-        if (file != null) img.Read(file, settings); else img.Read(path, settings);
+        if (file != null)
+            img.Read(file, settings);
+        else
+            img.Read(path, settings);
         ct.ThrowIfCancellationRequested();
         return FromMagick(img, box, ct, ext is ".avif" or ".heic" or ".heif" or ".hif" ? HdrStill.Detect(path, file) : HdrStill.Transfer.Sdr);
     }
 
     static DecodedImage FromMagick(MagickImage img, int box, CancellationToken ct, HdrStill.Transfer hdr = HdrStill.Transfer.Sdr)
     {
-        if (hdr == HdrStill.Transfer.Sdr && Direct(img, box, ct) is { } d) return d;
+        if (hdr == HdrStill.Transfer.Sdr && Direct(img, box, ct) is { } d)
+            return d;
         img.AutoOrient();
         int fw = (int)img.Width, fh = (int)img.Height;
-        if (box > 0 && Math.Max(fw, fh) > box) img.Thumbnail(new MagickGeometry((uint)box, (uint)box));
-        else if (Math.Max(fw, fh) > MaxTexture) img.Resize(MaxTexture, MaxTexture);
+        if (box > 0 && Math.Max(fw, fh) > box)
+            img.Thumbnail(new MagickGeometry((uint)box, (uint)box));
+        else if (Math.Max(fw, fh) > MaxTexture)
+            img.Resize(MaxTexture, MaxTexture);
         ct.ThrowIfCancellationRequested();
         ToSrgb(img);
         ct.ThrowIfCancellationRequested();
         using var px = img.GetPixelsUnsafe();
         var bytes = px.ToByteArray(PixelMapping.BGRA) ?? throw new InvalidDataException("no pixels");
-        if (hdr != HdrStill.Transfer.Sdr) HdrStill.ToneMap(bytes, hdr);
-        if (img.HasAlpha) Premultiply(bytes);
+        if (hdr != HdrStill.Transfer.Sdr)
+            HdrStill.ToneMap(bytes, hdr);
+        if (img.HasAlpha)
+            Premultiply(bytes);
         return new(bytes, (int)img.Width, (int)img.Height, fw, fh);
     }
 
@@ -190,27 +216,34 @@ public static class ImageLoader
     static unsafe DecodedImage? Direct(MagickImage img, int box, CancellationToken ct)
     {
         int w = (int)img.Width, h = (int)img.Height, n = (int)img.ChannelCount;
-        if (img.ColorSpace != ColorSpace.sRGB || n != (img.HasAlpha ? 4 : 3) || (long)w * h > 100_000_000 || Math.Max(w, h) > MaxTexture) return null;
+        if (img.ColorSpace != ColorSpace.sRGB || n != (img.HasAlpha ? 4 : 3) || (long)w * h > 100_000_000 || Math.Max(w, h) > MaxTexture)
+            return null;
         ColourProfile? colours = null;
         if (img.GetColorProfile() is { } p)
         {
             colours = ColourProfile.Parse(p.ToByteArray(), out var ok);
-            if (!ok) return null;
+            if (!ok)
+                return null;
         }
         var turn = (int)img.Orientation;
         var px = Pixels.New(w * h * 4);
         using (var all = img.GetPixelsUnsafe())
         {
             var s = (byte*)all.GetAreaPointer(0, 0, (uint)w, (uint)h);
-            if (s == null) return null;
-            fixed (byte* d = px) Pixels.FromRgb(s, d, (long)w * h, n);
+            if (s == null)
+                return null;
+            fixed (byte* d = px)
+                Pixels.FromRgb(s, d, (long)w * h, n);
         }
         ct.ThrowIfCancellationRequested();
         var k = box > 0 ? Math.Min(1.0, (double)box / Math.Max(w, h)) : 1;
         int tw = Math.Max(1, (int)Math.Round(w * k)), th = Math.Max(1, (int)Math.Round(h * k));
-        if (n == 4) { colours?.Apply(px); Premultiply(px); }
-        if (k < 1) px = Pixels.Resize(px, w, h, tw, th);
-        if (n == 3) colours?.Apply(px);
+        if (n == 4)
+        { colours?.Apply(px); Premultiply(px); }
+        if (k < 1)
+            px = Pixels.Resize(px, w, h, tw, th);
+        if (n == 3)
+            colours?.Apply(px);
         return Pixels.Turn(new(px, tw, th, w, h), turn);
     }
 
@@ -221,10 +254,13 @@ public static class ImageLoader
             var p = img.GetColorProfile();
             if (p != null)
             {
-                if (p.Description?.Contains("sRGB", StringComparison.OrdinalIgnoreCase) != true) img.TransformColorSpace(ColorProfiles.SRGB);
+                if (p.Description?.Contains("sRGB", StringComparison.OrdinalIgnoreCase) != true)
+                    img.TransformColorSpace(ColorProfiles.SRGB);
             }
-            else if (img.ColorSpace == ColorSpace.CMYK) img.TransformColorSpace(ColorProfiles.USWebCoatedSWOP, ColorProfiles.SRGB);
-            if (img.ColorSpace is not (ColorSpace.sRGB or ColorSpace.Gray)) img.ColorSpace = ColorSpace.sRGB;
+            else if (img.ColorSpace == ColorSpace.CMYK)
+                img.TransformColorSpace(ColorProfiles.USWebCoatedSWOP, ColorProfiles.SRGB);
+            if (img.ColorSpace is not (ColorSpace.sRGB or ColorSpace.Gray))
+                img.ColorSpace = ColorSpace.sRGB;
         }
         catch (MagickException) { }
     }
@@ -236,8 +272,11 @@ public static class ImageLoader
             for (int i = k * 262144, e = Math.Min(b.Length, i + 262144); i < e; i += 4)
             {
                 int a = b[i + 3];
-                if (a == 255) continue;
-                b[i] = (byte)(b[i] * a / 255); b[i + 1] = (byte)(b[i + 1] * a / 255); b[i + 2] = (byte)(b[i + 2] * a / 255);
+                if (a == 255)
+                    continue;
+                b[i] = (byte)(b[i] * a / 255);
+                b[i + 1] = (byte)(b[i + 1] * a / 255);
+                b[i + 2] = (byte)(b[i + 2] * a / 255);
             }
         });
     }
@@ -251,30 +290,38 @@ public static class ImageLoader
         {
             using var ping = new MagickImage();
             var settings = From(path, file, new(new DngReadDefines { ReadThumbnail = true }));
-            if (file != null) ping.Ping(file, settings); else ping.Ping(path, settings);
+            if (file != null)
+                ping.Ping(file, settings);
+            else
+                ping.Ping(path, settings);
             var jpeg = ping.GetProfile("dng:thumbnail")?.ToByteArray();
-            if (jpeg is { Length: > 1000 } && jpeg[0] == 0xFF && jpeg[1] == 0xD8 && FromCamera(jpeg, box > 0 ? Math.Min(box, 600) : 1500) is { } ready) return ready;
+            if (jpeg is { Length: > 1000 } && jpeg[0] == 0xFF && jpeg[1] == 0xD8 && FromCamera(jpeg, box > 0 ? Math.Min(box, 600) : 1500) is { } ready)
+                return ready;
         }
         catch (OperationCanceledException) { throw; }
         catch { }
-        try { return LoadMagick(path, file, box, ct); }
+        try
+        { return LoadMagick(path, file, box, ct); }
         catch (MagickException)
         {
             // A camera newer than the decoder: the finished JPEG can be found without knowing the camera
             ct.ThrowIfCancellationRequested();
             file ??= File.ReadAllBytes(path);
-            if (JpegInside(file, box > 0 ? Math.Max(box, 600) : 0) is { } at && FromCamera(file.AsSpan(at), 1) is { } found) return found;
+            if (JpegInside(file, box > 0 ? Math.Max(box, 600) : 0) is { } at && FromCamera(file.AsSpan(at), 1) is { } found)
+                return found;
             throw;
         }
 
         DecodedImage? FromCamera(ReadOnlySpan<byte> jpeg, int least)
         {
             using var img = new MagickImage(jpeg);
-            if (img.Width < least) return null;
+            if (img.Width < least)
+                return null;
             if (img.Orientation is Orientation.Undefined or Orientation.TopLeft)
             {
                 var o = MetaReader.Orientation(path, file);
-                if (o > 1) img.Orientation = (Orientation)o;
+                if (o > 1)
+                    img.Orientation = (Orientation)o;
             }
             ct.ThrowIfCancellationRequested();
             return FromMagick(img, box, ct);
@@ -292,9 +339,11 @@ public static class ImageLoader
             // From one marker to the next up to the size of the picture. The raw data itself may be a lossless JPEG (C3), and that is not a picture yet
             for (var p = at + 2; p + 9 < b.Length && b[p] == 0xFF && b[p + 1] is >= 0xC0 and not (0xC3 or 0xD9 or 0xDA); p += 2 + (b[p + 2] << 8 | b[p + 3]))
             {
-                if (b[p + 1] is not (0xC0 or 0xC1 or 0xC2)) continue;
+                if (b[p + 1] is not (0xC0 or 0xC1 or 0xC2))
+                    continue;
                 var side = Math.Max(b[p + 5] << 8 | b[p + 6], b[p + 7] << 8 | b[p + 8]);
-                if (b[p + 4] == 8 && b[p + 9] == 3 && (best is not { } o || (box > 0 && o.side >= box ? side >= box && side < o.side : side > o.side))) best = (side, at);
+                if (b[p + 4] == 8 && b[p + 9] == 3 && (best is not { } o || (box > 0 && o.side >= box ? side >= box && side < o.side : side > o.side)))
+                    best = (side, at);
                 break;
             }
         }
@@ -305,10 +354,13 @@ public static class ImageLoader
     public static byte[] Encode(byte[] bgra, int w, int h)
     {
         var alpha = false;
-        for (var i = 3; i < bgra.Length; i += 4) if (bgra[i] != 255) { alpha = true; break; }
+        for (var i = 3; i < bgra.Length; i += 4)
+        if (bgra[i] != 255)
+        { alpha = true; break; }
         using var ms = new InMemoryRandomAccessStream();
         BitmapEncoder enc;
-        if (alpha) enc = Wait(BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ms));
+        if (alpha)
+            enc = Wait(BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ms));
         else
         {
             var props = new BitmapPropertySet { { "ImageQuality", new BitmapTypedValue(0.85, Windows.Foundation.PropertyType.Single) } };
@@ -336,7 +388,8 @@ public static class HdrStill
             var buf = new byte[(int)Math.Min(f.Length, 65536)];
             f.ReadExactly(buf);
             var at = buf.AsSpan().IndexOf("colrnclx"u8);
-            if (at < 0 || at + 12 > buf.Length) return Transfer.Sdr;
+            if (at < 0 || at + 12 > buf.Length)
+                return Transfer.Sdr;
             return (buf[at + 10] << 8 | buf[at + 11]) switch { 16 => Transfer.Pq, 18 => Transfer.Hlg, _ => Transfer.Sdr };
         }
         catch { return Transfer.Sdr; }
@@ -377,7 +430,9 @@ public static class HdrStill
                 // Extended Reinhard on the brightest channel keeps the hue.
                 var m = Math.Max(r2, Math.Max(g2, b2));
                 var s = m <= 0 ? 0 : (1 + m / (white * white)) / (1 + m) * 1.25f;
-                b[i] = enc[Q(b2 * s)]; b[i + 1] = enc[Q(g2 * s)]; b[i + 2] = enc[Q(r2 * s)];
+                b[i] = enc[Q(b2 * s)];
+                b[i + 1] = enc[Q(g2 * s)];
+                b[i + 2] = enc[Q(r2 * s)];
             }
         });
         static int Q(float v) => (int)(Math.Clamp(v, 0f, 1f) * 4096);

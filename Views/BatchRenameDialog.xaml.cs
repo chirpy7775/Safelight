@@ -38,9 +38,13 @@ public sealed partial class BatchRenameDialog : ContentDialog
     public BatchRenameDialog(IReadOnlyList<(string text, IReadOnlyList<MediaItem> files)> scopes, Func<Task>? before)
     {
         InitializeComponent();
-        _scopes = [.. scopes]; _before = before;
-        Scope.ItemsSource = scopes.Select(s => s.text).ToList(); Scope.SelectedIndex = 0; Scope.IsEnabled = scopes.Count > 1;
-        Extension.ItemsSource = new[] { Tr("No change"), Tr("lower case"), Tr("UPPER CASE") }; Extension.SelectedIndex = (int)S.RenameExtension;
+        _scopes = [.. scopes];
+        _before = before;
+        Scope.ItemsSource = scopes.Select(s => s.text).ToList();
+        Scope.SelectedIndex = 0;
+        Scope.IsEnabled = scopes.Count > 1;
+        Extension.ItemsSource = new[] { Tr("No change"), Tr("lower case"), Tr("UPPER CASE") };
+        Extension.SelectedIndex = (int)S.RenameExtension;
         NameBox.Text = S.RenameTemplate;
         Signs.Text = Tr("$Y $M $D: year, month, day   ·   $H $N $S: hour, minute, second") + "\n" + Tr("*: old name   ·   #: number, a sign for each digit   ·   $P: name of the folder");
         FillExamples();
@@ -91,7 +95,8 @@ public sealed partial class BatchRenameDialog : ContentDialog
         _read.Cancel();
         var ct = (_read = new()).Token;
         var files = Files;
-        _known = false; _planning++;
+        _known = false;
+        _planning++;
         Allow(false);
         List.ItemsSource = null;
         Say(Tr("Reading the dates…"), true);
@@ -102,11 +107,14 @@ public sealed partial class BatchRenameDialog : ContentDialog
             foreach (var part in files.Where(m => !m.Read && !m.Offline).Chunk(200))
             {
                 await Task.Run(() => Library.ReadDates(part, ct), ct);
-                if (ct.IsCancellationRequested) return;
+                if (ct.IsCancellationRequested)
+                    return;
                 Say(Tr("Reading the dates…") + $"  {n += part.Length:N0}", true);
             }
-            if (ct.IsCancellationRequested) return;
-            _there = there; _known = true;
+            if (ct.IsCancellationRequested)
+                return;
+            _there = there;
+            _known = true;
             await Plan();
         }
         catch (OperationCanceledException) { }
@@ -115,12 +123,14 @@ public sealed partial class BatchRenameDialog : ContentDialog
 
     async Task Plan()
     {
-        if (!_known || _busy || _done) return;
+        if (!_known || _busy || _done)
+            return;
         First.IsEnabled = BatchRename.HasNumber(Text);
         var ticket = ++_planning;
         var (files, template, start, ext, there) = (Files, Text, Start, Ext, _there);
         var wrong = template.Length == 0 ? Tr("Type a new name") : !BatchRename.Allowed(template) ? Tr("The name contains characters that are not allowed") : null;
-        if (wrong != null) { List.ItemsSource = null; Allow(false); Say(wrong); return; }
+        if (wrong != null)
+        { List.ItemsSource = null; Allow(false); Say(wrong); return; }
         var dated = BatchRename.HasDate(template);
         var (plan, rows) = await Task.Run(() =>
         {
@@ -128,10 +138,12 @@ public sealed partial class BatchRenameDialog : ContentDialog
             return (p, p.Select(x => new RenameRow(Path.GetFileName(x.From), Path.GetFileName(x.To), x.From == x.To ? Tr("no change")
                 : !dated || x.Date == DateFrom.Picture ? "" : x.Date == DateFrom.Name ? Tr("day from the old name") : Tr("date of the file"))).ToList());
         });
-        if (ticket != _planning || _busy || _done) return;
+        if (ticket != _planning || _busy || _done)
+            return;
         _plan = plan;
         List.ItemsSource = rows;
-        var n = plan.Count(x => x.From != x.To); var old = dated ? plan.Count(x => x.From != x.To && x.Date == DateFrom.File) : 0;
+        var n = plan.Count(x => x.From != x.To);
+        var old = dated ? plan.Count(x => x.From != x.To && x.Date == DateFrom.File) : 0;
         Say(n == 0 ? Tr("All files are called so already") : old == 0 ? "" : Tr("No date taken: {0:N0}. The date of the file is used for them", old));
         Allow(n > 0, n);
     }
@@ -140,11 +152,15 @@ public sealed partial class BatchRenameDialog : ContentDialog
 
     async Task Rename()
     {
-        S.RenameTemplate = Text; S.RenameExtension = Ext; S.Save();
+        S.RenameTemplate = Text;
+        S.RenameExtension = Ext;
+        S.Save();
         var failed = await Move([.. _plan.Where(x => x.From != x.To).Select(x => (x.From, x.To))]);
         _done = true;
         DefaultButton = ContentDialogButton.Close;
-        PrimaryButtonText = ""; CloseButtonText = Tr("Close"); SecondaryButtonText = _undo.Count > 0 ? Tr("Undo") : "";
+        PrimaryButtonText = "";
+        CloseButtonText = Tr("Close");
+        SecondaryButtonText = _undo.Count > 0 ? Tr("Undo") : "";
         List.ItemsSource = failed.Concat(_undo.Select(x => new RenameRow(Path.GetFileName(x.to), Path.GetFileName(x.from), ""))).ToList();
         Say(Tr("Renamed: {0:N0}", _undo.Count) + (failed.Count > 0 ? "   ·   " + Tr("Not renamed: {0:N0}", failed.Count) : ""));
     }
@@ -154,8 +170,11 @@ public sealed partial class BatchRenameDialog : ContentDialog
         var failed = await Move(_undo);
         var n = _undo.Count;
         _done = false;
-        SecondaryButtonText = ""; CloseButtonText = Tr("Cancel"); DefaultButton = ContentDialogButton.Primary;
-        NameBox.IsEnabled = ExamplesBtn.IsEnabled = Extension.IsEnabled = true; Scope.IsEnabled = _scopes.Count > 1;
+        SecondaryButtonText = "";
+        CloseButtonText = Tr("Cancel");
+        DefaultButton = ContentDialogButton.Primary;
+        NameBox.IsEnabled = ExamplesBtn.IsEnabled = Extension.IsEnabled = true;
+        Scope.IsEnabled = _scopes.Count > 1;
         NameBox.Focus(FocusState.Programmatic);   // the button that had it is gone, and without it Enter does nothing
         await Load();
         Say(Tr("The old names are back: {0:N0}", n) + (failed.Count > 0 ? "   ·   " + Tr("Not renamed: {0:N0}", failed.Count) : ""));
@@ -172,14 +191,17 @@ public sealed partial class BatchRenameDialog : ContentDialog
     /// <returns>What was not, and why.</returns>
     async Task<List<RenameRow>> Move(List<(string from, string to)> names)
     {
-        _busy = true; _planning++;
-        Allow(false); IsSecondaryButtonEnabled = false;
+        _busy = true;
+        _planning++;
+        Allow(false);
+        IsSecondaryButtonEnabled = false;
         Scope.IsEnabled = NameBox.IsEnabled = ExamplesBtn.IsEnabled = First.IsEnabled = Extension.IsEnabled = false;
         Say(Tr("Renaming…"), true);
         _undo = [];
         try
         {
-            if (_before != null) await _before();
+            if (_before != null)
+                await _before();
             var items = _scopes.SelectMany(s => s.files).DistinctBy(m => m.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(m => m.Path, StringComparer.OrdinalIgnoreCase);
             var (done, failed, now) = await Task.Run(() =>
             {
@@ -188,9 +210,11 @@ public sealed partial class BatchRenameDialog : ContentDialog
                 Cache.Renamed([.. n.Select(x => (items[x.Key], x.Value))]);
                 return (d, f, n);
             });
-            for (var i = 0; i < _scopes.Count; i++) _scopes[i] = (_scopes[i].text, [.. _scopes[i].files.Select(m => now.GetValueOrDefault(m.Path, m))]);
+            for (var i = 0; i < _scopes.Count; i++)
+                _scopes[i] = (_scopes[i].text, [.. _scopes[i].files.Select(m => now.GetValueOrDefault(m.Path, m))]);
             _undo = [.. done.Select(x => (x.to, x.from))];
-            if (now.Count > 0) Renamed?.Invoke(now);
+            if (now.Count > 0)
+                Renamed?.Invoke(now);
             return [.. failed.Select(x => new RenameRow(Path.GetFileName(x.path), "", Why(x.why)))];
         }
         catch (Exception e) { Paths.LogError("batch rename", e); return [new RenameRow("", "", e.Message)]; }

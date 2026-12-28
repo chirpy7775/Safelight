@@ -57,7 +57,9 @@ public static class Shell
     public static void OpenUri(string uri) { try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); } catch { } }
     public static bool Verb(string path, string verb)
     {
-        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = verb }); return true; } catch { return false; }
+        try
+        { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = verb }); return true; }
+        catch { return false; }
     }
     /// <summary>The Properties window of Windows. It is not a verb of the file type, so Verb cannot open it.</summary>
     public static bool Properties(nint hwnd, string path) => SHObjectProperties(hwnd, 2, path, null);
@@ -71,7 +73,8 @@ public static class Shell
         await Parallel.ForAsync(0, paths.Count, new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (i, _) =>
         {
             var p = paths[i];
-            try { r[i] = Directory.Exists(p) ? await StorageFolder.GetFolderFromPathAsync(p) : await StorageFile.GetFileFromPathAsync(p); }
+            try
+            { r[i] = Directory.Exists(p) ? await StorageFolder.GetFolderFromPathAsync(p) : await StorageFile.GetFileFromPathAsync(p); }
             catch (Exception) when (!File.Exists(p) && !Directory.Exists(p)) { }
         });
         return r.OfType<IStorageItem>().ToList();
@@ -81,7 +84,8 @@ public static class Shell
     public static async Task<int> CopyToClipboard(IReadOnlyList<string> paths, bool cut = false)
     {
         var items = await Items(paths);
-        if (items.Count == 0) throw new FileNotFoundException(Loc.Tr("The file has been deleted or moved"));
+        if (items.Count == 0)
+            throw new FileNotFoundException(Loc.Tr("The file has been deleted or moved"));
         var d = new DataPackage { RequestedOperation = cut ? DataPackageOperation.Move : DataPackageOperation.Copy };
         d.SetStorageItems(items);
         if (paths.Count == 1 && !cut && Formats.IsImage(paths[0]))
@@ -105,7 +109,8 @@ public static class Shell
     public static async Task<(List<string> files, bool move)> Clipped()
     {
         var v = Clipboard.GetContent();
-        if (!v.Contains(StandardDataFormats.StorageItems)) return ([], false);
+        if (!v.Contains(StandardDataFormats.StorageItems))
+            return ([], false);
         var items = (await v.GetStorageItemsAsync()).Select(i => i.Path).Where(p => p.Length > 0).ToList();
         return (items, v.RequestedOperation.HasFlag(DataPackageOperation.Move) && !v.RequestedOperation.HasFlag(DataPackageOperation.Copy));
     }
@@ -133,25 +138,33 @@ public static class Shell
         {
             using var k = Registry.CurrentUser.CreateSubKey(Classes + id);
             k.SetValue(null, name);
-            using (var i = k.CreateSubKey("DefaultIcon")) i.SetValue(null, $"\"{Paths.Exe}\",0");
-            using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue(null, cmd);
+            using (var i = k.CreateSubKey("DefaultIcon"))
+                i.SetValue(null, $"\"{Paths.Exe}\",0");
+            using (var c = k.CreateSubKey(@"shell\open\command"))
+                c.SetValue(null, cmd);
         }
-        Prog("Safelight.Image", "Image"); Prog("Safelight.Video", "Video");
+        Prog("Safelight.Image", "Image");
+        Prog("Safelight.Video", "Video");
         using var a = Registry.CurrentUser.CreateSubKey(Classes + @"Applications\Safelight.exe");
         a.SetValue("FriendlyAppName", "Safelight");
-        using (var c = a.CreateSubKey(@"shell\open\command")) c.SetValue(null, cmd);
+        using (var c = a.CreateSubKey(@"shell\open\command"))
+            c.SetValue(null, cmd);
         using var cap = Registry.CurrentUser.CreateSubKey(App + @"\Capabilities");
-        cap.SetValue("ApplicationName", "Safelight"); cap.SetValue("ApplicationDescription", "Photo and video viewer");
+        cap.SetValue("ApplicationName", "Safelight");
+        cap.SetValue("ApplicationDescription", "Photo and video viewer");
         using var types = a.CreateSubKey("SupportedTypes");
         using var fa = cap.CreateSubKey("FileAssociations");
         foreach (var (e, id) in Formats.ImageExtensions.Select(e => (e, "Safelight.Image")).Concat(Formats.VideoExtensions.Select(e => (e, "Safelight.Video"))))
         {
-            types.SetValue(e, ""); fa.SetValue(e, id);
+            types.SetValue(e, "");
+            fa.SetValue(e, id);
             using var o = Registry.CurrentUser.CreateSubKey(Classes + e + @"\OpenWithProgids");
             o.SetValue(id, Array.Empty<byte>(), RegistryValueKind.None);
         }
-        using (var r = Registry.CurrentUser.CreateSubKey(@"Software\RegisteredApplications")) r.SetValue("Safelight", App + @"\Capabilities");
-        if (Thumbnails.Available && Thumbnails.RegisteredDll != null) Thumbnails.Set(true);   // the entries above have just reset the icons
+        using (var r = Registry.CurrentUser.CreateSubKey(@"Software\RegisteredApplications"))
+            r.SetValue("Safelight", App + @"\Capabilities");
+        if (Thumbnails.Available && Thumbnails.RegisteredDll != null)
+            Thumbnails.Set(true);   // the entries above have just reset the icons
         SHChangeNotify(0x08000000, 0, 0, 0);
     }
 
@@ -164,18 +177,24 @@ public static class Shell
         {
             using (var o = Registry.CurrentUser.OpenSubKey(Classes + e + @"\OpenWithProgids", true))
             {
-                if (o == null) continue;
-                o.DeleteValue("Safelight.Image", false); o.DeleteValue("Safelight.Video", false);
+                if (o == null)
+                    continue;
+                o.DeleteValue("Safelight.Image", false);
+                o.DeleteValue("Safelight.Video", false);
             }
-            DropIfEmpty(Classes + e + @"\OpenWithProgids"); DropIfEmpty(Classes + e);
+            DropIfEmpty(Classes + e + @"\OpenWithProgids");
+            DropIfEmpty(Classes + e);
         }
-        using (var r = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", true)) r?.DeleteValue("Safelight", false);
+        using (var r = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", true))
+            r?.DeleteValue("Safelight", false);
         SHChangeNotify(0x08000000, 0, 0, 0);
     }
 
     internal static void DropIfEmpty(string key)
     {
-        using (var k = Registry.CurrentUser.OpenSubKey(key)) if (k == null || k.ValueCount > 0 || k.SubKeyCount > 0) return;
+        using (var k = Registry.CurrentUser.OpenSubKey(key))
+        if (k == null || k.ValueCount > 0 || k.SubKeyCount > 0)
+            return;
         Registry.CurrentUser.DeleteSubKey(key, false);
     }
 }

@@ -17,7 +17,8 @@ public class TreeTests : Files
         {
             var t = test();
             t.ContinueWith(_ => queue.CompleteAdding(), TaskScheduler.Default);
-            foreach (var (what, with) in queue.GetConsumingEnumerable()) what(with);
+            foreach (var (what, with) in queue.GetConsumingEnumerable())
+                what(with);
             t.GetAwaiter().GetResult();
         }
         finally { SynchronizationContext.SetSynchronizationContext(before); }
@@ -56,9 +57,11 @@ public class TreeTests : Files
     [Fact]
     public void DrivesComeAndGo() => Run(async () =>
     {
-        Trip(); Put(@"Disk\in\1.jpg");
+        Trip();
+        Put(@"Disk\in\1.jpg");
         var t = Tree(Root(At("Trip"), "Trip"), Root(At("Other"), "Other"));
-        await t.Show(At("Trip"), At(@"Trip\a.jpg")); await t.Ready;
+        await t.Show(At("Trip"), At(@"Trip\a.jpg"));
+        await t.Ready;
         var before = See(t);
         await t.DriveChanged(Root(At("Disk"), "Disk"), true);
         Assert.Contains("Disk", See(t));
@@ -68,7 +71,8 @@ public class TreeTests : Files
         await t.Show(At(@"Disk\in"), At(@"Disk\in\1.jpg"));
         Assert.Equal("1.jpg", ((TreeFile)t.Rows[t.Marked]).Item.Name);
         await t.DriveChanged(Root(At("Disk"), "Disk"), false);
-        Assert.DoesNotContain("Disk", See(t)); Assert.Equal(-1, t.Marked);
+        Assert.DoesNotContain("Disk", See(t));
+        Assert.Equal(-1, t.Marked);
         await t.Show(At("Trip"), At(@"Trip\a.jpg"));
         Assert.Equal(before, See(t));
         Assert.Equal(["A:\\", "C:\\", "Z:\\"], DriveWatch.Letters(1 | 4 | 1 << 25));
@@ -80,7 +84,8 @@ public class TreeTests : Files
     public void OneFileWithAnImpossibleTimeDoesNotSpoilTheFolder()
     {
         Trip();
-        using (var f = File.OpenHandle(At(@"Trip\b.jpg"), FileMode.Open, FileAccess.Write)) Assert.True(SetFileTime(f, long.MaxValue - 9, long.MaxValue - 9, long.MaxValue - 9));
+        using (var f = File.OpenHandle(At(@"Trip\b.jpg"), FileMode.Open, FileAccess.Write))
+            Assert.True(SetFileTime(f, long.MaxValue - 9, long.MaxValue - 9, long.MaxValue - 9));
         Assert.Equal(["a.jpg", "b.jpg"], FileScan.Media(At("Trip"), false).Select(m => m.Name).Order());
         Assert.Equal(1970, FileScan.Media(At("Trip"), false).First(m => m.Name == "b.jpg").Modified.ToUniversalTime().Year);
         Assert.Equal(["Day 2", "Day 10"], FileScan.Folders(At("Trip")).Select(m => m.Name));
@@ -92,7 +97,8 @@ public class TreeTests : Files
     public void FoldersOpenedOnTheWayCloseAgain() => Run(async () =>
     {
         Trip();
-        var t = Tree(); await t.Ready;
+        var t = Tree();
+        await t.Ready;
         await t.Show(At(@"Trip\Day 2"), At(@"Trip\Day 2\y.jpg"));
         await t.Show(At("Other"), At(@"Other\o.jpg"));
         Assert.Equal("+root\n +Other\n  o.jpg *\n -Trip", See(t));
@@ -108,15 +114,18 @@ public class TreeTests : Files
     public void AClosedFolderStaysClosed() => Run(async () =>
     {
         Trip();
-        var t = Tree(); await t.Ready;
+        var t = Tree();
+        await t.Ready;
         await t.Show(At("Trip"), At(@"Trip\a.jpg"));
         await t.Toggle(Folder(t, "Trip"));
         Assert.Equal("+root\n -Other\n -Trip *", See(t));
-        t.Point(At(@"Trip\b.jpg")); await t.Show(At("Trip"), At(@"Trip\b.jpg"));
+        t.Point(At(@"Trip\b.jpg"));
+        await t.Show(At("Trip"), At(@"Trip\b.jpg"));
         Assert.Equal("+root\n -Other\n -Trip *", See(t));
         await t.Toggle(Folder(t, "root"));
         Assert.Equal("-root *", See(t));
-        await t.Toggle(Folder(t, "root")); await t.Toggle(Folder(t, "Trip"));
+        await t.Toggle(Folder(t, "root"));
+        await t.Toggle(Folder(t, "Trip"));
         Assert.Equal("+root\n -Other\n +Trip\n  -Day 2\n  -Day 10\n  a.jpg\n  b.jpg *", See(t));
     });
 
@@ -124,12 +133,14 @@ public class TreeTests : Files
     public void AClickOnAFolder() => Run(async () =>
     {
         Trip();
-        var t = Tree(); await t.Ready;
+        var t = Tree();
+        await t.Ready;
         await t.Show(At("Other"), At(@"Other\o.jpg"));
         var (files, _) = await t.Choose(Folder(t, "Trip"))!;
         Assert.Equal(["a.jpg", "b.jpg"], files.Select(m => m.Name));
         Assert.Equal("+root\n +Other\n  o.jpg\n +Trip *\n  -Day 2\n  -Day 10\n  a.jpg\n  b.jpg", See(t));
-        t.SetFiles(At("Trip"), files, default); t.Point(files[0].Path);
+        t.SetFiles(At("Trip"), files, default);
+        t.Point(files[0].Path);
         Assert.Equal("a.jpg", ((TreeFile)t.Rows[t.Marked]).Item.Name);
         // The folder that is open in the viewer is only folded
         Assert.Null(t.Choose(Folder(t, "Trip")));
@@ -141,12 +152,16 @@ public class TreeTests : Files
     [Fact]
     public void AFolderWithoutFiles() => Run(async () =>
     {
-        Trip(); Directory.CreateDirectory(At("Empty"));
-        var t = Tree(); await t.Ready;
+        Trip();
+        Directory.CreateDirectory(At("Empty"));
+        var t = Tree();
+        await t.Ready;
         await t.Show(At("Other"), At(@"Other\o.jpg"));
         Assert.StartsWith("+root\n .Empty\n", See(t));
         Assert.Empty((await t.Choose(Folder(t, "Empty"))!).files);
-        t.SetFiles(At("Empty"), [], default); t.Point(null); await t.Show(At("Empty"), null);
+        t.SetFiles(At("Empty"), [], default);
+        t.Point(null);
+        await t.Show(At("Empty"), null);
         Assert.Equal("Empty", ((TreeFolder)t.Rows[t.Marked]).Name);
         // Files have come there meanwhile: the second click after closing reads again
         Put(@"Empty\new.jpg");
@@ -159,13 +174,19 @@ public class TreeTests : Files
     public void OpenedAgainItIsReadAgain() => Run(async () =>
     {
         Trip();
-        var t = Tree(); await t.Ready;
+        var t = Tree();
+        await t.Ready;
         await t.Show(At("Trip"), At(@"Trip\a.jpg"));
         await t.Toggle(Folder(t, "Day 2"));
         var day = Folder(t, "Day 2");
-        TreeFolder? read = null; t.Refreshed += f => read = f;
-        File.Delete(At(@"Trip\b.jpg")); Put(@"Trip\c.jpg"); Directory.Delete(At(@"Trip\Day 10"), true); Directory.CreateDirectory(At(@"Trip\Day 1"));
-        await t.Toggle(Folder(t, "Trip")); Assert.Null(read);
+        TreeFolder? read = null;
+        t.Refreshed += f => read = f;
+        File.Delete(At(@"Trip\b.jpg"));
+        Put(@"Trip\c.jpg");
+        Directory.Delete(At(@"Trip\Day 10"), true);
+        Directory.CreateDirectory(At(@"Trip\Day 1"));
+        await t.Toggle(Folder(t, "Trip"));
+        Assert.Null(read);
         await t.Toggle(Folder(t, "Trip"));
         Assert.Equal("Trip", read?.Name);
         Assert.Same(day, Folder(t, "Day 2"));
@@ -176,7 +197,8 @@ public class TreeTests : Files
     public void AFolderThatIsGone() => Run(async () =>
     {
         Trip();
-        var t = Tree(); await t.Ready;
+        var t = Tree();
+        await t.Ready;
         await t.Show(At("Other"), At(@"Other\o.jpg"));
         await t.Toggle(Folder(t, "Trip"));
         Directory.Delete(At(@"Trip\Day 10"), true);
@@ -190,12 +212,15 @@ public class TreeTests : Files
     [Fact]
     public void AHiddenFolder() => Run(async () =>
     {
-        Trip(); Put(@"Secret\Deep\s.jpg");
+        Trip();
+        Put(@"Secret\Deep\s.jpg");
         new DirectoryInfo(At("Secret")).Attributes |= FileAttributes.Hidden;
-        var t = Tree(); await t.Ready;
+        var t = Tree();
+        await t.Ready;
         await t.Show(At(@"Secret\Deep"), At(@"Secret\Deep\s.jpg"));
         Assert.Equal("+root\n -Other\n +Secret\n  +Deep\n   s.jpg *\n -Trip", See(t));
-        await t.Toggle(Folder(t, "root")); await t.Toggle(Folder(t, "root"));
+        await t.Toggle(Folder(t, "root"));
+        await t.Toggle(Folder(t, "root"));
         Assert.Equal("+root\n -Other\n +Secret\n  +Deep\n   s.jpg *\n -Trip", See(t));
     });
 
@@ -203,7 +228,8 @@ public class TreeTests : Files
     public void NotUnderAnyPlace() => Run(async () =>
     {
         Trip();
-        var t = Tree(Root(At("Other"), "other"), Root(At("nowhere"), "nowhere")); await t.Ready;
+        var t = Tree(Root(At("Other"), "other"), Root(At("nowhere"), "nowhere"));
+        await t.Ready;
         Assert.Equal("-other", See(t));
         await t.Show(At("Trip"), At(@"Trip\a.jpg"));
         Assert.Equal("a.jpg", ((TreeFile)t.Rows[t.Marked]).Item.Name);
@@ -212,7 +238,9 @@ public class TreeTests : Files
         Assert.Contains(t.Rows, o => o is TreeFolder { Name: "Day 2" });
     });
 
-    [Theory] [InlineData(0, 300)] [InlineData(300, 0)]
+    [Theory]
+    [InlineData(0, 300)]
+    [InlineData(300, 0)]
     public void TheNearestPlace(int drive, int pictures) => Run(async () =>
     {
         // Pictures are also on the drive, and either of them can answer first
@@ -228,10 +256,14 @@ public class TreeTests : Files
     {
         // Opened through the drive: the mark does not jump to the other place with the same folder
         Trip();
-        var t = Tree(Root(At("Trip"), "Pictures"), Root(Dir, "Drive")); await t.Ready;
-        await t.Toggle(Folder(t, "Drive")); await t.Toggle(Folder(t, "Trip"));
+        var t = Tree(Root(At("Trip"), "Pictures"), Root(Dir, "Drive"));
+        await t.Ready;
+        await t.Toggle(Folder(t, "Drive"));
+        await t.Toggle(Folder(t, "Trip"));
         var a = t.Rows.OfType<TreeFile>().Last(f => f.Item.Name == "a.jpg");
-        t.Choose(a); t.Point(a.Item.Path); await t.Show(At("Trip"), a.Item.Path);
+        t.Choose(a);
+        t.Point(a.Item.Path);
+        await t.Show(At("Trip"), a.Item.Path);
         Assert.Same(a, t.Rows[t.Marked]);
         Assert.Equal("Drive", t.Rows.OfType<TreeFolder>().Last(f => f.Depth == 0).Name);
         Assert.False(Folder(t, "Pictures").IsOpen);
@@ -244,8 +276,10 @@ public class TreeTests : Files
     {
         // With subfolders one folder comes after the other, and the tree must not jump to Pictures at the second one
         Trip();
-        var t = Tree(Root(At("Trip"), "Pictures"), Root(Dir, "Drive")); await t.Ready;
-        await t.Toggle(Folder(t, "Drive")); await t.Choose(Folder(t, "Trip"))!;
+        var t = Tree(Root(At("Trip"), "Pictures"), Root(Dir, "Drive"));
+        await t.Ready;
+        await t.Toggle(Folder(t, "Drive"));
+        await t.Choose(Folder(t, "Trip"))!;
         foreach (var f in new[] { @"Trip\Day 2\y.jpg", @"Trip\Day 10\x.jpg", @"Trip\a.jpg" })
         {
             await t.Show(Path.GetDirectoryName(At(f))!, At(f));
@@ -261,18 +295,21 @@ public class TreeTests : Files
     public void AFolderWithItsSubfolders() => Run(async () =>
     {
         Trip();
-        var t = Tree(); await t.Ready;
+        var t = Tree();
+        await t.Ready;
         await t.Include(At("Trip"));
         await t.Show(At(@"Trip\Day 2"), At(@"Trip\Day 2\y.jpg"));
         // The folder of the current file is not the chosen one here: a click goes into it
         var (files, _) = await t.Choose(Folder(t, "Day 2"))!;
         Assert.Equal(["y.jpg", "z.mp4"], files.Select(m => m.Name));
-        await t.Include(At(@"Trip\Day 2")); t.Point(files[0].Path);
+        await t.Include(At(@"Trip\Day 2"));
+        t.Point(files[0].Path);
         Assert.Null(t.Choose(Folder(t, "Day 2")));   // and now it is only folded
         Assert.Equal("+root\n -Other\n +Trip\n  -Day 2 *\n  -Day 10\n  a.jpg\n  b.jpg", See(t));
         // Back to all: the current file is somewhere inside, and the folder can be folded too
         Assert.NotNull(await t.Choose(Folder(t, "Trip"))!);
-        await t.Include(At("Trip")); await t.Show(At(@"Trip\Day 2"), At(@"Trip\Day 2\y.jpg"));
+        await t.Include(At("Trip"));
+        await t.Show(At(@"Trip\Day 2"), At(@"Trip\Day 2\y.jpg"));
         Assert.Equal("y.jpg", ((TreeFile)t.Rows[t.Marked]).Item.Name);
         Assert.Null(t.Choose(Folder(t, "Trip")));
         Assert.Equal("+root\n -Other\n -Trip *", See(t));
@@ -281,40 +318,53 @@ public class TreeTests : Files
     [Fact]
     public void OnlyFolders() => Run(async () =>
     {
-        Trip(); Put(@"Trip\Day 2\Deep\d.jpg");
-        var t = new FileTree([Root(Dir, "root")], true); await t.Ready;
+        Trip();
+        Put(@"Trip\Day 2\Deep\d.jpg");
+        var t = new FileTree([Root(Dir, "root")], true);
+        await t.Ready;
         await t.Show(At(@"Trip\Day 2"), At(@"Trip\Day 2\y.jpg"));
         Assert.Equal("+root\n .Other\n +Trip\n  -Day 2 *\n  .Day 10", See(t));   // an arrow only where there are folders
-        var moved = 0; t.Changed += _ => moved++;
-        t.Point(At(@"Trip\Day 2\z.mp4")); await t.Show(At(@"Trip\Day 2"), At(@"Trip\Day 2\z.mp4"));
+        var moved = 0;
+        t.Changed += _ => moved++;
+        t.Point(At(@"Trip\Day 2\z.mp4"));
+        await t.Show(At(@"Trip\Day 2"), At(@"Trip\Day 2\z.mp4"));
         Assert.Equal(0, moved);   // the next file of the same folder: the list stays where the user has scrolled it
         var (files, _) = await t.Choose(Folder(t, "Trip"))!;
         Assert.Equal(["a.jpg", "b.jpg"], files.Select(m => m.Name));
         Assert.Equal("+root\n .Other\n +Trip *\n  -Day 2\n  .Day 10", See(t));
         // With the subfolders the mark stays there, wherever the current file is
-        await t.Include(At("Trip")); moved = 0;
-        t.Point(At(@"Trip\Day 10\x.jpg")); await t.Show(At(@"Trip\Day 10"), At(@"Trip\Day 10\x.jpg"));
+        await t.Include(At("Trip"));
+        moved = 0;
+        t.Point(At(@"Trip\Day 10\x.jpg"));
+        await t.Show(At(@"Trip\Day 10"), At(@"Trip\Day 10\x.jpg"));
         Assert.Equal(0, moved);
         Assert.Equal("+root\n .Other\n +Trip *\n  -Day 2\n  .Day 10", See(t));
         Assert.Null(t.Choose(Folder(t, "Trip")));
         Assert.Equal("+root\n .Other\n -Trip *", See(t));
         // Without them it goes to the folder of the file
-        await t.Include(null); await t.Show(At(@"Trip\Day 10"), At(@"Trip\Day 10\x.jpg"));
+        await t.Include(null);
+        await t.Show(At(@"Trip\Day 10"), At(@"Trip\Day 10\x.jpg"));
         Assert.Equal("+root\n .Other\n +Trip\n  -Day 2\n  .Day 10 *", See(t));
     });
 
-    [Theory] [InlineData(false)] [InlineData(true)]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void TheOrderIsThatOfTheTree(bool desc) => Run(async () =>
     {
-        Trip(); Put(@"Trip\Day 2\Deep\d.jpg", @"Trip\Day 2 more\m.jpg", @"Trip\img10.jpg", @"Trip\img9.jpg", @"Trip\Secret\s.jpg");
+        Trip();
+        Put(@"Trip\Day 2\Deep\d.jpg", @"Trip\Day 2 more\m.jpg", @"Trip\img10.jpg", @"Trip\img9.jpg", @"Trip\Secret\s.jpg");
         new DirectoryInfo(At(@"Trip\Secret")).Attributes |= FileAttributes.Hidden;
-        var s = Settings.Current; var before = (s.FolderSort, s.FolderSortDesc);
+        var s = Settings.Current;
+        var before = (s.FolderSort, s.FolderSortDesc);
         try
         {
             (s.FolderSort, s.FolderSortDesc) = (SortBy.Name, desc);
-            var t = Tree(); await t.Ready;
+            var t = Tree();
+            await t.Ready;
             await t.Toggle(Folder(t, "root"));
-            foreach (var n in new[] { "Trip", "Day 2", "Deep", "Day 2 more", "Day 10" }) await t.Toggle(Folder(t, n));
+            foreach (var n in new[] { "Trip", "Day 2", "Deep", "Day 2 more", "Day 10" })
+                await t.Toggle(Folder(t, n));
             var seen = t.Rows.OfType<TreeFile>().Select(f => f.Item.Path);
             var (files, sorts, _) = Library.Deep(At("Trip"), true, default);
             Assert.Equal(seen, files.Select(m => m.Path));
@@ -340,7 +390,8 @@ public class TreeTests : Files
     {
         Trip();
         var day = 1;
-        foreach (var n in new[] { @"Trip\b.jpg", @"Trip\Day 10\x.jpg", @"Other\o.jpg", @"Trip\a.jpg", @"Trip\Day 2\y.jpg", @"Trip\Day 2\z.mp4" }) File.SetLastWriteTime(At(n), new(2026, 1, day++));
+        foreach (var n in new[] { @"Trip\b.jpg", @"Trip\Day 10\x.jpg", @"Other\o.jpg", @"Trip\a.jpg", @"Trip\Day 2\y.jpg", @"Trip\Day 2\z.mp4" })
+            File.SetLastWriteTime(At(n), new(2026, 1, day++));
         var (files, sorts, unread) = Library.Deep(Dir, false, default);
         Assert.Equal(["z.mp4", "y.jpg", "a.jpg", "o.jpg", "x.jpg", "b.jpg"], files.Select(m => m.Name));
         // The dates come from the files later, and then the order can be another one
@@ -350,7 +401,8 @@ public class TreeTests : Files
         Assert.Empty(Library.Deep(At("nowhere"), false, default).files);
         Assert.Empty(Library.Deep(Dir, true, new(true)).files);   // nobody waits for it any more
         // The list there can be sorted in another way
-        var s = Settings.Current; var before = (s.FolderList, s.FolderSort, s.FolderSortDesc);
+        var s = Settings.Current;
+        var before = (s.FolderList, s.FolderSort, s.FolderSortDesc);
         try
         {
             (s.FolderList, s.FolderSort, s.FolderSortDesc) = (true, SortBy.Name, true);
@@ -365,7 +417,8 @@ public class TreeTests : Files
     public void OnlyTheLastWish() => Run(async () =>
     {
         Trip();
-        var t = Tree(); await t.Ready;
+        var t = Tree();
+        await t.Ready;
         var one = t.Show(At(@"Trip\Day 2"), At(@"Trip\Day 2\y.jpg"));
         var two = t.Show(At(@"Trip\Day 10"), At(@"Trip\Day 10\x.jpg"));
         var three = t.Show(At("Other"), At(@"Other\o.jpg"));
@@ -381,8 +434,10 @@ public class TreeTests : Files
     public void DeletedAndRenamed() => Run(async () =>
     {
         Trip();
-        var t = Tree(Root(At("Trip"), "Pictures"), Root(Dir, "Drive")); await t.Ready;
-        await t.Toggle(Folder(t, "Drive")); await t.Toggle(Folder(t, "Trip"));
+        var t = Tree(Root(At("Trip"), "Pictures"), Root(Dir, "Drive"));
+        await t.Ready;
+        await t.Toggle(Folder(t, "Drive"));
+        await t.Toggle(Folder(t, "Trip"));
         await t.Show(At("Trip"), At(@"Trip\a.jpg"));
         var a = File1(t, "a.jpg").Item;
         t.Renamed(new Dictionary<string, MediaItem>(StringComparer.OrdinalIgnoreCase) { [a.Path] = a.At(At(@"Trip\c.jpg")) });
@@ -396,9 +451,12 @@ public class TreeTests : Files
     public void ATurnedPicture() => Run(async () =>
     {
         Trip();
-        var t = Tree(); await t.Ready;
+        var t = Tree();
+        await t.Ready;
         await t.Show(At("Trip"), At(@"Trip\a.jpg"));
-        var m = MediaItem.FromFile(At(@"Trip\a.jpg"))!; m.Modified = new(2026, 1, 2); m.Size = 77;
+        var m = MediaItem.FromFile(At(@"Trip\a.jpg"))!;
+        m.Modified = new(2026, 1, 2);
+        m.Size = 77;
         t.Touch(m);
         Assert.Equal((m.Modified, 77), (File1(t, "a.jpg").Item.Modified, File1(t, "a.jpg").Item.Size));
     });
@@ -407,13 +465,16 @@ public class TreeTests : Files
     public void ThousandsOfFiles() => Run(async () =>
     {
         Directory.CreateDirectory(At("Many"));
-        for (var i = 0; i < 5000; i++) File.WriteAllBytes(At($@"Many\{i}.jpg"), [1]);
-        var t = Tree(); await t.Ready;
+        for (var i = 0; i < 5000; i++)
+            File.WriteAllBytes(At($@"Many\{i}.jpg"), [1]);
+        var t = Tree();
+        await t.Ready;
         await t.Show(At("Many"), At(@"Many\4999.jpg"));
         Assert.Equal(5002, t.Rows.Count);
         Assert.Equal(5001, t.Marked);
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        for (var i = 0; i < 100; i++) t.Point(At($@"Many\{4000 + i}.jpg"));
+        for (var i = 0; i < 100; i++)
+            t.Point(At($@"Many\{4000 + i}.jpg"));
         Assert.True(clock.ElapsedMilliseconds < 1000, $"{clock.ElapsedMilliseconds} ms");
     });
 }

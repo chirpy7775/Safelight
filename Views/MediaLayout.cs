@@ -27,17 +27,24 @@ public sealed class MediaLayout
 
     public void Set(IReadOnlyList<object> items, double tile, double caption, bool mosaic, bool lines)
     {
-        _items = items; Tile = tile; Caption = caption; Mosaic = mosaic; Lines = lines;
+        _items = items;
+        Tile = tile;
+        Caption = caption;
+        Mosaic = mosaic;
+        Lines = lines;
         Build(_width);
     }
 
     void Build(double width)
     {
         _width = width;
-        _rows.Clear(); Height = 0;
-        if (width <= 0) return;
+        _rows.Clear();
+        Height = 0;
+        if (width <= 0)
+            return;
         var n = _items.Count;
-        if (_x.Length < n) { _x = new double[n]; _w = new double[n]; _rowOf = new int[n]; }
+        if (_x.Length < n)
+        { _x = new double[n]; _w = new double[n]; _rowOf = new int[n]; }
         double y = 0;
         var cols = Math.Max(1, (int)((width + Gap) / (Tile + Gap)));
         var cell = Math.Max(16, (width - (cols - 1) * Gap) / cols);
@@ -45,37 +52,50 @@ public sealed class MediaLayout
         {
             if (_items[i] is DateHeader)
             {
-                _x[i] = 0; _w[i] = width; _rowOf[i] = _rows.Count;
+                _x[i] = 0;
+                _w[i] = width;
+                _rowOf[i] = _rows.Count;
                 _rows.Add(new Row { Y = y, H = HeaderHeight, First = i, Count = 1 });
-                y += HeaderHeight; i++;
+                y += HeaderHeight;
+                i++;
                 continue;
             }
             if (Lines)
             {
-                _x[i] = 0; _w[i] = width; _rowOf[i] = _rows.Count;
+                _x[i] = 0;
+                _w[i] = width;
+                _rowOf[i] = _rows.Count;
                 _rows.Add(new Row { Y = y, H = LineHeight, First = i, Count = 1 });
-                y += LineHeight; i++;
+                y += LineHeight;
+                i++;
                 continue;
             }
-            int first = i; double h;
+            int first = i;
+            double h;
             if (!Mosaic)
             {
-                for (var c = 0; c < cols && i < n && _items[i] is MediaItem; c++, i++) { _x[i] = c * (cell + Gap); _w[i] = cell; }
+                for (var c = 0; c < cols && i < n && _items[i] is MediaItem; c++, i++)
+                { _x[i] = c * (cell + Gap); _w[i] = cell; }
                 h = cell + Caption;
             }
             else
             {
-                double sum = 0; h = Tile;
+                double sum = 0;
+                h = Tile;
                 while (i < n && _items[i] is MediaItem m)
                 {
-                    sum += m.Aspect; i++;
-                    if (sum * Tile + (i - first - 1) * Gap >= width) { h = (width - (i - first - 1) * Gap) / sum; break; }
+                    sum += m.Aspect;
+                    i++;
+                    if (sum * Tile + (i - first - 1) * Gap >= width)
+                    { h = (width - (i - first - 1) * Gap) / sum; break; }
                 }
                 double x = 0;
-                for (var k = first; k < i; k++) { _x[k] = x; _w[k] = ((MediaItem)_items[k]).Aspect * h; x += _w[k] + Gap; }
+                for (var k = first; k < i; k++)
+                { _x[k] = x; _w[k] = ((MediaItem)_items[k]).Aspect * h; x += _w[k] + Gap; }
                 h += Caption;
             }
-            for (var k = first; k < i; k++) _rowOf[k] = _rows.Count;
+            for (var k = first; k < i; k++)
+                _rowOf[k] = _rows.Count;
             _rows.Add(new Row { Y = y, H = h, First = first, Count = i - first });
             y += h + Gap;
         }
@@ -85,14 +105,16 @@ public sealed class MediaLayout
     int RowAt(double y)
     {
         int lo = 0, hi = _rows.Count - 1;
-        while (lo < hi) { var m = (lo + hi + 1) / 2; if (_rows[m].Y <= y) lo = m; else hi = m - 1; }
+        while (lo < hi)
+        { var m = (lo + hi + 1) / 2; if (_rows[m].Y <= y) lo = m; else hi = m - 1; }
         return Math.Max(0, lo);
     }
 
     /// <summary>What is between two heights. Nothing: the last one is before the first one.</summary>
     public (int First, int Last) Range(double top, double bottom)
     {
-        if (_rows.Count == 0) return (0, -1);
+        if (_rows.Count == 0)
+            return (0, -1);
         var last = _rows[RowAt(bottom)];
         return (_rows[RowAt(top)].First, last.First + last.Count - 1);
     }
@@ -102,24 +124,31 @@ public sealed class MediaLayout
     /// <summary>The item reached from another one with an arrow key.</summary>
     public int Move(int i, int dx, int dy)
     {
-        if (_items.Count == 0 || _rows.Count == 0) return -1;
-        if (i < 0) return Next(-1, 1);
-        if (dx != 0) return Next(i, dx) is var k and >= 0 ? k : i;
+        if (_items.Count == 0 || _rows.Count == 0)
+            return -1;
+        if (i < 0)
+            return Next(-1, 1);
+        if (dx != 0)
+            return Next(i, dx) is var k and >= 0 ? k : i;
         var mid = _x[i] + _w[i] / 2;
         for (int r = _rowOf[i] + Math.Sign(dy), left = Math.Abs(dy); r >= 0 && r < _rows.Count; r += Math.Sign(dy))
         {
             var row = _rows[r];
-            if (_items[row.First] is DateHeader) continue;
+            if (_items[row.First] is DateHeader)
+                continue;
             var best = Enumerable.Range(row.First, row.Count).MinBy(k => Math.Abs(_x[k] + _w[k] / 2 - mid));
             i = best;
-            if (--left == 0) break;
+            if (--left == 0)
+                break;
         }
         return i;
     }
 
     int Next(int i, int d)
     {
-        for (i += d; i >= 0 && i < _items.Count; i += d) if (_items[i] is MediaItem) return i;
+        for (i += d; i >= 0 && i < _items.Count; i += d)
+        if (_items[i] is MediaItem)
+            return i;
         return -1;
     }
 

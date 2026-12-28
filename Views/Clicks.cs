@@ -19,8 +19,10 @@ sealed class Clicks
     /// <returns>It was the third click, and that is all it was for.</returns>
     public bool Down()
     {
-        if (!_wait.IsEnabled) return false;
-        _wait.Stop(); _three = Environment.TickCount64;
+        if (!_wait.IsEnabled)
+            return false;
+        _wait.Stop();
+        _three = Environment.TickCount64;
         Three?.Invoke();
         return true;
     }

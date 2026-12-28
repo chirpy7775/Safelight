@@ -39,7 +39,8 @@ public sealed partial class VideoView : UserControl
         Root.PointerMoved += (_, e) =>
         {
             var q = e.GetCurrentPoint(Root).Position;
-            if (!_barOff && (Bar.Opacity > 0 || e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Touch) && Math.Abs(q.X - _at.X) + Math.Abs(q.Y - _at.Y) > 2) Wake();
+            if (!_barOff && (Bar.Opacity > 0 || e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Touch) && Math.Abs(q.X - _at.X) + Math.Abs(q.Y - _at.Y) > 2)
+                Wake();
             _at = q;
         };
         Root.PointerExited += (_, _) => { if (!_paused) { _hide.Stop(); _hide.Start(); } };
@@ -51,9 +52,14 @@ public sealed partial class VideoView : UserControl
         // The first click of the two has already hidden or shown the bar: undo that.
         Panel.DoubleTapped += (_, e) =>
         {
-            if (_plain && e.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse) { _clicks.Double(); return; }
-            if (Environment.TickCount64 - _asked < 400) return;
-            if (_barBefore) Wake(); else if (!_plain) HideBar();
+            if (_plain && e.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+            { _clicks.Double(); return; }
+            if (Environment.TickCount64 - _asked < 400)
+                return;
+            if (_barBefore)
+                Wake();
+            else if (!_plain)
+                HideBar();
             _asked = Environment.TickCount64;
             FullScreenRequested?.Invoke();
         };
@@ -71,7 +77,8 @@ public sealed partial class VideoView : UserControl
     {
         var bar = Bar.Opacity > 0 ? Bar.ActualHeight + Bar.Margin.Bottom : 0;
         var at = Math.Round(100 * (1 - bar / Math.Max(1, Panel.ActualHeight)));
-        if (_p == null || at < 50 || at == _subPos) return;
+        if (_p == null || at < 50 || at == _subPos)
+            return;
         _p.Set("sub-pos", _subPos = at);
     }
 
@@ -87,14 +94,22 @@ public sealed partial class VideoView : UserControl
     /// <param name="once">Slide show: play at once and do not repeat.</param>
     public void Play(string path, bool plain, bool once = false)
     {
-        Path = path; _plain = plain; _once = once; _ended = Failed = false; _duration = 0;
+        Path = path;
+        _plain = plain;
+        _once = once;
+        _ended = Failed = false;
+        _duration = 0;
         _hold = !(plain || once || Settings.Current.AutoplayVideo);
-        _shown.TrySetResult(); _shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _shown.TrySetResult();
+        _shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
         VideoCrash.Open(this, path);
         ErrorText.Visibility = Visibility.Collapsed;
         Bar.Visibility = plain ? Visibility.Collapsed : Visibility.Visible;
         SpeedText.Text = "1×";
-        if (_p != null) Begin(_p); else { _paused = _hold; Icon(); if (!_making) _ = Make(path); }
+        if (_p != null)
+            Begin(_p);
+        else
+        { _paused = _hold; Icon(); if (!_making) _ = Make(path); }
         Wake();
     }
 
@@ -105,11 +120,14 @@ public sealed partial class VideoView : UserControl
         _making = true;
         MpvPlayer? p = null;
         int w = PxW, h = PxH;
-        try { p = await Program.TakePlayer(path) ?? await Task.Run(() => new MpvPlayer(w, h)); }
+        try
+        { p = await Program.TakePlayer(path) ?? await Task.Run(() => new MpvPlayer(w, h)); }
         catch (Exception e) { Paths.LogError("mpv", e); }
         _making = false;
-        if (_closed) { p?.Dispose(); return; }
-        if (p == null) { if (Path != null) Fail(Tr("Can’t start the video player")); return; }
+        if (_closed)
+        { p?.Dispose(); return; }
+        if (p == null)
+        { if (Path != null) Fail(Tr("Can’t start the video player")); return; }
         _p = p;
         p.SwapChain += c => { if (!DispatcherQueue.TryEnqueue(() => { if (_p == p) { SetChain(c); Resize(); } Marshal.Release(c); })) Marshal.Release(c); };   // the panel keeps its own reference
         p.Property += (n, v) => DispatcherQueue.TryEnqueue(() => { if (_p == p) OnProperty(n, v); });
@@ -117,7 +135,10 @@ public sealed partial class VideoView : UserControl
         p.Failed += e => DispatcherQueue.TryEnqueue(() => { if (_p == p) Fail(Tr("Can’t play this file")); });
         p.Listen();
         Resize();
-        if (Path != null) Begin(p); else if (p.Opened != null) { p.Command("stop"); p.Opened = null; }
+        if (Path != null)
+            Begin(p);
+        else if (p.Opened != null)
+        { p.Command("stop"); p.Opened = null; }
     }
 
     void Begin(MpvPlayer p)
@@ -128,7 +149,8 @@ public sealed partial class VideoView : UserControl
         p.Set("background-color", !_plain ? "#000000" : ActualTheme == ElementTheme.Dark ? "#202020" : "#F3F3F3");
         p.Set("speed", 1.0);
         p.Set("loop-file", _plain || Settings.Current.LoopVideo && !_once ? "inf" : "no");
-        if (p.Opened != Path) p.Play(Path!);
+        if (p.Opened != Path)
+            p.Play(Path!);
         p.Opened = null;
         p.Set("pause", _hold);
     }
@@ -136,18 +158,22 @@ public sealed partial class VideoView : UserControl
     /// <summary>The slide show has started on this video.</summary>
     public void PlayOnce()
     {
-        _once = true; _hold = false;
+        _once = true;
+        _hold = false;
         _p?.Set("loop-file", "no");
-        if (_ended) SeekTo(0);
+        if (_ended)
+            SeekTo(0);
         _p?.Set("pause", false);
     }
 
     public void Stop()
     {
-        if (Path == null) return;
+        if (Path == null)
+            return;
         Path = null;
         _shown.TrySetResult();
-        _hide.Stop(); _clicks.Stop();
+        _hide.Stop();
+        _clicks.Stop();
         _p?.Set("pause", true);
         _p?.Command("stop");
         VideoCrash.Open(this, null);
@@ -157,10 +183,12 @@ public sealed partial class VideoView : UserControl
     {
         _closed = true;
         _shown.TrySetResult();
-        _hide.Stop(); _clicks.Stop();
+        _hide.Stop();
+        _clicks.Stop();
         SetChain(0);
         _p?.Dispose();
-        _p = null; Path = null;
+        _p = null;
+        Path = null;
         VideoCrash.Open(this, null);
     }
 
@@ -172,15 +200,31 @@ public sealed partial class VideoView : UserControl
         {
             case "time-pos" when v is double t:
                 PosText.Text = Format(t);
-                if (Environment.TickCount64 - _seekHold > 400) { _updating = true; Seek.Value = t; _updating = false; }
+                if (Environment.TickCount64 - _seekHold > 400)
+                { _updating = true; Seek.Value = t; _updating = false; }
                 break;
             case "duration" when v is double d:
-                _duration = d; DurText.Text = Format(d);
-                _updating = true; Seek.Maximum = Math.Max(0.1, d); Seek.StepFrequency = Math.Max(0.01, d / 2000); _updating = false;
+                _duration = d;
+                DurText.Text = Format(d);
+                _updating = true;
+                Seek.Maximum = Math.Max(0.1, d);
+                Seek.StepFrequency = Math.Max(0.01, d / 2000);
+                _updating = false;
                 break;
-            case "pause" when v is bool b: _paused = b; Icon(); Wake(); break;
-            case "eof-reached": _ended = v is true; Icon(); if (_ended) { Wake(); Ended?.Invoke(); } break;
-            case "track-list/count": TracksBtn.Visibility = v is long and > 2 ? Visibility.Visible : Visibility.Collapsed; break;
+            case "pause" when v is bool b:
+                _paused = b;
+                Icon();
+                Wake();
+                break;
+            case "eof-reached":
+                _ended = v is true;
+                Icon();
+                if (_ended)
+                { Wake(); Ended?.Invoke(); }
+                break;
+            case "track-list/count":
+                TracksBtn.Visibility = v is long and > 2 ? Visibility.Visible : Visibility.Collapsed;
+                break;
         }
     }
 
@@ -194,13 +238,17 @@ public sealed partial class VideoView : UserControl
 
     public void Wake()
     {
-        if (_plain) return;
+        if (_plain)
+            return;
         _barOff = false;
-        if (Bar.Opacity == 0) _woke = Environment.TickCount64;
-        Bar.Opacity = 1; Bar.IsHitTestVisible = true;
+        if (Bar.Opacity == 0)
+            _woke = Environment.TickCount64;
+        Bar.Opacity = 1;
+        Bar.IsHitTestVisible = true;
         Subtitles();
         _hide.Stop();
-        if (!_paused && !_ended) _hide.Start();
+        if (!_paused && !_ended)
+            _hide.Start();
     }
 
     void HideBar() { Bar.Opacity = 0; Bar.IsHitTestVisible = false; Subtitles(); }
@@ -208,9 +256,11 @@ public sealed partial class VideoView : UserControl
     /// <summary>A click on the picture hides the bar until the next click, also while paused.</summary>
     void ToggleBar()
     {
-        if (_plain) return;
+        if (_plain)
+            return;
         // The hand moves the mouse a little in a click. If that has just shown the bar, the click was meant to show it.
-        if (Bar.Opacity == 0 || Environment.TickCount64 - _woke < 300) { Wake(); return; }
+        if (Bar.Opacity == 0 || Environment.TickCount64 - _woke < 300)
+        { Wake(); return; }
         _hide.Stop();
         _barOff = true;
         HideBar();
@@ -218,10 +268,14 @@ public sealed partial class VideoView : UserControl
 
     public void TogglePlay()
     {
-        if (_plain) return;
-        if (_p == null) { _hold = _paused = !_hold; Icon(); }   // it is not ready yet
-        else if (_ended) { SeekTo(0); _p.Set("pause", false); }
-        else _p.Set("pause", !_paused);
+        if (_plain)
+            return;
+        if (_p == null)
+        { _hold = _paused = !_hold; Icon(); }   // it is not ready yet
+        else if (_ended)
+        { SeekTo(0); _p.Set("pause", false); }
+        else
+            _p.Set("pause", !_paused);
     }
 
     void SeekTo(double s) => _p?.Command("seek", s.ToString("0.###", CultureInfo.InvariantCulture), "absolute+exact");
@@ -231,7 +285,8 @@ public sealed partial class VideoView : UserControl
     void ApplyVolume()
     {
         var m = _plain || Settings.Current.Muted;
-        _p?.Set("volume", Settings.Current.Volume); _p?.Set("mute", m);
+        _p?.Set("volume", Settings.Current.Volume);
+        _p?.Set("mute", m);
         MuteIcon.Glyph = m || Settings.Current.Volume == 0 ? "\uE74F" : "\uE767";
     }
 
@@ -257,7 +312,8 @@ public sealed partial class VideoView : UserControl
 
     async void Tracks_Click(object s, RoutedEventArgs e)
     {
-        if (_p is not { } p) return;
+        if (_p is not { } p)
+            return;
         var (tracks, audio, subs) = await Task.Run(() =>
         {
             var l = new List<(string? type, string id, string name)>();
@@ -268,7 +324,8 @@ public sealed partial class VideoView : UserControl
             }
             return (l, p.Get("aid"), p.Get("sid"));
         });
-        if (_p != p) return;
+        if (_p != p)
+            return;
         var f = new MenuFlyout();
         foreach (var (type, prop, title, cur) in new[] { ("audio", "aid", Tr("Audio"), audio), ("sub", "sid", Tr("Subtitles"), subs) })
         {
@@ -279,9 +336,12 @@ public sealed partial class VideoView : UserControl
                 i.Click += (_, _) => _p?.Set(prop, id);
                 sub.Items.Add(i);
             }
-            if (type == "sub") Add(Tr("Off"), "no");
-            foreach (var (_, id, name) in tracks.Where(t => t.type == type)) Add(name.Length > 0 ? name : Tr("Track {0}", id), id);
-            if (sub.Items.Count > 0) f.Items.Add(sub);
+            if (type == "sub")
+                Add(Tr("Off"), "no");
+            foreach (var (_, id, name) in tracks.Where(t => t.type == type))
+                Add(name.Length > 0 ? name : Tr("Track {0}", id), id);
+            if (sub.Items.Count > 0)
+                f.Items.Add(sub);
         }
         f.ShowAt(TracksBtn);
     }
@@ -292,16 +352,19 @@ public sealed partial class VideoView : UserControl
     static List<(string, string)> Details(MpvPlayer p, string path)
     {
         var r = new List<(string, string)>();
-        if (p.Get("path") != path) return r;   // it is still at the file before, or at the next one already
+        if (p.Get("path") != path)
+            return r;   // it is still at the file before, or at the next one already
         static string Line(params string?[] parts) => string.Join("  ·  ", parts.Where(x => x != null));
         var audio = Written(p, "audio");
-        if (audio == 0) audio = p.GetInt("audio-bitrate");   // measured while it plays, and for sound that is nearly the same all the time
+        if (audio == 0)
+            audio = p.GetInt("audio-bitrate");   // measured while it plays, and for sound that is nearly the same all the time
         if ((p.Get("video-codec-name") ?? p.Get("video-format")) is { } codec)
         {
             var video = Written(p, "video");
             var rate = Rate(video);
             // Matroska may say nothing about it: the video is what the sound leaves of the file
-            if (video == 0 && p.GetDouble("duration") is > 0 and var d) rate = Rate((long)(p.GetInt("file-size") * 8 / d) - audio, "≈ ");
+            if (video == 0 && p.GetDouble("duration") is > 0 and var d)
+                rate = Rate((long)(p.GetInt("file-size") * 8 / d) - audio, "≈ ");
             r.Add((Tr("Video"), Line(codec.ToUpperInvariant(), $"{p.GetDouble("container-fps"):0.##} {Tr("fps")}", rate)));
         }
         if (p.Get("audio-codec-name") is { } a)
@@ -313,7 +376,8 @@ public sealed partial class VideoView : UserControl
     static long Written(MpvPlayer p, string type)
     {
         var track = $"current-tracks/{type}/";
-        if (p.GetInt(track + "demux-bitrate") is > 0 and var rate) return rate;
+        if (p.GetInt(track + "demux-bitrate") is > 0 and var rate)
+            return rate;
         return long.TryParse(p.Get(track + "metadata/by-key/BPS") ?? p.Get(track + "metadata/by-key/BPS-eng"), out var tag) ? tag : 0;
     }
 
@@ -325,11 +389,13 @@ public sealed partial class VideoView : UserControl
 
     unsafe void SetChain(nint chain)
     {
-        if (chain == 0 && _chain == 0) return;
+        if (chain == 0 && _chain == 0)
+            return;
         _chain = chain;
         var unk = ((WinRT.IWinRTObject)Panel).NativeObject.ThisPtr;
         Marshal.ThrowExceptionForHR(Marshal.QueryInterface(unk, in PanelNative, out var native));
-        try { Marshal.ThrowExceptionForHR(((delegate* unmanaged<nint, nint, int>)(*(void***)native)[3])(native, chain)); }
+        try
+        { Marshal.ThrowExceptionForHR(((delegate* unmanaged<nint, nint, int>)(*(void***)native)[3])(native, chain)); }
         finally { Marshal.Release(native); }
     }
 
@@ -338,7 +404,8 @@ public sealed partial class VideoView : UserControl
     /// <summary>The chain is in physical pixels, the panel in DIPs.</summary>
     unsafe void ApplyScale()
     {
-        if (_chain == 0 || Marshal.QueryInterface(_chain, in SwapChain2, out var sc) < 0) return;
+        if (_chain == 0 || Marshal.QueryInterface(_chain, in SwapChain2, out var sc) < 0)
+            return;
         var m = new Matrix { M11 = 1 / Panel.CompositionScaleX, M22 = 1 / Panel.CompositionScaleY };
         ((delegate* unmanaged<nint, Matrix*, int>)(*(void***)sc)[34])(sc, &m);
         Marshal.Release(sc);

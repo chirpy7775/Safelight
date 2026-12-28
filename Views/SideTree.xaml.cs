@@ -54,7 +54,8 @@ public sealed partial class SideTree : UserControl, ISide
         {
             var seen = InSight(e.PreviousSize.Height);
             Indent();
-            if (seen) DispatcherQueue.TryEnqueue(ToMiddle);   // the marked line stays in sight
+            if (seen)
+                DispatcherQueue.TryEnqueue(ToMiddle);   // the marked line stays in sight
         };
         Update(false);   // the places may have answered already
     }
@@ -94,12 +95,16 @@ public sealed partial class SideTree : UserControl, ISide
             if (top != null && y > 0)
             {
                 var n = IndexOf(top);
-                for (var f = (top as TreeFile)?.In ?? (top as TreeFolder)?.Parent; n < 0 && f != null; f = f.Parent) (n, over) = (IndexOf(f), 0);
-                if (n >= 0) { Scroll.UpdateLayout(); if (Math.Abs(_layout.Top(n) + over - y) > 0.5) JumpTo(_layout.Top(n) + over); }
+                for (var f = (top as TreeFile)?.In ?? (top as TreeFolder)?.Parent; n < 0 && f != null; f = f.Parent)
+                    (n, over) = (IndexOf(f), 0);
+                if (n >= 0)
+                { Scroll.UpdateLayout(); if (Math.Abs(_layout.Top(n) + over - y) > 0.5) JumpTo(_layout.Top(n) + over); }
             }
         }
-        foreach (var (k, c) in _live) { if (k < _rows.Count) c.State(Opens(_rows[k]), IsWhole(_rows[k])); c.Mark(k == _tree.Marked); }
-        if (point) DispatcherQueue.TryEnqueue(ToMiddle);
+        foreach (var (k, c) in _live)
+        { if (k < _rows.Count) c.State(Opens(_rows[k]), IsWhole(_rows[k])); c.Mark(k == _tree.Marked); }
+        if (point)
+            DispatcherQueue.TryEnqueue(ToMiddle);
     }
 
     bool Opens(object row) => row is TreeFolder f && _tree.Opens(f);
@@ -109,7 +114,8 @@ public sealed partial class SideTree : UserControl, ISide
     int IndexOf(object row)
     {
         for (var i = 0; i < _rows.Count; i++)
-            if (_rows[i] == row || row is TreeFile a && _rows[i] is TreeFile b && a.In == b.In && string.Equals(a.Item.Path, b.Item.Path, StringComparison.OrdinalIgnoreCase)) return i;
+            if (_rows[i] == row || row is TreeFile a && _rows[i] is TreeFile b && a.In == b.In && string.Equals(a.Item.Path, b.Item.Path, StringComparison.OrdinalIgnoreCase))
+                return i;
         return -1;
     }
 
@@ -119,9 +125,11 @@ public sealed partial class SideTree : UserControl, ISide
     void Indent()
     {
         var step = Math.Clamp((ActualWidth - 202) / Math.Max(1, _deepest), 3, 16);
-        if (Math.Abs(step - _step) < 0.5) return;
+        if (Math.Abs(step - _step) < 0.5)
+            return;
         _step = step;
-        foreach (var c in _live.Values) c.Indent(step);
+        foreach (var c in _live.Values)
+            c.Indent(step);
     }
 
     bool InSight(double height) => _tree.Marked is >= 0 and var i && _layout.Top(i) >= Scroll.VerticalOffset - 1 && _layout.Top(i + 1) <= Scroll.VerticalOffset + height + 1;
@@ -129,18 +137,22 @@ public sealed partial class SideTree : UserControl, ISide
     /// <summary>The marked line comes into the middle when it is out of sight.</summary>
     void ToMiddle()
     {
-        if (_tree.Marked is var i && i < 0) return;
+        if (_tree.Marked is var i && i < 0)
+            return;
         Scroll.UpdateLayout();
-        if (Scroll.ViewportHeight <= 0 || InSight(Scroll.ViewportHeight)) return;
+        if (Scroll.ViewportHeight <= 0 || InSight(Scroll.ViewportHeight))
+            return;
         JumpTo((_layout.Top(i) + _layout.Top(i + 1) - Scroll.ViewportHeight) / 2);
     }
 
     void OnWheel(object s, PointerRoutedEventArgs e)
     {
         var p = e.GetCurrentPoint(Root);
-        if (!InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down)) { if (!e.Handled) e.Handled = _wheel.Turn(p, Scroll.ViewportHeight, FolderHeight); return; }
+        if (!InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down))
+        { if (!e.Handled) e.Handled = _wheel.Turn(p, Scroll.ViewportHeight, FolderHeight); return; }
         e.Handled = true;
-        if (p.Properties.MouseWheelDelta == 0) return;
+        if (p.Properties.MouseWheelDelta == 0)
+            return;
         // One line stays where it is, the current file if it can be seen. The list tells its new place with a delay, and a fast wheel does not wait for it
         var now = Environment.TickCount64;
         if (now - _sized > 500)
@@ -167,23 +179,30 @@ public sealed partial class SideTree : UserControl, ISide
 
     static TreeCell? Cell(PointerRoutedEventArgs e)
     {
-        for (var x = e.OriginalSource as DependencyObject; x != null; x = VisualTreeHelper.GetParent(x)) if (x is TreeCell c) return c;
+        for (var x = e.OriginalSource as DependencyObject; x != null; x = VisualTreeHelper.GetParent(x))
+        if (x is TreeCell c)
+            return c;
         return null;
     }
 
     void OnReleased(object s, PointerRoutedEventArgs e)
     {
-        var down = _down; _down = null;
-        if (down == null || Cell(e) is not { Row: { } row } c || !row.Equals(down)) return;
+        var down = _down;
+        _down = null;
+        if (down == null || Cell(e) is not { Row: { } row } c || !row.Equals(down))
+            return;
         // Who clicks a name twice, as in Explorer, wants to open the folder and not to close it at once
         var now = Environment.TickCount64;
         var twice = row.Equals(_last) && now - _when < GetDoubleClickTime();
         (_last, _when) = (row, now);
-        if (row is TreeFile t) { if (!twice) { _tree.Choose(t); Opened?.Invoke(t.Item, t.In); } }
+        if (row is TreeFile t)
+        { if (!twice) { _tree.Choose(t); Opened?.Invoke(t.Item, t.In); } }
         else if (row is TreeFolder f)
         {
-            if (_tree.Opens(f) && c.OnArrow(e.GetCurrentPoint(c).Position.X)) { _last = null; _ = _tree.Toggle(f); }
-            else if (!twice && _tree.Choose(f) is { } files) FolderPicked?.Invoke(f.Path, files);
+            if (_tree.Opens(f) && c.OnArrow(e.GetCurrentPoint(c).Position.X))
+            { _last = null; _ = _tree.Toggle(f); }
+            else if (!twice && _tree.Choose(f) is { } files)
+                FolderPicked?.Invoke(f.Path, files);
         }
     }
 
@@ -222,7 +241,8 @@ sealed partial class TreeLayout : VirtualizingLayout
     {
         _count = rows.Count;
         var top = new double[_count + 1];
-        for (var i = 0; i < _count; i++) top[i + 1] = top[i] + (rows[i] is TreeFolder ? Folder : File);
+        for (var i = 0; i < _count; i++)
+            top[i + 1] = top[i] + (rows[i] is TreeFolder ? Folder : File);
         _top = top;
         InvalidateMeasure();
     }
@@ -230,7 +250,8 @@ sealed partial class TreeLayout : VirtualizingLayout
     public double Top(int i) => _top[Math.Clamp(i, 0, _count)];
     public int IndexAt(double y)
     {
-        if (_count == 0) return -1;
+        if (_count == 0)
+            return -1;
         var i = Array.BinarySearch(_top, y);
         return Math.Clamp(i < 0 ? ~i - 1 : i, 0, _count - 1);
     }
@@ -247,22 +268,27 @@ sealed partial class TreeLayout : VirtualizingLayout
     {
         foreach (var (i, e) in _shown)
         {
-            if (i >= from && i <= to) continue;
+            if (i >= from && i <= to)
+                continue;
             _shown.Remove(i);
-            try { c.RecycleElement(e); } catch (ArgumentException) { }
+            try
+            { c.RecycleElement(e); }
+            catch (ArgumentException) { }
         }
     }
 
     protected override Size MeasureOverride(VirtualizingLayoutContext c, Size available)
     {
         var width = double.IsFinite(available.Width) ? available.Width : 280;
-        if (_count == 0 || c.ItemCount != _count) { Free(c, 0, -1); return new(width, _top[_count]); }
+        if (_count == 0 || c.ItemCount != _count)
+        { Free(c, 0, -1); return new(width, _top[_count]); }
         var r = c.RealizationRect;
         int from = IndexAt(r.Y), to = IndexAt(r.Y + r.Height);
         Free(c, from, to);
         for (var i = from; i <= to; i++)
         {
-            if (!_shown.TryGetValue(i, out var e)) _shown[i] = e = c.GetOrCreateElementAt(i, ElementRealizationOptions.SuppressAutoRecycle);
+            if (!_shown.TryGetValue(i, out var e))
+                _shown[i] = e = c.GetOrCreateElementAt(i, ElementRealizationOptions.SuppressAutoRecycle);
             e.Measure(new(width, _top[i + 1] - _top[i]));
         }
         return new(width, _top[_count]);
@@ -270,7 +296,9 @@ sealed partial class TreeLayout : VirtualizingLayout
 
     protected override Size ArrangeOverride(VirtualizingLayoutContext c, Size final)
     {
-        foreach (var (i, e) in _shown) if (i < _count) e.Arrange(new(0, _top[i], final.Width, _top[i + 1] - _top[i]));
+        foreach (var (i, e) in _shown)
+        if (i < _count)
+            e.Arrange(new(0, _top[i], final.Width, _top[i + 1] - _top[i]));
         return final;
     }
 }
@@ -300,10 +328,13 @@ sealed partial class TreeCell : UserControl
     public TreeCell()
     {
         IsTabStop = false;
-        foreach (var c in new ColumnDefinition[] { _pad, new() { Width = GridLength.Auto }, _lead, new() { Width = new(1, GridUnitType.Star) }, new() { Width = GridLength.Auto } }) _root.ColumnDefinitions.Add(c);
+        foreach (var c in new ColumnDefinition[] { _pad, new() { Width = GridLength.Auto }, _lead, new() { Width = new(1, GridUnitType.Star) }, new() { Width = GridLength.Auto } })
+            _root.ColumnDefinitions.Add(c);
         _box.Child = _img;
-        foreach (var (e, column) in new (FrameworkElement, int)[] { (_back, 0), (_pill, 0), (_arrow, 1), (_box, 2), (_icon, 2), (_play, 2), (_name, 3), (_heart, 4), (_whole, 4) }) { Grid.SetColumn(e, column); _root.Children.Add(e); }
-        Grid.SetColumnSpan(_back, 5); Grid.SetColumnSpan(_pill, 5);
+        foreach (var (e, column) in new (FrameworkElement, int)[] { (_back, 0), (_pill, 0), (_arrow, 1), (_box, 2), (_icon, 2), (_play, 2), (_name, 3), (_heart, 4), (_whole, 4) })
+        { Grid.SetColumn(e, column); _root.Children.Add(e); }
+        Grid.SetColumnSpan(_back, 5);
+        Grid.SetColumnSpan(_pill, 5);
         Content = _root;
         SizeChanged += (_, e) => { if (Row is TreeFile t) { Fit(e.NewSize.Height); if (Sharp > _size) _ = Load(t.Item); } };
         _name.IsTextTrimmedChanged += (_, _) => Tip();
@@ -323,7 +354,8 @@ sealed partial class TreeCell : UserControl
     public void State(bool opens, bool whole)
     {
         _whole.Visibility = whole ? Visibility.Visible : Visibility.Collapsed;
-        if (Row is TreeFolder f) { _arrow.Glyph = f.IsOpen ? "\uE70D" : "\uE76C"; _arrow.Opacity = opens ? 0.7 : 0; }
+        if (Row is TreeFolder f)
+        { _arrow.Glyph = f.IsOpen ? "\uE70D" : "\uE76C"; _arrow.Opacity = opens ? 0.7 : 0; }
     }
     public void Mark(bool on) { _marked = on; Visual(); }
     /// <summary>A file begins under the arrow of its folder's subfolders.</summary>
@@ -331,28 +363,36 @@ sealed partial class TreeCell : UserControl
 
     public void Bind(object row, bool marked, double step, bool opens, bool whole)
     {
-        if (Row != row) Unbind();
+        if (Row != row)
+            Unbind();
         Row = row;
-        Indent(step); Mark(marked); State(opens, whole);
+        Indent(step);
+        Mark(marked);
+        State(opens, whole);
         if (row is TreeFolder f)
         {
             CanDrag = false;
             _arrow.Visibility = Visibility.Visible;
-            _icon.Glyph = f.Glyph; _icon.Opacity = 1; _icon.Visibility = Visibility.Visible;
+            _icon.Glyph = f.Glyph;
+            _icon.Opacity = 1;
+            _icon.Visibility = Visibility.Visible;
             _box.Visibility = _play.Visibility = _heart.Visibility = Visibility.Collapsed;
             Name(f.Name);
             return;
         }
         var m = ((TreeFile)row).Item;
         CanDrag = true;
-        _arrow.Visibility = Visibility.Collapsed; _box.Visibility = Visibility.Visible;
+        _arrow.Visibility = Visibility.Collapsed;
+        _box.Visibility = Visibility.Visible;
         Fit(ActualHeight > 0 ? ActualHeight : Settings.Current.SideRow);
         _play.Visibility = m.IsVideo ? Visibility.Visible : Visibility.Collapsed;
         _heart.Visibility = Settings.Current.Favorites.Contains(m.Path) ? Visibility.Visible : Visibility.Collapsed;
         Name(m.Name);
         _size = Sharp;
-        if (ThumbService.Peek(m, _size) is { } img) Show(img);
-        else { _icon.Glyph = m.IsVideo ? "\uE714" : "\uEB9F"; _icon.Opacity = 0.4; _icon.Visibility = m.IsVideo ? Visibility.Collapsed : Visibility.Visible; _ = Load(m); }
+        if (ThumbService.Peek(m, _size) is { } img)
+            Show(img);
+        else
+        { _icon.Glyph = m.IsVideo ? "\uE714" : "\uEB9F"; _icon.Opacity = 0.4; _icon.Visibility = m.IsVideo ? Visibility.Collapsed : Visibility.Visible; _ = Load(m); }
     }
 
     new void Name(string s) { _name.Text = s; AutomationProperties.SetName(this, s); Tip(); }
@@ -369,8 +409,12 @@ sealed partial class TreeCell : UserControl
         try
         {
             var img = await ThumbService.GetAsync(m, cts.Token, _size);
-            if (cts.IsCancellationRequested) return;
-            if (img != null) Show(img); else if (!m.IsVideo) _icon.Glyph = "\uE7BA";
+            if (cts.IsCancellationRequested)
+                return;
+            if (img != null)
+                Show(img);
+            else if (!m.IsVideo)
+                _icon.Glyph = "\uE7BA";
         }
         catch (Exception e) { Paths.LogError("tree", e); }
     }

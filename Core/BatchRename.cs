@@ -25,8 +25,10 @@ public static partial class BatchRename
     /// <summary>Some programs write only the day into the name of the file. Then the time comes from the file, if that is of the same day.</summary>
     public static (DateTime when, DateFrom from) DateOf(MediaItem m)
     {
-        if (m.Taken is not { } t) return (m.Modified, DateFrom.File);
-        if (t.TimeOfDay != TimeSpan.Zero || MetaReader.DateFromName(m.Name) != t) return (t, DateFrom.Picture);
+        if (m.Taken is not { } t)
+            return (m.Modified, DateFrom.File);
+        if (t.TimeOfDay != TimeSpan.Zero || MetaReader.DateFromName(m.Name) != t)
+            return (t, DateFrom.Picture);
         return (m.Modified.Date == t ? m.Modified : t, DateFrom.Name);
     }
 
@@ -34,8 +36,12 @@ public static partial class BatchRename
     {
         "*" => Path.GetFileNameWithoutExtension(m.Path),
         "$P" => Path.GetFileName(Path.GetDirectoryName(m.Path)) is { Length: > 0 } p ? p : m.Path[..1],   // the drive itself has no name
-        "$Y" => $"{d.Year:0000}", "$M" => $"{d.Month:00}", "$D" => $"{d.Day:00}",
-        "$H" => $"{d.Hour:00}", "$N" => $"{d.Minute:00}", "$S" => $"{d.Second:00}",
+        "$Y" => $"{d.Year:0000}",
+        "$M" => $"{d.Month:00}",
+        "$D" => $"{d.Day:00}",
+        "$H" => $"{d.Hour:00}",
+        "$N" => $"{d.Minute:00}",
+        "$S" => $"{d.Second:00}",
         var n => number.ToString().PadLeft(n.Length, '0')
     }).Trim();
 
@@ -46,7 +52,8 @@ public static partial class BatchRename
         foreach (var dir in files.Select(m => Path.GetDirectoryName(m.Path)!).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var names = r[dir] = new(StringComparer.OrdinalIgnoreCase);
-            try { foreach (var p in Directory.EnumerateFileSystemEntries(dir)) names.Add(Path.GetFileName(p)); }
+            try
+            { foreach (var p in Directory.EnumerateFileSystemEntries(dir)) names.Add(Path.GetFileName(p)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         return r;
@@ -67,16 +74,22 @@ public static partial class BatchRename
             var e = Path.GetExtension(files[i].Path);
             var dir = Path.GetDirectoryName(files[i].Path)!;
             want[i] = (dir, Fill(template, files[i], d, start + i), ext switch { NewExtension.Lower => e.ToLowerInvariant(), NewExtension.Upper => e.ToUpperInvariant(), _ => e }, from);
-            if (taken.TryGetValue(dir, out var t)) t.Remove(files[i].Name); else taken[dir] = new(StringComparer.OrdinalIgnoreCase);
+            if (taken.TryGetValue(dir, out var t))
+                t.Remove(files[i].Name);
+            else
+                taken[dir] = new(StringComparer.OrdinalIgnoreCase);
         }
         // Who is called so already stays so: the same files renamed twice must not change places
         for (var i = 0; i < n; i++)
-            if (files[i].Name == want[i].name + want[i].ext && taken[want[i].dir].Add(files[i].Name)) to[i] = files[i].Name;
+            if (files[i].Name == want[i].name + want[i].ext && taken[want[i].dir].Add(files[i].Name))
+                to[i] = files[i].Name;
         for (var i = 0; i < n; i++)
         {
-            var (dir, name, e, _) = want[i]; var own = files[i].Name;
+            var (dir, name, e, _) = want[i];
+            var own = files[i].Name;
             if (to[i] == null && own.Length > name.Length + e.Length + 1 && own.StartsWith(name + "_", StringComparison.Ordinal) && own.EndsWith(e, StringComparison.Ordinal)
-                && own[(name.Length + 1)..^e.Length].All(char.IsAsciiDigit) && taken[dir].Contains(name + e) && taken[dir].Add(own)) to[i] = own;
+                && own[(name.Length + 1)..^e.Length].All(char.IsAsciiDigit) && taken[dir].Contains(name + e) && taken[dir].Add(own))
+                to[i] = own;
         }
         var last = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var r = new List<NewName>(n);
@@ -87,7 +100,9 @@ public static partial class BatchRename
             {
                 var same = Path.Combine(dir, name + e);
                 var k = last.GetValueOrDefault(same, 0);
-                do to[i] = ++k == 1 ? name + e : $"{name}_{k}{e}"; while (!taken[dir].Add(to[i]!));
+                do
+                    to[i] = ++k == 1 ? name + e : $"{name}_{k}{e}";
+                while (!taken[dir].Add(to[i]!));
                 last[same] = k;
             }
             r.Add(new(files[i].Path, Path.Combine(dir, to[i]!), from));
@@ -112,7 +127,8 @@ public static partial class BatchRename
         void Move(string from, string to)
         {
             for (; ; Thread.Sleep(50))
-                try { File.Move(from, to); return; }
+                try
+                { File.Move(from, to); return; }
                 catch (IOException e) when ((e.HResult & 0xFFFF) is 32 or 33 && waits-- > 0) { }
         }
 
@@ -121,11 +137,13 @@ public static partial class BatchRename
             do
             {
                 var at = aside.GetValueOrDefault(x.from, x.from);
-                try { Move(at, x.to); done.Add(x); }
+                try
+                { Move(at, x.to); done.Add(x); }
                 catch (Exception e) when (Trouble(e))
                 {
                     failed.Add((x.from, e));
-                    if (at != x.from) Return(at, x.from);
+                    if (at != x.from)
+                        Return(at, x.from);
                 }
                 held.Remove(x.from);
             } while (waiting.Remove(x.from, out x));
@@ -137,23 +155,32 @@ public static partial class BatchRename
             for (var k = 1; ; k++)
             {
                 var free = k == 1 ? to : Path.Combine(Path.GetDirectoryName(to)!, $"{Path.GetFileNameWithoutExtension(to)}_{k}{Path.GetExtension(to)}");
-                if (File.Exists(free) && k < 1000) continue;
-                try { Move(at, free); at = free; } catch (Exception e) when (Trouble(e)) { Paths.LogError("rename", e); }
-                if (at != to) done.Add((to, at));
+                if (File.Exists(free) && k < 1000)
+                    continue;
+                try
+                { Move(at, free); at = free; }
+                catch (Exception e) when (Trouble(e)) { Paths.LogError("rename", e); }
+                if (at != to)
+                    done.Add((to, at));
                 return;
             }
         }
 
         foreach (var x in left)
-            if (held.Contains(x.to) && !string.Equals(x.from, x.to, StringComparison.OrdinalIgnoreCase)) waiting[x.to] = x; else Go(x);
+            if (held.Contains(x.to) && !string.Equals(x.from, x.to, StringComparison.OrdinalIgnoreCase))
+                waiting[x.to] = x;
+            else
+                Go(x);
         while (waiting.Count > 0)
         {
             var x = waiting.Values.First();
             var place = Path.Combine(Path.GetDirectoryName(x.from)!, $"~{Guid.NewGuid():N}{Path.GetExtension(x.from)}");
-            try { Move(x.from, place); aside[x.from] = place; }
+            try
+            { Move(x.from, place); aside[x.from] = place; }
             catch (Exception e) when (Trouble(e)) { failed.Add((x.from, e)); waiting.Remove(x.to); }
             held.Remove(x.from);
-            if (waiting.Remove(x.from, out var next)) Go(next);
+            if (waiting.Remove(x.from, out var next))
+                Go(next);
         }
         return (done, failed);
     }

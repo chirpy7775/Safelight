@@ -14,8 +14,10 @@ public static class FileScan
 
     static EnumerationOptions Opt(bool recurse) => new()
     {
-        RecurseSubdirectories = recurse, IgnoreInaccessible = true,
-        AttributesToSkip = FileAttributes.Hidden | FileAttributes.System, BufferSize = 65536
+        RecurseSubdirectories = recurse,
+        IgnoreInaccessible = true,
+        AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+        BufferSize = 65536
     };
 
     // Some programs leave times that do not exist. One such file must not spoil the whole folder
@@ -31,12 +33,15 @@ public static class FileScan
     public static List<MediaItem> Media(string folder, bool recurse, CancellationToken ct = default, Action<int>? found = null)
     {
         var res = new List<MediaItem>();
-        if (!Directory.Exists(folder)) return res;
+        if (!Directory.Exists(folder))
+            return res;
         var e = new FileSystemEnumerable<MediaItem>(folder, (ref FileSystemEntry f) => new MediaItem
         {
             Path = f.ToFullPath(),
             Kind = Formats.IsVideo(f.FileName.ToString()) ? MediaKind.Video : MediaKind.Image,
-            Size = f.Length, Modified = Written(ref f), Created = Made(ref f),
+            Size = f.Length,
+            Modified = Written(ref f),
+            Created = Made(ref f),
             Offline = IsOffline(f.Attributes)
         }, Opt(recurse))
         {
@@ -47,7 +52,8 @@ public static class FileScan
         foreach (var m in e)
         {
             ct.ThrowIfCancellationRequested();
-            if (Formats.LooksLikeMedia(m.Path, m.Size)) { res.Add(m); found?.Invoke(res.Count); }
+            if (Formats.LooksLikeMedia(m.Path, m.Size))
+            { res.Add(m); found?.Invoke(res.Count); }
         }
         return res;
     }
@@ -57,14 +63,16 @@ public static class FileScan
         try
         {
             return new FileSystemEnumerable<MediaItem>(folder, (ref FileSystemEntry f) => new MediaItem { Path = f.ToFullPath(), Kind = MediaKind.Folder, Modified = Written(ref f), Created = Made(ref f) }, Opt(false))
-                { ShouldIncludePredicate = (ref FileSystemEntry f) => f.IsDirectory }.OrderBy(d => d.Name, NaturalComparer.Instance).ToList();
+            { ShouldIncludePredicate = (ref FileSystemEntry f) => f.IsDirectory }.OrderBy(d => d.Name, NaturalComparer.Instance).ToList();
         }
         catch { return []; }
     }
 
     public static bool HasSubfolders(string folder)
     {
-        try { return new DirectoryInfo(folder).EnumerateDirectories("*", Opt(false)).Any(); } catch { return false; }
+        try
+        { return new DirectoryInfo(folder).EnumerateDirectories("*", Opt(false)).Any(); }
+        catch { return false; }
     }
 
     /// <summary>Are there subfolders? And if not, are there photos or videos?</summary>
@@ -74,9 +82,10 @@ public static class FileScan
         try
         {
             foreach (var isFolder in new FileSystemEnumerable<bool>(folder, (ref FileSystemEntry f) => f.IsDirectory, Opt(false))
-                { ShouldIncludePredicate = (ref FileSystemEntry f) => f.IsDirectory || Formats.IsMedia(f.FileName.ToString()) })
+            { ShouldIncludePredicate = (ref FileSystemEntry f) => f.IsDirectory || Formats.IsMedia(f.FileName.ToString()) })
             {
-                if (isFolder) return (true, files);
+                if (isFolder)
+                    return (true, files);
                 files = true;
             }
         }
@@ -89,7 +98,9 @@ public static class FileScan
         var n = NaturalComparer.Instance;
         // The dates may still be coming in on another thread, and an order that changes meanwhile is an error
         var dates = new Dictionary<MediaItem, DateTime>();
-        if (by == SortBy.Date) foreach (var m in list) dates[m] = m.Date;
+        if (by == SortBy.Date)
+        foreach (var m in list)
+            dates[m] = m.Date;
         Comparison<MediaItem> c = by switch
         {
             SortBy.Date => (a, b) => dates[a].CompareTo(dates[b]),
@@ -101,8 +112,10 @@ public static class FileScan
         list.Sort((a, b) =>
         {
             var r = c(a, b);
-            if (r == 0) r = n.Compare(a.Name, b.Name);
-            if (r == 0) r = string.CompareOrdinal(a.Path, b.Path);
+            if (r == 0)
+                r = n.Compare(a.Name, b.Name);
+            if (r == 0)
+                r = string.CompareOrdinal(a.Path, b.Path);
             return r * sign;
         });
     }

@@ -48,7 +48,8 @@ sealed class MediaCell
     {
         (_line, _plain, _caption) = (line, plain, line ? 0 : caption);
         _picture.Background = _brush;
-        _box.Child = _picture; _box.Style = Blank;
+        _box.Child = _picture;
+        _box.Style = Blank;
         _box.CornerRadius = new(line ? 3 : 6);
         _box.Margin = line ? new(2, 4, 6, 4) : Above(0);
         _all.Children.Add(_box);
@@ -61,17 +62,28 @@ sealed class MediaCell
             _more = [new(), new(), new()];
             for (var i = 0; i < 3; i++)
             {
-                _more[i].Style = App.Look("Label"); _more[i].VerticalAlignment = VerticalAlignment.Center; _more[i].TextTrimming = TextTrimming.CharacterEllipsis;
-                Grid.SetColumn(_more[i], 3 + i); _all.Children.Add(_more[i]);
+                _more[i].Style = App.Look("Label");
+                _more[i].VerticalAlignment = VerticalAlignment.Center;
+                _more[i].TextTrimming = TextTrimming.CharacterEllipsis;
+                Grid.SetColumn(_more[i], 3 + i);
+                _all.Children.Add(_more[i]);
             }
-            _more[2].HorizontalAlignment = HorizontalAlignment.Right; _more[2].Margin = new(0, 0, 12, 0);
+            _more[2].HorizontalAlignment = HorizontalAlignment.Right;
+            _more[2].Margin = new(0, 0, 12, 0);
         }
-        else if (caption > 0) _name = new()
-        {
-            FontSize = 12, Margin = new(4, 0, 4, 0), Height = caption, Padding = new(0, 6, 0, 0), VerticalAlignment = VerticalAlignment.Bottom,
-            TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
-        };
-        if (_name != null) _all.Children.Add(_name);
+        else if (caption > 0)
+            _name = new()
+            {
+                FontSize = 12,
+                Margin = new(4, 0, 4, 0),
+                Height = caption,
+                Padding = new(0, 6, 0, 0),
+                VerticalAlignment = VerticalAlignment.Bottom,
+                TextAlignment = TextAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+        if (_name != null)
+            _all.Children.Add(_name);
         Root.Content = _all;
         ToolTipService.SetToolTip(Root, _tip);
     }
@@ -85,7 +97,8 @@ sealed class MediaCell
 
     T Add<T>(T e, int column = 0, int span = 1) where T : FrameworkElement
     {
-        if (_line) { Grid.SetColumn(e, column); Grid.SetColumnSpan(e, span); }
+        if (_line)
+        { Grid.SetColumn(e, column); Grid.SetColumnSpan(e, span); }
         _all.Children.Add(e);
         return e;
     }
@@ -96,11 +109,13 @@ sealed class MediaCell
     public static void SetColumns(Grid g, double width)
     {
         Span<double> want = [32, 44, -1, width < 420 ? 0 : 140, width < 620 ? 0 : 72, width < 520 ? 0 : 92];
-        while (g.ColumnDefinitions.Count < want.Length) g.ColumnDefinitions.Add(new());
+        while (g.ColumnDefinitions.Count < want.Length)
+            g.ColumnDefinitions.Add(new());
         for (var i = 0; i < want.Length; i++)
         {
             GridLength w = want[i] < 0 ? new(1, GridUnitType.Star) : new(want[i]);
-            if (g.ColumnDefinitions[i].Width != w) g.ColumnDefinitions[i].Width = w;
+            if (g.ColumnDefinitions[i].Width != w)
+                g.ColumnDefinitions[i].Width = w;
         }
     }
 
@@ -109,22 +124,28 @@ sealed class MediaCell
     public void Place(Rect r)
     {
         _resting = false;
-        if (r.X != _at.X) Canvas.SetLeft(Root, r.X);
-        if (r.Y != _at.Y) Canvas.SetTop(Root, r.Y);
-        if (r.Height != _at.Height) Root.Height = r.Height;
+        if (r.X != _at.X)
+            Canvas.SetLeft(Root, r.X);
+        if (r.Y != _at.Y)
+            Canvas.SetTop(Root, r.Y);
+        if (r.Height != _at.Height)
+            Root.Height = r.Height;
         if (r.Width != _at.Width)
         {
             Root.Width = r.Width;
-            if (_line) SetColumns(_all, r.Width);
+            if (_line)
+                SetColumns(_all, r.Width);
         }
         _at = r;
-        if (Item?.IsFolder == true) FolderSize();
+        if (Item?.IsFolder == true)
+            FolderSize();
     }
 
     /// <summary>Not needed now, until the next use.</summary>
     public void Rest()
     {
-        if (_resting) return;
+        if (_resting)
+            return;
         Clear();
         _brush.ImageSource = null;
         AutomationProperties.SetName(Root, "");
@@ -136,13 +157,21 @@ sealed class MediaCell
     public void Clear()
     {
         Cancel();
-        if (Item == null) return;
-        Item = null; Over = false;
-        if (_shown) { _shown = false; _picture.Opacity = 0; }
-        See(_icon, false); See(_heart, false); See(_badge, false);
-        if (_name != null) _name.Text = "";
-        foreach (var t in _more) t.Text = "";
-        Mark(false, false); Visual();
+        if (Item == null)
+            return;
+        Item = null;
+        Over = false;
+        if (_shown)
+        { _shown = false; _picture.Opacity = 0; }
+        See(_icon, false);
+        See(_heart, false);
+        See(_badge, false);
+        if (_name != null)
+            _name.Text = "";
+        foreach (var t in _more)
+            t.Text = "";
+        Mark(false, false);
+        Visual();
     }
 
     public void Cancel() { _cts?.Cancel(); _cts = null; _asked = false; }
@@ -157,12 +186,15 @@ sealed class MediaCell
             Clear();
             Item = m;
             AutomationProperties.SetName(Root, m.Name);
-            if (_name != null) _name.Text = m.Name;
+            if (_name != null)
+                _name.Text = m.Name;
             _box.Style = m.IsFolder ? null : Blank;
-            if (m.IsFolder) { Icon("\uE8D5"); FolderSize(); }
+            if (m.IsFolder)
+            { Icon("\uE8D5"); FolderSize(); }
         }
         Sharpen(pixels);
-        if (!_shown && _cts == null) _asked = false;   // it may work now
+        if (!_shown && _cts == null)
+            _asked = false;   // it may work now
         Mark(selected, current);
         Badges();
         Details();
@@ -172,14 +204,16 @@ sealed class MediaCell
     public void Sharpen(double pixels)
     {
         var size = ThumbService.For(pixels);
-        if (size > _size) Cancel();
+        if (size > _size)
+            Cancel();
         _size = size;
     }
 
     /// <summary>The date the photo was taken may become known later than the rest.</summary>
     public void Details()
     {
-        if (!_line || Item is not { } m) return;
+        if (!_line || Item is not { } m)
+            return;
         _more[0].Text = m.IsFolder || m.Read || m.Offline ? m.Date.ToString("dd.MM.yyyy HH:mm") : "";
         _more[1].Text = m.IsFolder ? Tr("Folder") : Path.GetExtension(m.Path).TrimStart('.').ToUpperInvariant();
         _more[2].Text = m.IsFolder ? "" : ViewerView.SizeText(m.Size);
@@ -189,29 +223,40 @@ sealed class MediaCell
     {
         _icon ??= Add(new FontIcon { IsHitTestVisible = false, Margin = Above(0) }, 1);
         _icon.Glyph = glyph;
-        if (Item?.IsFolder == true) { _icon.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 248, 202, 78)); _icon.Opacity = 1; }
-        else { _icon.ClearValue(IconElement.ForegroundProperty); _icon.Opacity = 0.4; _icon.FontSize = _line ? 18 : 28; }
+        if (Item?.IsFolder == true)
+        { _icon.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 248, 202, 78)); _icon.Opacity = 1; }
+        else
+        { _icon.ClearValue(IconElement.ForegroundProperty); _icon.Opacity = 0.4; _icon.FontSize = _line ? 18 : 28; }
     }
 
     void FolderSize() { if (_icon != null) _icon.FontSize = _line ? 18 : Math.Clamp(_at.Width * 0.55, 28, 160); }
 
     void Badges()
     {
-        if (Item is not { } m) return;
+        if (Item is not { } m)
+            return;
         var liked = Settings.Current.Favorites.Contains(m.Path);
         if (liked && _heart == null)
         {
             _heart = Add(new FontIcon { Glyph = "\uEB52", FontSize = _line ? 12 : 14, IsHitTestVisible = false }, 2);
             (_heart.HorizontalAlignment, _heart.VerticalAlignment) = _line ? (HorizontalAlignment.Right, VerticalAlignment.Center) : (HorizontalAlignment.Left, VerticalAlignment.Bottom);
             _heart.Margin = Above(8);
-            if (!_line) _heart.Foreground = White(255);
+            if (!_line)
+                _heart.Foreground = White(255);
         }
         See(_heart, liked);
-        if (_line || !m.IsVideo) return;
+        if (_line || !m.IsVideo)
+            return;
         _badge ??= Add(new Border
         {
-            CornerRadius = new(4), Padding = new(6, 1, 6, 2), Margin = Above(6), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-            IsHitTestVisible = false, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(160, 0, 0, 0)), Child = new TextBlock { FontSize = 11, Foreground = White(255) }
+            CornerRadius = new(4),
+            Padding = new(6, 1, 6, 2),
+            Margin = Above(6),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            IsHitTestVisible = false,
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(160, 0, 0, 0)),
+            Child = new TextBlock { FontSize = 11, Foreground = White(255) }
         });
         var t = TimeSpan.FromSeconds(m.Duration);
         ((TextBlock)_badge.Child).Text = m.Duration <= 0 ? Tr("Video") : t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t:mm\\:ss}" : $"{t.Minutes}:{t:ss}";
@@ -225,17 +270,23 @@ sealed class MediaCell
     /// <returns>It is there or on its way.</returns>
     public bool Picture(bool ahead, bool load)
     {
-        if (Item is not { IsFolder: false } m) return true;
+        if (Item is not { IsFolder: false } m)
+            return true;
         if (_asked)
         {
-            if (_cts != null && _ahead != ahead) ThumbService.Move(_cts.Token, _ahead = ahead);
+            if (_cts != null && _ahead != ahead)
+                ThumbService.Move(_cts.Token, _ahead = ahead);
             return true;
         }
-        if (ThumbService.Peek(m, _size) is { } img) { Show(img); _asked = true; Badges(); return true; }   // now the duration is known
+        if (ThumbService.Peek(m, _size) is { } img)
+        { Show(img); _asked = true; Badges(); return true; }   // now the duration is known
         // Until the sharp one is ready
-        if (!_shown && ThumbService.Near(m) is { } other) Show(other);
-        if (!load) return false;
-        _asked = true; _ahead = ahead;
+        if (!_shown && ThumbService.Near(m) is { } other)
+            Show(other);
+        if (!load)
+            return false;
+        _asked = true;
+        _ahead = ahead;
         _ = LoadAsync(m, ahead);
         return true;
     }
@@ -246,9 +297,13 @@ sealed class MediaCell
         try
         {
             var img = await ThumbService.GetAsync(m, cts.Token, _size, ahead);
-            if (cts.IsCancellationRequested || Item != m) return;
+            if (cts.IsCancellationRequested || Item != m)
+                return;
             _cts = null;
-            if (img != null) Show(img); else if (!_shown) Icon(m.IsVideo ? "\uE714" : "\uE7BA");
+            if (img != null)
+                Show(img);
+            else if (!_shown)
+                Icon(m.IsVideo ? "\uE714" : "\uE7BA");
             Badges();
         }
         catch (Exception e) { Paths.LogError("cell", e); }
@@ -257,7 +312,8 @@ sealed class MediaCell
     void Show(BitmapImage img)
     {
         _brush.ImageSource = img;
-        if (_shown) return;
+        if (_shown)
+            return;
         _shown = true;
         _picture.Opacity = 1;
         See(_icon, false);
@@ -267,7 +323,8 @@ sealed class MediaCell
 
     public void Mark(bool selected, bool current)
     {
-        if (_selected == selected && _current == current) return;
+        if (_selected == selected && _current == current)
+            return;
         (_selected, _current) = (selected, current);
         if (selected || current)
         {
@@ -276,15 +333,18 @@ sealed class MediaCell
             _frame.Style = !selected ? Focused : _line ? LineSelected : Chosen;
             _frame.Opacity = selected && _line ? 0.22 : 1;
         }
-        else See(_frame, false);
-        if (_check != null) Check();
+        else
+            See(_frame, false);
+        if (_check != null)
+            Check();
     }
 
     /// <summary>In a line it is behind the text.</summary>
     Border Under(Border b)
     {
         b.Margin = _line ? new(0, 1, 0, 1) : Above(0);
-        if (_line) Canvas.SetZIndex(b, -1);
+        if (_line)
+            Canvas.SetZIndex(b, -1);
         return Add(b, 0, 6);
     }
 
@@ -303,9 +363,11 @@ sealed class MediaCell
                 Tip();
             }
             See(_hover, _over);
-            if (Item?.IsFolder == true) _box.Style = _over ? Tile : null;
+            if (Item?.IsFolder == true)
+                _box.Style = _over ? Tile : null;
         }
-        if (_check != null || !_plain && Item != null && (_over || _selected)) Check();
+        if (_check != null || !_plain && Item != null && (_over || _selected))
+            Check();
     }
 
     void Check()
@@ -314,8 +376,16 @@ sealed class MediaCell
         {
             _check = Add(new CheckBox
             {
-                MinWidth = 0, Width = 20, Height = 20, MinHeight = 0, Padding = new(0), Margin = new(_line ? 6 : 8), IsTabStop = false, AllowFocusOnInteraction = false,
-                HorizontalAlignment = _line ? HorizontalAlignment.Left : HorizontalAlignment.Right, VerticalAlignment = _line ? VerticalAlignment.Center : VerticalAlignment.Top
+                MinWidth = 0,
+                Width = 20,
+                Height = 20,
+                MinHeight = 0,
+                Padding = new(0),
+                Margin = new(_line ? 6 : 8),
+                IsTabStop = false,
+                AllowFocusOnInteraction = false,
+                HorizontalAlignment = _line ? HorizontalAlignment.Left : HorizontalAlignment.Right,
+                VerticalAlignment = _line ? VerticalAlignment.Center : VerticalAlignment.Top
             });
             _check.Click += (_, _) => Checked?.Invoke(this, _check.IsChecked == true);
             // A tap on the box must not also open the photo.
@@ -328,7 +398,8 @@ sealed class MediaCell
 
     void Tip()
     {
-        if (Item is not { } m) return;
+        if (Item is not { } m)
+            return;
         _tip.Content = m.Name;
         _tip.Visibility = _name != null && m.Name.Length < (_line ? 40 : 22) ? Visibility.Collapsed : Visibility.Visible;
     }

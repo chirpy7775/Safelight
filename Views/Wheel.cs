@@ -14,8 +14,10 @@ sealed class Wheel(Func<double> place, Func<double> end, Action<double> go)
     /// <param name="line">The height of one of the lines that Windows counts for a click of the wheel, usually three.</param>
     public bool Turn(PointerPoint p, double page, double line)
     {
-        if (p.Properties.IsHorizontalMouseWheel || p.Properties.MouseWheelDelta == 0) return false;
-        if (!SystemParametersInfoW(0x68, 0, out var lines, 0)) lines = 3;
+        if (p.Properties.IsHorizontalMouseWheel || p.Properties.MouseWheelDelta == 0)
+            return false;
+        if (!SystemParametersInfoW(0x68, 0, out var lines, 0))
+            lines = 3;
         var step = lines < 0 ? page : Math.Min(page, lines * line);
         // The list tells its new place only in the next frame, and a fast wheel does not wait for it
         var now = Environment.TickCount64;

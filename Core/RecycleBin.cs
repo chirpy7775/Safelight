@@ -21,12 +21,16 @@ static class RecycleBin
             while (left.Count > 0)
             {
                 var refused = Run(hwnd, left);
-                if (refused == null) break;
+                if (refused == null)
+                    break;
                 // Without a bin the answer is the same for every file; on an ordinary drive it is one file that is too big.
-                if (!HasBin(group.Key)) { no.AddRange(left.Where(Exists)); break; }
+                if (!HasBin(group.Key))
+                { no.AddRange(left.Where(Exists)); break; }
                 var hit = left.FirstOrDefault(p => string.Equals(p, refused, StringComparison.OrdinalIgnoreCase));
-                if (hit == null) { no.AddRange(left.Where(Exists)); break; }
-                no.Add(hit); left.Remove(hit);
+                if (hit == null)
+                { no.AddRange(left.Where(Exists)); break; }
+                no.Add(hit);
+                left.Remove(hit);
                 left.RemoveAll(p => !Exists(p));
             }
         }
@@ -49,14 +53,18 @@ static class RecycleBin
             var any = false;
             foreach (var p in paths)
             {
-                if (SHCreateItemFromParsingName(p, 0, in iid, out var item) < 0) continue; // already gone
-                op.DeleteItem(item, null); any = true;
+                if (SHCreateItemFromParsingName(p, 0, in iid, out var item) < 0)
+                    continue; // already gone
+                op.DeleteItem(item, null);
+                any = true;
             }
-            if (!any) return null;
+            if (!any)
+                return null;
             op.Advise(sink, out var cookie);
             var hr = op.PerformOperations();
             op.Unadvise(cookie);
-            if (sink.Refused == null && hr < 0) Marshal.ThrowExceptionForHR(hr);
+            if (sink.Refused == null && hr < 0)
+                Marshal.ThrowExceptionForHR(hr);
             return sink.Refused;
         }
         finally { Marshal.FinalReleaseComObject(op); }
@@ -70,11 +78,13 @@ static class RecycleBin
         public string? Refused;
         public int PreDeleteItem(uint flags, IShellItem item)
         {
-            if ((flags & RecycleIfPossible) != 0) return 0;
+            if ((flags & RecycleIfPossible) != 0)
+                return 0;
             if (Refused == null)
             {
                 Refused = "";
-                if (item.GetDisplayName(0x80058000, out var s) >= 0) { Refused = Marshal.PtrToStringUni(s) ?? ""; Marshal.FreeCoTaskMem(s); }
+                if (item.GetDisplayName(0x80058000, out var s) >= 0)
+                { Refused = Marshal.PtrToStringUni(s) ?? ""; Marshal.FreeCoTaskMem(s); }
             }
             return Abort;
         }

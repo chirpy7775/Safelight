@@ -40,38 +40,48 @@ public sealed partial class MediaGrid
     /// <summary>There is something to do before the next frame.</summary>
     void Ask()
     {
-        if (_asked || _stopped) return;
+        if (_asked || _stopped)
+            return;
         _asked = true;
         CompositionTarget.Rendering += Frame;
     }
 
     void Quiet()
     {
-        if (!_asked) return;
+        if (!_asked)
+            return;
         _asked = false;
         CompositionTarget.Rendering -= Frame;
     }
 
     void Frame(object? s, object e)
     {
-        if (!InWindow) { Quiet(); if (IsLoaded && !_sleeping) { _sleeping = true; LayoutUpdated += Wake; } return; }
-        if (Fill()) Quiet();
+        if (!InWindow)
+        { Quiet(); if (IsLoaded && !_sleeping) { _sleeping = true; LayoutUpdated += Wake; } return; }
+        if (Fill())
+            Quiet();
     }
 
     /// <summary>Another page or the viewer covers the list. It goes on when it is seen again.</summary>
     void Wake(object? s, object e)
     {
-        if (IsLoaded && !InWindow) return;
-        LayoutUpdated -= Wake; _sleeping = false;
-        if (IsLoaded) Ask();
+        if (IsLoaded && !InWindow)
+            return;
+        LayoutUpdated -= Wake;
+        _sleeping = false;
+        if (IsLoaded)
+            Ask();
     }
 
     bool InWindow
     {
         get
         {
-            if (!IsLoaded) return false;
-            for (DependencyObject? o = this; o != null; o = VisualTreeHelper.GetParent(o)) if (o is UIElement { Visibility: Visibility.Collapsed }) return false;
+            if (!IsLoaded)
+                return false;
+            for (DependencyObject? o = this; o != null; o = VisualTreeHelper.GetParent(o))
+            if (o is UIElement { Visibility: Visibility.Collapsed })
+                return false;
             return true;
         }
     }
@@ -82,8 +92,15 @@ public sealed partial class MediaGrid
         var shape = (Lines, Lines ? 0 : Caption);
         if (shape != _shape)
         {
-            foreach (var c in _live.Values.Concat(_spare.Values)) c.Cancel();
-            _live.Clear(); _spare.Clear(); _free.Clear(); _late.Clear(); _heads.Clear(); _freeHeads.Clear(); Area.Children.Clear();
+            foreach (var c in _live.Values.Concat(_spare.Values))
+                c.Cancel();
+            _live.Clear();
+            _spare.Clear();
+            _free.Clear();
+            _late.Clear();
+            _heads.Clear();
+            _freeHeads.Clear();
+            Area.Children.Clear();
             _shape = shape;
         }
         _layout.Set(_items, _tile, Caption, Mosaic, Lines);
@@ -95,9 +112,12 @@ public sealed partial class MediaGrid
     /// <summary>The list has been replaced: the tiles are found again by their files.</summary>
     void Loosen()
     {
-        foreach (var c in _live.Values) if (c.Item == null || !_spare.TryAdd(c.Item, c)) _free.Add(c);
+        foreach (var c in _live.Values)
+        if (c.Item == null || !_spare.TryAdd(c.Item, c))
+            _free.Add(c);
         _live.Clear();
-        foreach (var i in _heads.Keys) FreeHead(i);
+        foreach (var i in _heads.Keys)
+            FreeHead(i);
     }
 
     void FreeHead(int i) { if (_heads.Remove(i, out var t)) { Canvas.SetTop(t, -5000); t.Text = ""; _freeHeads.Push(t); } }
@@ -107,12 +127,14 @@ public sealed partial class MediaGrid
     bool Fill()
     {
         double h = Scroll.ViewportHeight, top = Top, now = Scroll.VerticalOffset;
-        if (h <= 0 || _layout.Width <= 0) return true;
+        if (h <= 0 || _layout.Width <= 0)
+            return true;
         var start = Stopwatch.GetTimestamp();
         bool Spent(double ms = Budget) => Stopwatch.GetElapsedTime(start).TotalMilliseconds > ms;
 
         var moved = Math.Abs(top - _top);
-        if (moved > 0.5) _down = top > _top;
+        if (moved > 0.5)
+            _down = top > _top;
         _top = top;
         var (first, last) = _layout.Range(top, top + h);
         var (seen, seenTo) = _layout.Range(now, now + h);
@@ -120,19 +142,30 @@ public sealed partial class MediaGrid
         bool InSight(int i) => i >= first && i <= last || i >= seen && i <= seenTo;
 
         foreach (var (i, c) in _live)
-            if (!InSight(i) && (i < keep || i > keepTo || c.Version != _version)) { _live.Remove(i); _free.Add(c); }
-        foreach (var i in _heads.Keys) if (!InSight(i) && (i < keep || i > keepTo)) FreeHead(i);
+            if (!InSight(i) && (i < keep || i > keepTo || c.Version != _version))
+            { _live.Remove(i); _free.Add(c); }
+        foreach (var i in _heads.Keys)
+        if (!InSight(i) && (i < keep || i > keepTo))
+            FreeHead(i);
 
         // Grey tiles, or the right ones when they are at hand
         var done = true;
-        for (var i = first; i <= last; i++) if (!Put(i, Spent())) { done = false; break; }
-        if (seen != first && _aim != null) foreach (var (i, c) in _live) if (c.Version != _version) Put(i, false);
-        foreach (var c in _spare.Values) _free.Add(c);
+        for (var i = first; i <= last; i++)
+        if (!Put(i, Spent()))
+        { done = false; break; }
+        if (seen != first && _aim != null)
+        foreach (var (i, c) in _live)
+        if (c.Version != _version)
+            Put(i, false);
+        foreach (var c in _spare.Values)
+            _free.Add(c);
         _spare.Clear();
 
         // Their files
         var size = Pixels;
-        for (var i = first; i <= last && done; i++) if (!Give(i, size, Spent())) done = false;
+        for (var i = first; i <= last && done; i++)
+        if (!Give(i, size, Spent()))
+            done = false;
 
         // What comes next in this direction, then a little of what was before
         if (done)
@@ -144,31 +177,44 @@ public sealed partial class MediaGrid
                 done = Put(k, Spent()) && Give(k, size, Spent());
             }
         }
-        foreach (var c in _free) c.Rest();
+        foreach (var c in _free)
+            c.Rest();
 
         // The pictures. While whole pages fly by, only those that are in the memory. The first ones are asked for last: they are made first
         var calm = moved < h / 2;
         var pictures = true;
         for (var i = last; i >= first; i--)
         {
-            if (Spent(Budget * 1.5)) { pictures = false; break; }
-            if (_live.TryGetValue(i, out var c) && !c.Picture(false, calm)) pictures = false;
+            if (Spent(Budget * 1.5))
+            { pictures = false; break; }
+            if (_live.TryGetValue(i, out var c) && !c.Picture(false, calm))
+                pictures = false;
         }
         if (done && pictures)
         {
-            void Ahead(int i) { if (!InSight(i) && _live.TryGetValue(i, out var c)) c.Picture(true, true); }
-            if (_down) for (var i = last + 1; i <= keepTo; i++) Ahead(i);
-            for (var i = first - 1; i >= keep; i--) Ahead(i);
-            if (!_down) for (var i = last + 1; i <= keepTo; i++) Ahead(i);
+            void Ahead(int i)
+            { if (!InSight(i) && _live.TryGetValue(i, out var c)) c.Picture(true, true); }
+            if (_down)
+            for (var i = last + 1; i <= keepTo; i++)
+                Ahead(i);
+            for (var i = first - 1; i >= keep; i--)
+                Ahead(i);
+            if (!_down)
+            for (var i = last + 1; i <= keepTo; i++)
+                Ahead(i);
         }
 
         // The mouse, and the boxes for selecting
         if (done && moved < 0.5)
         {
-            foreach (var c in _late) { if (Spent()) { done = false; break; } _late.Remove(c); if (c.Item != null) c.Visual(); }
-            foreach (var c in _live.Values) if (c.Late) { if (Spent()) { done = false; break; } c.Visual(); }
+            foreach (var c in _late)
+            { if (Spent()) { done = false; break; } _late.Remove(c); if (c.Item != null) c.Visual(); }
+            foreach (var c in _live.Values)
+            if (c.Late)
+            { if (Spent()) { done = false; break; } c.Visual(); }
         }
-        else if (_late.Count > 0) done = false;
+        else if (_late.Count > 0)
+            done = false;
         return done && pictures;
     }
 
@@ -192,13 +238,18 @@ public sealed partial class MediaGrid
             Canvas.SetTop(t, place.Y);
             return true;
         }
-        if (_live.TryGetValue(i, out var c)) { if (c.Version == _version) return true; }
+        if (_live.TryGetValue(i, out var c))
+        { if (c.Version == _version) return true; }
         else
         {
-            if (_spare.Remove((MediaItem)_items[i], out c)) { }
-            else if (_free.Count > 0) { c = _free[^1]; _free.RemoveAt(_free.Count - 1); c.Clear(); }
-            else if (spent) return false;
-            else Area.Children.Add((c = Make()).Root);
+            if (_spare.Remove((MediaItem)_items[i], out c))
+            { }
+            else if (_free.Count > 0)
+            { c = _free[^1]; _free.RemoveAt(_free.Count - 1); c.Clear(); }
+            else if (spent)
+                return false;
+            else
+                Area.Children.Add((c = Make()).Root);
             c.Index = i;
             _live[i] = c;
         }
@@ -210,8 +261,10 @@ public sealed partial class MediaGrid
     /// <summary>The tile shows its file.</summary>
     bool Give(int i, double pixels, bool spent)
     {
-        if (!_live.TryGetValue(i, out var c) || _items[i] is not MediaItem m || c.Item == m) return true;
-        if (spent) return false;
+        if (!_live.TryGetValue(i, out var c) || _items[i] is not MediaItem m || c.Item == m)
+            return true;
+        if (spent)
+            return false;
         c.Bind(m, _sel.Contains(m.Path), i == _cur, pixels);
         return true;
     }
@@ -230,9 +283,15 @@ public sealed partial class MediaGrid
         e.PointerCaptureLost += (_, _) => Over(c, false);
         c.Checked += (_, on) =>
         {
-            if (c.Item is not { } m) return;
-            if (on) _sel.Add(m.Path); else _sel.Remove(m.Path);
-            _anchor = c.Index; SetCurrent(c.Index, false); Marks();
+            if (c.Item is not { } m)
+                return;
+            if (on)
+                _sel.Add(m.Path);
+            else
+                _sel.Remove(m.Path);
+            _anchor = c.Index;
+            SetCurrent(c.Index, false);
+            Marks();
         };
         return c;
     }
@@ -241,6 +300,9 @@ public sealed partial class MediaGrid
     void Over(MediaCell c, bool on)
     {
         c.Over = on;
-        if (_asked) _late.Add(c); else c.Visual();
+        if (_asked)
+            _late.Add(c);
+        else
+            c.Visual();
     }
 }

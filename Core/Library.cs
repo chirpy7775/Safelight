@@ -47,13 +47,16 @@ public sealed class Library : IDisposable
         try
         {
             await _one.WaitAsync(ct);
-            try { ct.ThrowIfCancellationRequested(); work(ct); } finally { _one.Release(); }
+            try
+            { ct.ThrowIfCancellationRequested(); work(ct); }
+            finally { _one.Release(); }
         }
         catch (OperationCanceledException) { }
         catch (Exception e)
         {
             Paths.LogError("scan", e);
-            if (!ct.IsCancellationRequested) { Loading = false; Changed?.Invoke(); }
+            if (!ct.IsCancellationRequested)
+            { Loading = false; Changed?.Invoke(); }
         }
     });
 
@@ -62,20 +65,28 @@ public sealed class Library : IDisposable
     void Watch(string root)
     {
         // Windows stops watching a drive that was disconnected
-        lock (_watchers) if (_watchers.TryGetValue(root, out var old)) { if (old.EnableRaisingEvents) return; old.Dispose(); _watchers.Remove(root); }
+        lock (_watchers)
+        if (_watchers.TryGetValue(root, out var old))
+        { if (old.EnableRaisingEvents) return; old.Dispose(); _watchers.Remove(root); }
         try
         {
             var w = new FileSystemWatcher(root)
             {
-                IncludeSubdirectories = true, InternalBufferSize = 65536,
+                IncludeSubdirectories = true,
+                InternalBufferSize = 65536,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.Attributes
             };
-            w.Created += (_, e) => Note(e.FullPath); w.Deleted += (_, e) => Note(e.FullPath);
+            w.Created += (_, e) => Note(e.FullPath);
+            w.Deleted += (_, e) => Note(e.FullPath);
             w.Changed += (_, e) => { if (Formats.IsMedia(e.FullPath)) Note(e.FullPath); };
             w.Renamed += (_, e) => { Note(e.OldFullPath); Note(e.FullPath); };
             w.Error += (_, _) => { lock (_dirty) _lost = true; Note(null); };
             w.EnableRaisingEvents = true;
-            lock (_watchers) if (_closed) w.Dispose(); else _watchers[root] = w;
+            lock (_watchers)
+            if (_closed)
+                w.Dispose();
+            else
+                _watchers[root] = w;
         }
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { Paths.LogError("watch", e); }
     }
@@ -83,22 +94,31 @@ public sealed class Library : IDisposable
     /// <summary>Waits until the changes stop, but not for ever: a download can go on for hours.</summary>
     void Note(string? path)
     {
-        if (_closed) return;
+        if (_closed)
+            return;
         lock (_dirty)
         {
             var now = Environment.TickCount64;
-            if (_dirty.Count == 0) _since = now;
-            if (path != null && _dirty.Count <= TooMany) _dirty.Add(path);
-            try { _soon.Change(Math.Clamp(_since + Longest - now, 0, Quiet), Timeout.Infinite); } catch (ObjectDisposedException) { }
+            if (_dirty.Count == 0)
+                _since = now;
+            if (path != null && _dirty.Count <= TooMany)
+                _dirty.Add(path);
+            try
+            { _soon.Change(Math.Clamp(_since + Longest - now, 0, Quiet), Timeout.Infinite); }
+            catch (ObjectDisposedException) { }
         }
     }
 
     void Update(CancellationToken ct)
     {
-        List<string> paths; bool lost;
-        lock (_dirty) { paths = [.. _dirty]; lost = _lost || _dirty.Count > TooMany; _dirty.Clear(); _lost = false; }
-        if (lost) { Scan(ct); return; }
-        if (paths.Count == 0) return;
+        List<string> paths;
+        bool lost;
+        lock (_dirty)
+        { paths = [.. _dirty]; lost = _lost || _dirty.Count > TooMany; _dirty.Clear(); _lost = false; }
+        if (lost)
+        { Scan(ct); return; }
+        if (paths.Count == 0)
+            return;
 
         List<string> roots = Roots(_roots);
         var found = new List<MediaItem>();
@@ -109,9 +129,12 @@ public sealed class Library : IDisposable
             ct.ThrowIfCancellationRequested();
             var root = roots.Find(r => p.StartsWith(r, StringComparison.OrdinalIgnoreCase));
             gone.Add(p);   // unless it is found again below
-            if (root == null || !Visible(p, root, seen)) continue;
-            if (Directory.Exists(p)) found.AddRange(FileScan.Media(p, true, ct));
-            else if (Formats.IsMedia(p) && MediaItem.FromFile(p) is { } m && Formats.LooksLikeMedia(p, m.Size)) found.Add(m);
+            if (root == null || !Visible(p, root, seen))
+                continue;
+            if (Directory.Exists(p))
+                found.AddRange(FileScan.Media(p, true, ct));
+            else if (Formats.IsMedia(p) && MediaItem.FromFile(p) is { } m && Formats.LooksLikeMedia(p, m.Size))
+                found.Add(m);
         }
 
         var changed = false;
@@ -119,15 +142,20 @@ public sealed class Library : IDisposable
         lock (_all)
         {
             var now = found.GroupBy(m => m.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-            foreach (var old in _all.Keys.Where(k => !now.ContainsKey(k) && Under(k, gone)).ToList()) { _all.Remove(old); changed = true; }
+            foreach (var old in _all.Keys.Where(k => !now.ContainsKey(k) && Under(k, gone)).ToList())
+            { _all.Remove(old); changed = true; }
             foreach (var (path, m) in now)
             {
-                if (_all.TryGetValue(path, out var old) && old.Same(m)) continue;
-                _all[path] = m; changed = true;
-                if (!m.Offline) fresh.Add(m);
+                if (_all.TryGetValue(path, out var old) && old.Same(m))
+                    continue;
+                _all[path] = m;
+                changed = true;
+                if (!m.Offline)
+                    fresh.Add(m);
             }
         }
-        if (!changed) return;
+        if (!changed)
+            return;
         ReadMeta(fresh, ct);
         Publish(true, ct);
     }
@@ -135,7 +163,9 @@ public sealed class Library : IDisposable
     /// <summary>The path itself or one of the folders above it is in the set.</summary>
     static bool Under(string path, HashSet<string> set)
     {
-        for (string? p = path; p != null; p = Path.GetDirectoryName(p)) if (set.Contains(p)) return true;
+        for (string? p = path; p != null; p = Path.GetDirectoryName(p))
+        if (set.Contains(p))
+            return true;
         return false;
     }
 
@@ -146,10 +176,13 @@ public sealed class Library : IDisposable
         {
             if (!seen.TryGetValue(p, out var ok))
             {
-                try { ok = FileScan.Listed(File.GetAttributes(p)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ok = false; }
+                try
+                { ok = FileScan.Listed(File.GetAttributes(p)); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ok = false; }
                 seen[p] = ok;
             }
-            if (!ok) return false;
+            if (!ok)
+                return false;
         }
         return true;
     }
@@ -158,10 +191,12 @@ public sealed class Library : IDisposable
     public void Remove(IEnumerable<string> paths)
     {
         var set = paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (set.Count == 0) return;
+        if (set.Count == 0)
+            return;
         lock (_all)
         {
-            foreach (var k in _all.Keys.Where(k => Under(k, set)).ToList()) _all.Remove(k);
+            foreach (var k in _all.Keys.Where(k => Under(k, set)).ToList())
+                _all.Remove(k);
             Items = [.. Items.Where(m => !Under(m.Path, set))];
         }
     }
@@ -173,7 +208,8 @@ public sealed class Library : IDisposable
         lock (_all)
         {
             var moved = now.Where(x => _all.Remove(x.Key)).Select(x => x.Value).ToList();
-            foreach (var m in moved) _all[m.Path] = m;
+            foreach (var m in moved)
+                _all[m.Path] = m;
             Items = [.. Items.Select(m => now.GetValueOrDefault(m.Path, m))];
         }
     }
@@ -182,7 +218,8 @@ public sealed class Library : IDisposable
     public static List<MediaItem> Folder(string dir, SortBy by, bool desc)
     {
         var list = FileScan.Media(dir, false);
-        if (by == SortBy.Date) ReadDates(list);
+        if (by == SortBy.Date)
+            ReadDates(list);
         FileScan.Sort(list, by, desc);
         return list;
     }
@@ -191,7 +228,8 @@ public sealed class Library : IDisposable
     public static (List<MediaItem> files, (SortBy by, bool desc) sort) Folder(string dir)
     {
         var sort = ExplorerSort.For(dir) ?? (Settings.Current.FolderSort, Settings.Current.FolderSortDesc);
-        try { return (Folder(dir, sort.by, sort.desc), sort); }
+        try
+        { return (Folder(dir, sort.by, sort.desc), sort); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Paths.LogError(dir, e); return ([], sort); }
     }
 
@@ -223,7 +261,8 @@ public sealed class Library : IDisposable
     /// <summary>The order of files from many folders: the newest first, but on the page with the folders the list can be sorted in another way.</summary>
     public static List<MediaItem> Together(IEnumerable<MediaItem> files)
     {
-        if (!Settings.Current.FolderList) return [.. files.OrderByDescending(m => m.Date)];
+        if (!Settings.Current.FolderList)
+            return [.. files.OrderByDescending(m => m.Date)];
         List<MediaItem> list = [.. files];
         FileScan.Sort(list, Settings.Current.FolderSort, Settings.Current.FolderSortDesc);
         return list;
@@ -236,12 +275,15 @@ public sealed class Library : IDisposable
     static List<MediaItem> AsInTree(IEnumerable<MediaItem> files, Dictionary<string, (SortBy by, bool desc)> sorts)
     {
         var folders = files.GroupBy(FolderOf, StringComparer.OrdinalIgnoreCase).Select(g => (way: g.Key.Split('\\'), files: g.ToList())).ToList();
-        foreach (var (_, l) in folders) if (SortOf(l[0], sorts) is var s) FileScan.Sort(l, s.by, s.desc);
+        foreach (var (_, l) in folders)
+        if (SortOf(l[0], sorts) is var s)
+            FileScan.Sort(l, s.by, s.desc);
         folders.Sort((a, b) =>
         {
             for (var i = 0; i < Math.Min(a.way.Length, b.way.Length); i++)
             {
-                if (string.Equals(a.way[i], b.way[i], StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(a.way[i], b.way[i], StringComparison.OrdinalIgnoreCase))
+                    continue;
                 var r = NaturalComparer.Instance.Compare(a.way[i], b.way[i]);
                 return r != 0 ? r : string.CompareOrdinal(a.way[i], b.way[i]);
             }
@@ -253,7 +295,8 @@ public sealed class Library : IDisposable
     /// <summary>The dates of files that nobody has looked at yet: from the records, or else from the files.</summary>
     public static void ReadDates(IReadOnlyCollection<MediaItem> files, CancellationToken ct = default)
     {
-        if (files.All(m => m.Read || m.Offline)) return;
+        if (files.All(m => m.Read || m.Offline))
+            return;
         var known = Cache.LoadMeta();
         var unread = files.Where(m => !m.Read && !Cache.Fill(m, known) && !m.Offline).ToList();
         // In parts: when nobody waits any more, the work is not lost
@@ -263,7 +306,9 @@ public sealed class Library : IDisposable
             {
                 Parallel.ForEach(part, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, m =>
                 {
-                    try { MetaReader.Fill(m); } catch (Exception e) { Paths.LogError(m.Path, e); }   // the others are not to blame
+                    try
+                    { MetaReader.Fill(m); }
+                    catch (Exception e) { Paths.LogError(m.Path, e); }   // the others are not to blame
                 });
             }
             finally { Cache.PutMeta([.. part.Where(m => m.Read)]); }
@@ -284,12 +329,15 @@ public sealed class Library : IDisposable
     {
         Loading = true;
         var roots = Roots(_roots);
-        lock (_watchers) foreach (var r in _watchers.Keys.Except(roots, StringComparer.OrdinalIgnoreCase).ToList()) { _watchers[r].Dispose(); _watchers.Remove(r); }
+        lock (_watchers)
+        foreach (var r in _watchers.Keys.Except(roots, StringComparer.OrdinalIgnoreCase).ToList())
+        { _watchers[r].Dispose(); _watchers.Remove(r); }
         var waiting = roots.Select(r => (path: r, there: Task.Run(() => There(r)))).ToList();
         Task.WaitAll([.. waiting.Select(x => x.there)], Prompt, ct);   // mostly all of them answer at once, and then there is only one pass
         do
         {
-            if (waiting.Count > 0) Task.WaitAny([.. waiting.Select(x => x.there)], ct);
+            if (waiting.Count > 0)
+                Task.WaitAny([.. waiting.Select(x => x.there)], ct);
             var now = waiting.Where(x => x.there.IsCompleted).ToList();
             waiting = [.. waiting.Except(now)];
             Read([.. now.Where(x => x.there.Result).Select(x => x.path)], [.. roots.Except(now.Select(x => x.path))], waiting.Count == 0, ct);
@@ -302,9 +350,11 @@ public sealed class Library : IDisposable
     /// <summary>Reads these folders. What is known about the others stays.</summary>
     void Read(List<string> roots, List<string> others, bool last, CancellationToken ct)
     {
-        foreach (var r in roots) Watch(r);
+        foreach (var r in roots)
+            Watch(r);
         var list = new List<MediaItem>();
-        foreach (var r in roots) list.AddRange(FileScan.Media(r, true, ct));
+        foreach (var r in roots)
+            list.AddRange(FileScan.Media(r, true, ct));
 
         var known = Cache.LoadMeta();
         var fresh = new List<MediaItem>();
@@ -313,18 +363,24 @@ public sealed class Library : IDisposable
             for (var i = 0; i < list.Count; i++)
             {
                 var m = list[i];
-                if (_all.TryGetValue(m.Path, out var old) && old.Same(m)) m = list[i] = old;
-                if (!m.Read && !Cache.Fill(m, known) && !m.Offline) fresh.Add(m);
+                if (_all.TryGetValue(m.Path, out var old) && old.Same(m))
+                    m = list[i] = old;
+                if (!m.Read && !Cache.Fill(m, known) && !m.Offline)
+                    fresh.Add(m);
             }
-            foreach (var k in _all.Keys.Where(k => !others.Any(r => k.StartsWith(r, StringComparison.OrdinalIgnoreCase))).ToList()) _all.Remove(k);
-            foreach (var m in list) _all[m.Path] = m;
+            foreach (var k in _all.Keys.Where(k => !others.Any(r => k.StartsWith(r, StringComparison.OrdinalIgnoreCase))).ToList())
+                _all.Remove(k);
+            foreach (var m in list)
+                _all[m.Path] = m;
         }
         Publish(last && fresh.Count == 0, ct);
-        if (fresh.Count > 0) { ReadMeta(fresh, ct); Publish(last, ct); }
+        if (fresh.Count > 0)
+        { ReadMeta(fresh, ct); Publish(last, ct); }
         // Records of deleted files. A drive that is not connected now keeps its own
         roots.RemoveAll(r => !Directory.Exists(r));
         List<string> deleted;
-        lock (_all) deleted = known.Keys.Where(k => !_all.ContainsKey(k) && roots.Any(r => k.StartsWith(r, StringComparison.OrdinalIgnoreCase))).ToList();
+        lock (_all)
+            deleted = known.Keys.Where(k => !_all.ContainsKey(k) && roots.Any(r => k.StartsWith(r, StringComparison.OrdinalIgnoreCase))).ToList();
         Cache.DropMeta(deleted);
     }
 
@@ -339,18 +395,24 @@ public sealed class Library : IDisposable
             {
                 var t = Thread.CurrentThread;
                 t.Priority = ThreadPriority.BelowNormal;   // scrolling comes first
-                try { MetaReader.Fill(m); }
+                try
+                { MetaReader.Fill(m); }
                 catch (Exception e) { Paths.LogError(m.Path, e); }
                 finally { t.Priority = ThreadPriority.Normal; }
-                List<MediaItem>? full = null; var show = false;
+                List<MediaItem>? full = null;
+                var show = false;
                 lock (batch)
                 {
                     batch.Add(m);
-                    if (batch.Count >= 400) { full = [.. batch]; batch.Clear(); }
-                    if (Environment.TickCount64 - last > 2500) { last = Environment.TickCount64; show = true; }
+                    if (batch.Count >= 400)
+                    { full = [.. batch]; batch.Clear(); }
+                    if (Environment.TickCount64 - last > 2500)
+                    { last = Environment.TickCount64; show = true; }
                 }
-                if (full != null) Cache.PutMeta(full);
-                if (show) Publish(false, ct);
+                if (full != null)
+                    Cache.PutMeta(full);
+                if (show)
+                    Publish(false, ct);
             });
         }
         finally { Cache.PutMeta(batch); }   // also when it is interrupted: this work must not be done again
@@ -360,10 +422,12 @@ public sealed class Library : IDisposable
     {
         ct.ThrowIfCancellationRequested();
         MediaItem[] all;
-        lock (_all) all = [.. _all.Values];
+        lock (_all)
+            all = [.. _all.Values];
         // Dates change while metadata is being read: sort by a snapshot.
         var sorted = all.Select(m => (m, d: m.Date)).OrderByDescending(x => x.d).ThenBy(x => x.m.Path, StringComparer.OrdinalIgnoreCase).Select(x => x.m).ToList();
-        lock (_all) Items = _all.Count == sorted.Count ? sorted : [.. sorted.Where(m => _all.ContainsKey(m.Path))];
+        lock (_all)
+            Items = _all.Count == sorted.Count ? sorted : [.. sorted.Where(m => _all.ContainsKey(m.Path))];
         Loading = !done;
         Changed?.Invoke();
     }
@@ -371,7 +435,10 @@ public sealed class Library : IDisposable
     public void Dispose()
     {
         _closed = true;
-        _cts.Cancel(); _soon.Dispose();
-        lock (_watchers) foreach (var w in _watchers.Values) w.Dispose();
+        _cts.Cancel();
+        _soon.Dispose();
+        lock (_watchers)
+        foreach (var w in _watchers.Values)
+            w.Dispose();
     }
 }

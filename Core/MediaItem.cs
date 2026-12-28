@@ -33,8 +33,11 @@ public sealed class MediaItem
     public static void Keep(List<MediaItem> fresh, IEnumerable<MediaItem> old)
     {
         var have = new Dictionary<string, MediaItem>(StringComparer.OrdinalIgnoreCase);
-        foreach (var m in old) have[m.Path] = m;
-        for (var i = 0; i < fresh.Count; i++) if (have.TryGetValue(fresh[i].Path, out var m) && m.Same(fresh[i])) fresh[i] = m;
+        foreach (var m in old)
+            have[m.Path] = m;
+        for (var i = 0; i < fresh.Count; i++)
+        if (have.TryGetValue(fresh[i].Path, out var m) && m.Same(fresh[i]))
+            fresh[i] = m;
     }
 
     /// <summary>The same file under a new name. A date that may have come from the old name has to be looked up again.</summary>
@@ -42,7 +45,8 @@ public sealed class MediaItem
     {
         var m = (MediaItem)MemberwiseClone();
         m.Path = path;
-        if (Taken != null && MetaReader.DateFromName(Name) == Taken) m.Read = false;
+        if (Taken != null && MetaReader.DateFromName(Name) == Taken)
+            m.Read = false;
         return m;
     }
 
@@ -51,11 +55,15 @@ public sealed class MediaItem
         try
         {
             var fi = new FileInfo(path);
-            if (!fi.Exists) return null;
+            if (!fi.Exists)
+                return null;
             return new MediaItem
             {
-                Path = fi.FullName, Kind = Formats.IsVideo(path) ? MediaKind.Video : MediaKind.Image,
-                Size = fi.Length, Modified = FileScan.Time(() => fi.LastWriteTime), Created = FileScan.Time(() => fi.CreationTime),
+                Path = fi.FullName,
+                Kind = Formats.IsVideo(path) ? MediaKind.Video : MediaKind.Image,
+                Size = fi.Length,
+                Modified = FileScan.Time(() => fi.LastWriteTime),
+                Created = FileScan.Time(() => fi.CreationTime),
                 Offline = FileScan.IsOffline(fi.Attributes)
             };
         }

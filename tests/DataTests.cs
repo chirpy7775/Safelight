@@ -11,7 +11,8 @@ public class SettingsTests : Files
     Settings Saved(params string[] hearts)
     {
         var s = Settings.Load(File_);
-        foreach (var h in hearts) s.Favorites.Add(Heart(h));
+        foreach (var h in hearts)
+            s.Favorites.Add(Heart(h));
         s.Save();
         return s;
     }
@@ -20,7 +21,8 @@ public class SettingsTests : Files
     public void KeepsEverything()
     {
         var s = Saved("a", "b");
-        s.Theme = "Dark"; s.Save();
+        s.Theme = "Dark";
+        s.Save();
         var r = Settings.Load(File_);
         Assert.Equal("Dark", r.Theme);
         Assert.Equal(2, r.Favorites.Count);
@@ -28,10 +30,13 @@ public class SettingsTests : Files
     }
 
     [Theory]
-    [InlineData("")] [InlineData("{ \"Favorites\": [\"C:\\\\a.j")] [InlineData("null")]
+    [InlineData("")]
+    [InlineData("{ \"Favorites\": [\"C:\\\\a.j")]
+    [InlineData("null")]
     public void DamagedFileDoesNotCostTheHearts(string damaged)
     {
-        Saved("a", "b"); Saved("c");
+        Saved("a", "b");
+        Saved("c");
         File.WriteAllText(File_, damaged);
         var s = Settings.Load(File_);
         Assert.Contains(Heart("a"), s.Favorites);
@@ -55,7 +60,8 @@ public class SettingsTests : Files
     }
 
     [Theory]
-    [InlineData("settings.json")] [InlineData("settings.backup.json")]
+    [InlineData("settings.json")]
+    [InlineData("settings.backup.json")]
     public async Task SavesAlsoWhenTheFileIsBeingRead(string read)
     {
         var s = Saved("a");
@@ -85,7 +91,8 @@ public class SettingsTests : Files
     public void HeartsMoveWithTheirFolder()
     {
         var s = new Settings();
-        foreach (var p in new[] { @"C:\p\one.jpg", @"C:\p\sub\two.jpg", @"C:\pictures\three.jpg" }) s.Favorites.Add(p);
+        foreach (var p in new[] { @"C:\p\one.jpg", @"C:\p\sub\two.jpg", @"C:\pictures\three.jpg" })
+            s.Favorites.Add(p);
         Assert.True(s.MoveFavorites(@"C:\P", @"D:\new"));
         Assert.Equal([@"C:\pictures\three.jpg", @"D:\new\one.jpg", @"D:\new\sub\two.jpg"], s.Favorites.Order());
         Assert.True(s.MoveFavorites(@"D:\new\one.jpg", @"D:\new\1.jpg"));
@@ -108,7 +115,9 @@ public class CacheTests : Files
         Assert.Equal(inside.Order(), Cache.LoadMeta(At("a")).Keys.Order());
         Assert.Equal(6, Cache.LoadMeta(Dir).Count);
 
-        var m = Item(inside[0]); m.Width = m.Height = 0; m.Taken = null;
+        var m = Item(inside[0]);
+        m.Width = m.Height = 0;
+        m.Taken = null;
         Assert.True(Cache.Fill(m, Cache.LoadMeta(At("a"))));
         Assert.Equal((40, 30, new DateTime(2020, 5, 6)), (m.Width, m.Height, m.Taken));
         m.Size++;
@@ -124,7 +133,8 @@ public class CacheTests : Files
     {
         Cache.Clear();
         const int Count = 80, Size = 100_000;
-        for (var i = 0; i < Count; i++) { var b = new byte[Size]; Random.Shared.NextBytes(b); Cache.PutThumb(i + 1, new(b, 10, 20, 1.5)); }
+        for (var i = 0; i < Count; i++)
+        { var b = new byte[Size]; Random.Shared.NextBytes(b); Cache.PutThumb(i + 1, new(b, 10, 20, 1.5)); }
         int Left() => Enumerable.Range(1, Count).Count(i => Cache.GetThumb(i) != null);
         Cache.Tidy();
         Assert.Equal(Count, Left());
@@ -153,7 +163,8 @@ public class LibraryTests : Files
     async Task Becomes(params string[] names)
     {
         for (var until = Environment.TickCount64 + 20000; Environment.TickCount64 < until; await Task.Delay(50))
-            if (!_lib.Loading && Names.SequenceEqual(names)) return;
+            if (!_lib.Loading && Names.SequenceEqual(names))
+                return;
         Assert.Equal(names, Names);
     }
     MediaItem One(string name) => _lib.Items.Single(m => m.Path == At(name));
@@ -161,19 +172,25 @@ public class LibraryTests : Files
     [Fact]
     public async Task FollowsTheFolders()
     {
-        Put("a.jpg"); Put(@"sub\b.png"); Put("text.txt"); Put(@"secret\c.jpg");
+        Put("a.jpg");
+        Put(@"sub\b.png");
+        Put("text.txt");
+        Put(@"secret\c.jpg");
         new DirectoryInfo(At("secret")).Attributes |= FileAttributes.Hidden;
         _lib.Open([Dir, At("sub")]);   // one inside the other: no duplicates
         await Becomes("a.jpg", @"sub\b.png");
         MediaItem a = One("a.jpg"), b = One(@"sub\b.png");
 
-        Put("new.jpg"); Put(@"secret\d.jpg"); Put("more.txt");
+        Put("new.jpg");
+        Put(@"secret\d.jpg");
+        Put("more.txt");
         await Becomes("a.jpg", "new.jpg", @"sub\b.png");
         Assert.Same(a, One("a.jpg"));   // the tiles stay
         Assert.Same(b, One(@"sub\b.png"));
 
         File.WriteAllBytes(At("a.jpg"), [1, 2, 3, 4, 5]);
-        for (var i = 0; i < 200 && One("a.jpg").Size != 5; i++) await Task.Delay(50);
+        for (var i = 0; i < 200 && One("a.jpg").Size != 5; i++)
+            await Task.Delay(50);
         Assert.Equal(5, One("a.jpg").Size);
         Assert.Same(b, One(@"sub\b.png"));
 
@@ -189,7 +206,8 @@ public class LibraryTests : Files
         Put("a.jpg");
         var clock = System.Diagnostics.Stopwatch.StartNew();
         _lib.Open([$@"\\10.255.255.{Random.Shared.Next(1, 250)}\photos", Dir]);
-        while (Names.Length == 0 && clock.ElapsedMilliseconds < 5000) await Task.Delay(20);
+        while (Names.Length == 0 && clock.ElapsedMilliseconds < 5000)
+            await Task.Delay(20);
         Assert.Equal(["a.jpg"], Names);
         // The app does not wait for it either when the list of folders changes
         _lib.Open([Dir]);
@@ -202,15 +220,19 @@ public class LibraryTests : Files
     [Fact]
     public async Task AFolderThatAnswersIsShownWhileAnotherIsStillAwaited()
     {
-        Put(@"slow\a.jpg"); Put(@"late\b.jpg");
+        Put(@"slow\a.jpg");
+        Put(@"late\b.jpg");
         // A drive that wakes up in a second, and one that takes much longer
         using var gate = new ManualResetEventSlim();
         using var lib = new Library { There = p => { if (p.Contains("late")) gate.Wait(); else Thread.Sleep(1000); return Directory.Exists(p); } };
         async Task Shows(bool loading, params string[] names)
         {
             string[] Now() => [.. lib.Items.Select(m => m.Name).Order(StringComparer.Ordinal)];
-            for (var until = Environment.TickCount64 + 15000; Environment.TickCount64 < until; await Task.Delay(20)) if (lib.Loading == loading && Now().SequenceEqual(names)) return;
-            Assert.Equal(names, Now()); Assert.Equal(loading, lib.Loading);
+            for (var until = Environment.TickCount64 + 15000; Environment.TickCount64 < until; await Task.Delay(20))
+            if (lib.Loading == loading && Now().SequenceEqual(names))
+                return;
+            Assert.Equal(names, Now());
+            Assert.Equal(loading, lib.Loading);
         }
         lib.Open([At("late"), At("slow")]);
         await Shows(true, "a.jpg");
@@ -223,7 +245,8 @@ public class LibraryTests : Files
     {
         _lib.Open([Dir]);
         await Becomes();
-        Put(@"trip.jpg\1.jpg"); Put(@"trip.jpg\2.jpg");
+        Put(@"trip.jpg\1.jpg");
+        Put(@"trip.jpg\2.jpg");
         await Becomes(@"trip.jpg\1.jpg", @"trip.jpg\2.jpg");
     }
 
@@ -232,14 +255,17 @@ public class LibraryTests : Files
     {
         _lib.Open([Dir]);
         await Becomes();
-        for (var i = 0; i < 4000; i++) File.WriteAllBytes(At($"{i:0000}.jpg"), [1]);   // more than is followed one by one
+        for (var i = 0; i < 4000; i++)
+            File.WriteAllBytes(At($"{i:0000}.jpg"), [1]);   // more than is followed one by one
         await Becomes(Enumerable.Range(0, 4000).Select(i => $"{i:0000}.jpg").ToArray());
     }
 
     [Fact]
     public async Task ForgetsAtOnceWhatTheAppDeletes()
     {
-        Put("a.jpg"); Put(@"sub\b.jpg"); Put("sub2.jpg");
+        Put("a.jpg");
+        Put(@"sub\b.jpg");
+        Put("sub2.jpg");
         _lib.Open([Dir]);
         await Becomes("a.jpg", "sub2.jpg", @"sub\b.jpg");
         _lib.Remove([At("sub")]);
@@ -253,8 +279,10 @@ public class OtherTests : Files
     public async Task GivesAllFilesNotTheFirst500()
     {
         var all = Enumerable.Range(0, 700).Select(i => At($"{i:000}.jpg")).ToList();
-        foreach (var p in all) File.WriteAllBytes(p, [1]);
-        Directory.CreateDirectory(At("folder")); all.Add(At("folder"));
+        foreach (var p in all)
+            File.WriteAllBytes(p, [1]);
+        Directory.CreateDirectory(At("folder"));
+        all.Add(At("folder"));
         var items = await Shell.Items([.. all, At("gone.jpg")]);
         Assert.Equal(all, items.Select(i => i.Path));
     }
@@ -282,10 +310,12 @@ public class OtherTests : Files
     {
         Paths.Ensure();
         string old = Path.Combine(Paths.Temp, "old.tmp"), now = Path.Combine(Paths.Temp, "now.tmp");
-        File.WriteAllText(old, ""); File.WriteAllText(now, "");
+        File.WriteAllText(old, "");
+        File.WriteAllText(now, "");
         File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-2));
         Paths.TidyTemp();
-        Assert.False(File.Exists(old)); Assert.True(File.Exists(now));
+        Assert.False(File.Exists(old));
+        Assert.True(File.Exists(now));
         File.Delete(now);
 
         File.WriteAllBytes(Paths.Log, new byte[2 << 20]);
@@ -295,8 +325,11 @@ public class OtherTests : Files
     }
 
     [Theory]
-    [InlineData("IMG_20230514_123456.jpg", "2023-05-14 12:34:56")] [InlineData("Screenshot_2023-05-14-12-34-56.png", "2023-05-14 12:34:56")]
-    [InlineData("photo_2023-05-14.jpg", "2023-05-14 00:00:00")] [InlineData("DSC01234.jpg", null)] [InlineData("20231345.jpg", null)]
+    [InlineData("IMG_20230514_123456.jpg", "2023-05-14 12:34:56")]
+    [InlineData("Screenshot_2023-05-14-12-34-56.png", "2023-05-14 12:34:56")]
+    [InlineData("photo_2023-05-14.jpg", "2023-05-14 00:00:00")]
+    [InlineData("DSC01234.jpg", null)]
+    [InlineData("20231345.jpg", null)]
     public void DateFromTheName(string name, string? date) => Assert.Equal(date, MetaReader.DateFromName(name)?.ToString("yyyy-MM-dd HH:mm:ss"));
 
     // The time inside is that in Greenwich. No date: the one inside is right, as it is on the clock of this computer
@@ -306,12 +339,14 @@ public class OtherTests : Files
     [InlineData("VID_20200405_201500.mp4", "2022-02-03 18:00:00", 28, "2020-04-05 20:15:00")]   // converted later
     [InlineData("20170810_131000.mp4", "2017-02-07 08:50:00", 37, null)]   // named later
     [InlineData("PXL_20250103_145800145.mp4", "2025-01-03 14:59:31", 91, null)]   // Greenwich in the name
-    [InlineData("VID-20230514-WA0001.mp4", "2023-05-14 12:00:00", 9, null)] [InlineData("VID-20230514-WA0001.mp4", "2024-05-14 12:00:00", 9, "2023-05-14 00:00:00")]
+    [InlineData("VID-20230514-WA0001.mp4", "2023-05-14 12:00:00", 9, null)]
+    [InlineData("VID-20230514-WA0001.mp4", "2024-05-14 12:00:00", 9, "2023-05-14 00:00:00")]
     [InlineData("Holiday.mp4", "2023-05-14 12:00:00", 9, null)]
     public void DateOfAVideo(string name, string inside, int seconds, string? date)
     {
         var utc = DateTime.ParseExact(inside, "yyyy-MM-dd HH:mm:ss", null);
-        static byte[] Box(string type, params byte[][] parts) { var b = parts.SelectMany(p => p).ToArray(); return [.. Number(b.Length + 8), .. System.Text.Encoding.ASCII.GetBytes(type), .. b]; }
+        static byte[] Box(string type, params byte[][] parts)
+        { var b = parts.SelectMany(p => p).ToArray(); return [.. Number(b.Length + 8), .. System.Text.Encoding.ASCII.GetBytes(type), .. b]; }
         static byte[] Number(long n) => [(byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n];
         var when = Number((long)(utc - new DateTime(1904, 1, 1)).TotalSeconds);
         File.WriteAllBytes(At(name), [.. Box("ftyp", "mp42"u8.ToArray(), Number(512), "mp42"u8.ToArray()),
@@ -332,7 +367,8 @@ public class VideoCrashTests
     const string Exe = @"D:\Фото & видео\Safelight.exe";
 
     [Theory]
-    [InlineData("0x1a2c", "")] [InlineData("1a2c", "AppName")]
+    [InlineData("0x1a2c", "")]
+    [InlineData("1a2c", "AppName")]
     public void FindsItsOwnCrash(string pid, string name)
     {
         var log = Event("0x1111", Exe, name) + "\r\n" + Event(pid, @"D:\Other\Safelight.exe", name) + "\r\n" + Event(pid, Exe.ToUpperInvariant(), name) + "\r\n";

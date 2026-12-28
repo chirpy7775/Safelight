@@ -39,11 +39,21 @@ public abstract class Files : IDisposable
 public class PictureTests : Files
 {
     [Theory]
-    [InlineData("a.jpg")] [InlineData("a.png")] [InlineData("a.bmp")] [InlineData("a.gif")] [InlineData("a.tif")] [InlineData("a.webp")]
-    [InlineData("a.avif")] [InlineData("a.jxl")] [InlineData("a.psd")] [InlineData("a.jp2")] [InlineData("a.tga")]
+    [InlineData("a.jpg")]
+    [InlineData("a.png")]
+    [InlineData("a.bmp")]
+    [InlineData("a.gif")]
+    [InlineData("a.tif")]
+    [InlineData("a.webp")]
+    [InlineData("a.avif")]
+    [InlineData("a.jxl")]
+    [InlineData("a.psd")]
+    [InlineData("a.jp2")]
+    [InlineData("a.tga")]
     public void OpensFormat(string name)
     {
-        using (var i = Quarters(400, 200)) i.Write(At(name));
+        using (var i = Quarters(400, 200))
+            i.Write(At(name));
         var d = ImageLoader.Load(At(name));
         Assert.Equal((400, 200), (d.Width, d.Height));
         Assert.Equal("red green blue white", Corners(d));
@@ -56,7 +66,9 @@ public class PictureTests : Files
     public void OpensFromMemoryTheSame()
     {
         RawPicture.Write(At("a.dng"), 640, 480);
-        using (var i = Quarters(400, 200)) foreach (var n in new[] { "a.jpg", "a.webp", "a.avif", "a.jxl", "a.psd", "a.jp2", "a.tga" }) i.Write(At(n));
+        using (var i = Quarters(400, 200))
+        foreach (var n in new[] { "a.jpg", "a.webp", "a.avif", "a.jxl", "a.psd", "a.jp2", "a.tga" })
+            i.Write(At(n));
         foreach (var f in Directory.GetFiles(Dir))
         {
             DecodedImage a = ImageLoader.Load(f, 300), b = ImageLoader.Load("picture" + Path.GetExtension(f), 300, file: File.ReadAllBytes(f));
@@ -69,7 +81,8 @@ public class PictureTests : Files
     [Fact]
     public void OpensTheRawOfAnUnknownCamera()
     {
-        byte[] Jpeg(uint w, uint h) { using var i = Quarters(w, h); return i.ToByteArray(MagickFormat.Jpeg); }
+        byte[] Jpeg(uint w, uint h)
+        { using var i = Quarters(w, h); return i.ToByteArray(MagickFormat.Jpeg); }
         byte[] junk = [.. Enumerable.Range(0, 5000).Select(i => (byte)(i * 7))];
         byte[] lossless = [0xFF, 0xD8, 0xFF, 0xC3, 0, 14, 14, 0x20, 0, 0x30, 0, 2, 0, 0x11, 0, 1, 0x11, 0];   // the raw data itself
         File.WriteAllBytes(At("a.arw"), [.. "II*\0"u8, .. junk, .. Jpeg(160, 120), .. junk, .. Jpeg(1200, 900), .. junk, .. Jpeg(2400, 1800), .. lossless, .. junk]);
@@ -82,7 +95,14 @@ public class PictureTests : Files
     }
 
     [Theory]
-    [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)] [InlineData(6)] [InlineData(7)] [InlineData(8)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
     public void EveryOrientation(int orientation)
     {
         string want;
@@ -102,7 +122,8 @@ public class PictureTests : Files
     [Fact]
     public void TurnsJpegWithoutLoss()
     {
-        using (var i = Quarters(400, 200)) i.Write(At("a.jpg"));
+        using (var i = Quarters(400, 200))
+            i.Write(At("a.jpg"));
         var start = ImageLoader.Load(At("a.jpg")).Pixels.ToArray();
         Assert.Equal(Turned.Saved, JpegRotate.Rotate(At("a.jpg"), true));
         Assert.Equal("blue red white green", Corners(ImageLoader.Load(At("a.jpg"))));
@@ -116,7 +137,8 @@ public class PictureTests : Files
     /// <summary>A JPEG with camera, date and a preview entry in its EXIF data, but without the orientation. The data has an odd length.</summary>
     byte[] WithExif(string name, bool le, int more = 0)
     {
-        byte[] N(int v, int size) { var r = new byte[size]; for (var i = 0; i < size; i++) r[le ? i : size - 1 - i] = (byte)(v >> 8 * i); return r; }
+        byte[] N(int v, int size)
+        { var r = new byte[size]; for (var i = 0; i < size; i++) r[le ? i : size - 1 - i] = (byte)(v >> 8 * i); return r; }
         byte[] Tag(int id, int type, int count, int value) => [.. N(id, 2), .. N(type, 2), .. N(count, 4), .. type == 3 ? (byte[])[.. N(value, 2), 0, 0] : N(value, 4)];
         // header 8, main list 8..50, details 50..68, list of the preview 68..86, texts from 86
         byte[] tiff = [.. le ? "II"u8 : "MM"u8, .. N(42, 2), .. N(8, 4),
@@ -125,7 +147,8 @@ public class PictureTests : Files
             .. N(1, 2), .. Tag(0x103, 3, 1, 6), .. N(0, 4),
             .. "Testmaker\0"u8, .. "Programme\0"u8, .. "2020:05:14 12:34:56\0"u8, 7, .. new byte[more]];
         byte[] plain;
-        using (var i = Quarters(400, 200)) { i.Strip(); plain = i.ToByteArray(MagickFormat.Jpeg); }
+        using (var i = Quarters(400, 200))
+        { i.Strip(); plain = i.ToByteArray(MagickFormat.Jpeg); }
         var size = tiff.Length + 8;
         byte[] b = [0xFF, 0xD8, 0xFF, 0xE1, (byte)(size >> 8), (byte)size, .. "Exif\0\0"u8, .. tiff, .. plain[2..]];
         File.WriteAllBytes(At(name), b);
@@ -133,7 +156,8 @@ public class PictureTests : Files
     }
 
     [Theory]
-    [InlineData(true)] [InlineData(false)]
+    [InlineData(true)]
+    [InlineData(false)]
     public void TurnsJpegWithExifButNoOrientation(bool le)
     {
         var picture = WithExif("a.jpg", le);
@@ -147,7 +171,10 @@ public class PictureTests : Files
             Assert.Equal(corners, Corners(ImageLoader.Load(At("a.jpg"))));
             var b = File.ReadAllBytes(At("a.jpg"));
             Assert.True(b.AsSpan().EndsWith(picture), "the picture itself has changed");
-            if (size == 0) size = b.Length; else Assert.Equal(size, b.Length);      // only the first turn adds the tag
+            if (size == 0)
+                size = b.Length;
+            else
+                Assert.Equal(size, b.Length);      // only the first turn adds the tag
             var dirs = MetaReader.Read(At("a.jpg"));
             Assert.Equal("Testmaker", dirs.OfType<ExifIfd0Directory>().Single().GetDescription(ExifDirectoryBase.TagMake));
             Assert.Equal("Programme", dirs.OfType<ExifIfd0Directory>().Single().GetDescription(ExifDirectoryBase.TagSoftware));
@@ -170,24 +197,29 @@ public class PictureTests : Files
             Assert.Equal(before, File.ReadAllBytes(At(name)));
             Assert.Empty(Directory.GetFiles(Dir, "*.safelight-tmp"));
         }
-        using (var i = Quarters(40, 20)) { i.Write(At("a.png")); i.Write(At("locked.jpg")); }
+        using (var i = Quarters(40, 20))
+        { i.Write(At("a.png")); i.Write(At("locked.jpg")); }
         Not(Turned.Format, "a.png");
         File.Copy(At("a.png"), At("in truth a png.jpg"));
         Not(Turned.Format, "in truth a png.jpg");
 
         WithExif("protected.jpg", true);
         File.SetAttributes(At("protected.jpg"), FileAttributes.ReadOnly);
-        try { Not(Turned.ReadOnly, "protected.jpg"); } finally { File.SetAttributes(At("protected.jpg"), FileAttributes.Normal); }
+        try
+        { Not(Turned.ReadOnly, "protected.jpg"); }
+        finally { File.SetAttributes(At("protected.jpg"), FileAttributes.Normal); }
 
         WithExif("full.jpg", true, 65535 - 8 - 127);
         Not(Turned.NoPlace, "full.jpg");
-        var b = File.ReadAllBytes(At("protected.jpg")); b[12 + 4] = 200;            // the list of tags is said to be outside of the data
+        var b = File.ReadAllBytes(At("protected.jpg"));
+        b[12 + 4] = 200;            // the list of tags is said to be outside of the data
         File.WriteAllBytes(At("damaged.jpg"), b);
         Not(Turned.NoPlace, "damaged.jpg");
         File.WriteAllBytes(At("pages.jpg"), [0xFF, 0xD8, 0xFF, 0xE2, 0, 10, .. "MPF\0"u8, 0, 0, 0, 0, .. File.ReadAllBytes(At("protected.jpg"))[2..]]);
         Not(Turned.NoPlace, "pages.jpg");
 
-        using (new FileStream(At("locked.jpg"), FileMode.Open, FileAccess.Read, FileShare.None)) Assert.Equal(Turned.Failed, JpegRotate.Rotate(At("locked.jpg"), true));
+        using (new FileStream(At("locked.jpg"), FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Equal(Turned.Failed, JpegRotate.Rotate(At("locked.jpg"), true));
         Assert.Equal(Turned.Failed, JpegRotate.Rotate(At("missing.jpg"), true));
         Assert.Equal(Turned.Saved, JpegRotate.Rotate(At("locked.jpg"), true));      // free again
     }
@@ -200,7 +232,9 @@ public class PictureTests : Files
     }
 
     [Theory]
-    [InlineData("a.png")] [InlineData("a.jpg")] [InlineData("a.webp")]
+    [InlineData("a.png")]
+    [InlineData("a.jpg")]
+    [InlineData("a.webp")]
     public void ConvertsTheColoursOfAPicture(string name)
     {
         using var i = Plain(200, 100, 50);
@@ -238,12 +272,15 @@ public class PictureTests : Files
     void Animation(string name, int frames)
     {
         using var c = new MagickImageCollection();
-        for (var i = 0; i < frames; i++) c.Add(new MagickImage(i % 2 == 0 ? MagickColors.Red : MagickColors.Blue, 64, 64) { AnimationDelay = (uint)(5 + i), AnimationTicksPerSecond = 100 });
+        for (var i = 0; i < frames; i++)
+            c.Add(new MagickImage(i % 2 == 0 ? MagickColors.Red : MagickColors.Blue, 64, 64) { AnimationDelay = (uint)(5 + i), AnimationTicksPerSecond = 100 });
         c.Write(At(name));
     }
 
     [Theory]
-    [InlineData("a.webp")] [InlineData("a.gif")] [InlineData("a.jxl")]
+    [InlineData("a.webp")]
+    [InlineData("a.gif")]
+    [InlineData("a.jxl")]
     public void PlaysAnimations(string name)
     {
         Animation(name, 3);
@@ -253,7 +290,10 @@ public class PictureTests : Files
             for (var i = 0; i < 3; i++)
             {
                 var (px, delay) = a.Next();
-                if (i % 2 == 0) Near(255, 0, 0, px, 8); else Near(0, 0, 255, px, 8);
+                if (i % 2 == 0)
+                    Near(255, 0, 0, px, 8);
+                else
+                    Near(0, 0, 255, px, 8);
                 Assert.Equal(50 + i * 10, delay.TotalMilliseconds, 1.0);
             }
         Near(255, 0, 0, ImageLoader.Load(At(name)).Pixels, 8);   // and the first frame alone
@@ -264,13 +304,16 @@ public class PictureTests : Files
     {
         using (var c = new MagickImageCollection())
         {
-            for (var i = 0; i < 40; i++) c.Add(new MagickImage(i % 2 == 0 ? MagickColors.Red : MagickColors.Blue, 1600, 1200) { AnimationDelay = 4, AnimationTicksPerSecond = 100 });
+            for (var i = 0; i < 40; i++)
+                c.Add(new MagickImage(i % 2 == 0 ? MagickColors.Red : MagickColors.Blue, 1600, 1200) { AnimationDelay = 4, AnimationTicksPerSecond = 100 });
             c.Write(At("long.webp"));
         }
-        long Used() { using var p = Process.GetCurrentProcess(); return p.PrivateMemorySize64; }
+        long Used()
+        { using var p = Process.GetCurrentProcess(); return p.PrivateMemorySize64; }
         var before = Used();
         using var a = Animator.TryOpen(At("long.webp"));
-        for (var i = 0; i < 45; i++) a!.Next();
+        for (var i = 0; i < 45; i++)
+            a!.Next();
         Assert.InRange(Used() - before, long.MinValue, 100 << 20);   // whole it would be 300 MB
     }
 }

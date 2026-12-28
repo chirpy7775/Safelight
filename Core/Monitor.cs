@@ -41,7 +41,8 @@ public sealed class MonitorColours : IDisposable
     void OnDisplay(DisplayInformation s, object e) => _ = Update();
     void OnWindow(AppWindow s, AppWindowChangedEventArgs e)
     {
-        if ((e.DidPositionChange || e.DidSizeChange) && MonitorFromWindow(_hwnd, 2) != _monitor) _ = Update();
+        if ((e.DidPositionChange || e.DidSizeChange) && MonitorFromWindow(_hwnd, 2) != _monitor)
+            _ = Update();
     }
 
     async Task Update()
@@ -60,7 +61,8 @@ public sealed class MonitorColours : IDisposable
                 }
         }
         catch (Exception e) { Paths.LogError("monitor profile", e); }
-        if (_closed || (icc ?? []).AsSpan().SequenceEqual(_icc)) return;
+        if (_closed || (icc ?? []).AsSpan().SequenceEqual(_icc))
+            return;
         _icc = icc;
         Profile = Make(icc);
         Changed?.Invoke();
@@ -77,9 +79,12 @@ public sealed class MonitorColours : IDisposable
     /// <summary>Null for sRGB and for what is not a profile of a monitor.</summary>
     public static ColorManagementProfile? Make(byte[]? icc)
     {
-        if (icc is not { Length: > 128 } || !icc.AsSpan(16, 4).SequenceEqual("RGB "u8)) return null;
-        if (ColourProfile.Parse(icc, out var ok) == null && ok) return null;
-        try { return ColorManagementProfile.CreateCustom(icc); }
+        if (icc is not { Length: > 128 } || !icc.AsSpan(16, 4).SequenceEqual("RGB "u8))
+            return null;
+        if (ColourProfile.Parse(icc, out var ok) == null && ok)
+            return null;
+        try
+        { return ColorManagementProfile.CreateCustom(icc); }
         catch (Exception e) { Paths.LogError("monitor profile", e); return null; }
     }
 

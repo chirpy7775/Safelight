@@ -31,7 +31,8 @@ public sealed partial class MainWindow : Window
         get
         {
             if (_colours == null && !_noColours)
-                try { _colours = new(Hwnd, AppWindow); }
+                try
+                { _colours = new(Hwnd, AppWindow); }
                 catch (Exception e) { _noColours = true; Paths.LogError("monitor", e); }
             return _colours;
         }
@@ -45,23 +46,29 @@ public sealed partial class MainWindow : Window
         _drives.Changed += (path, there) => DispatcherQueue.TryEnqueue(() => { _viewer?.DriveChanged(path, there); _shell?.DriveChanged(path, there); });
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
-        try { AppWindow.SetIcon(Path.Combine(Paths.App, "Assets", "Safelight.ico")); } catch { }
+        try
+        { AppWindow.SetIcon(Path.Combine(Paths.App, "Assets", "Safelight.ico")); }
+        catch { }
         Root.ActualThemeChanged += (_, _) => ApplyTheme();
         Root.Loaded += (_, _) => ApplyTheme();
         Restore();
         Root.SizeChanged += (_, _) => UpdatePassthrough();
         Closed += (_, _) => { _drives.Dispose(); SavePlacement(); _viewer?.Close(); _shell?.Close(); _colours?.Dispose(); _noColours = true; };
 
-        if (!string.IsNullOrEmpty(path) && Directory.Exists(path)) ShowShell(path);
-        else if (!string.IsNullOrEmpty(path)) { View(null, 0, path); }
-        else ShowShell();
+        if (!string.IsNullOrEmpty(path) && Directory.Exists(path))
+            ShowShell(path);
+        else if (!string.IsNullOrEmpty(path))
+        { View(null, 0, path); }
+        else
+            ShowShell();
     }
 
     // ---- views ----
 
     void View(List<MediaItem>? list, int index, string? file, (SortBy, bool)? order = null, string? whole = null)
     {
-        _viewer?.Close(); ViewerHost.Children.Clear();
+        _viewer?.Close();
+        ViewerHost.Children.Clear();
         var v = _viewer = new ViewerView(this, file);
         v.BackRequested += () => { if (v.Standalone && _shell == null) Close(); else CloseViewer(); };
         // A little later: the click is still being worked on
@@ -70,7 +77,10 @@ public sealed partial class MainWindow : Window
         ViewerHost.Children.Add(v);
         ShellHost.Visibility = Visibility.Collapsed;
         SetTitleBar(v.TitleBar);
-        if (file != null) v.OpenFile(file); else v.OpenList(list!, index, order, whole);
+        if (file != null)
+            v.OpenFile(file);
+        else
+            v.OpenList(list!, index, order, whole);
     }
 
     /// <param name="order">When the list is a whole folder: how it is sorted.</param>
@@ -80,10 +90,13 @@ public sealed partial class MainWindow : Window
     /// <param name="toFolder">Also from the gallery to the folder that was chosen in the sidebar.</param>
     void CloseViewer(bool toFolder = false)
     {
-        if (_viewer == null) return;
-        if (_full) ToggleFullScreen();
+        if (_viewer == null)
+            return;
+        if (_full)
+            ToggleFullScreen();
         var (last, folder, deep) = (_viewer.Current?.Path, _viewer.Folder, _viewer.Deep);
-        _viewer.Close(); _viewer = null;
+        _viewer.Close();
+        _viewer = null;
         ViewerHost.Children.Clear();
         ShellHost.Visibility = Visibility.Visible;
         Title = "Safelight";
@@ -94,8 +107,12 @@ public sealed partial class MainWindow : Window
     /// <param name="folder">Open the folder view here; null shows the start page.</param>
     public void ShowShell(string? folder = null)
     {
-        if (_shell == null) { _shell = new ShellView(this, folder ?? _viewer?.Back, folder != null, null, _viewer?.Current?.Path, _viewer?.Deep == true); ShellHost.Children.Add(_shell); }
-        if (_viewer != null) CloseViewer(); else SetTitleBar(_shell.TitleBar);
+        if (_shell == null)
+        { _shell = new ShellView(this, folder ?? _viewer?.Back, folder != null, null, _viewer?.Current?.Path, _viewer?.Deep == true); ShellHost.Children.Add(_shell); }
+        if (_viewer != null)
+            CloseViewer();
+        else
+            SetTitleBar(_shell.TitleBar);
         Title = "Safelight";
     }
 
@@ -111,7 +128,8 @@ public sealed partial class MainWindow : Window
 
     public void BringForward()
     {
-        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } p) p.Restore();
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } p)
+            p.Restore();
         SetForegroundWindow(Hwnd);
     }
 
@@ -125,7 +143,8 @@ public sealed partial class MainWindow : Window
         try
         {
             var src = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
-            if (_full || Root.XamlRoot == null) { src.ClearRegionRects(NonClientRegionKind.Passthrough); return; }
+            if (_full || Root.XamlRoot == null)
+            { src.ClearRegionRects(NonClientRegionKind.Passthrough); return; }
             var k = Root.XamlRoot.RasterizationScale;
             src.SetRegionRects(NonClientRegionKind.Passthrough, _pass.Where(e => e.IsLoaded && e.ActualWidth > 0).Select(e =>
             {
@@ -151,15 +170,18 @@ public sealed partial class MainWindow : Window
         b.ButtonBackgroundColor = b.ButtonInactiveBackgroundColor = C(0, ink);
         b.ButtonForegroundColor = b.ButtonHoverForegroundColor = b.ButtonPressedForegroundColor = C(255, ink);
         b.ButtonInactiveForegroundColor = C(255, 140);
-        b.ButtonHoverBackgroundColor = C(24, ink); b.ButtonPressedBackgroundColor = C(14, ink);
+        b.ButtonHoverBackgroundColor = C(24, ink);
+        b.ButtonPressedBackgroundColor = C(14, ink);
     }
 
     public void ToggleFullScreen()
     {
-        if (_viewer == null) return;
+        if (_viewer == null)
+            return;
         _full = !_full;
         // With a custom title bar WinUI leaves a white line at the top of the full screen.
-        if (_full) ExtendsContentIntoTitleBar = false;
+        if (_full)
+            ExtendsContentIntoTitleBar = false;
         AppWindow.SetPresenter(_full ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Overlapped);
         if (!_full)
         {
@@ -180,7 +202,8 @@ public sealed partial class MainWindow : Window
         if (s.Window is [var x, var y, var w, var h] && w > 300 && h > 200)
         {
             var area = DisplayArea.GetFromRect(new(x, y, w, h), DisplayAreaFallback.Nearest).WorkArea;
-            w = Math.Min(w, area.Width); h = Math.Min(h, area.Height);
+            w = Math.Min(w, area.Width);
+            h = Math.Min(h, area.Height);
             AppWindow.MoveAndResize(new(Math.Clamp(x, area.X, area.X + area.Width - w), Math.Clamp(y, area.Y, area.Y + area.Height - h), w, h));
         }
         else
@@ -189,14 +212,17 @@ public sealed partial class MainWindow : Window
             int w2 = (int)(a.Width * 0.72), h2 = (int)(a.Height * 0.82);
             AppWindow.MoveAndResize(new(a.X + (a.Width - w2) / 2, a.Y + (a.Height - h2) / 2, w2, h2));
         }
-        if (AppWindow.Presenter is OverlappedPresenter p) { p.PreferredMinimumWidth = 640; p.PreferredMinimumHeight = 460; if (s.Maximized) p.Maximize(); }
+        if (AppWindow.Presenter is OverlappedPresenter p)
+        { p.PreferredMinimumWidth = 640; p.PreferredMinimumHeight = 460; if (s.Maximized) p.Maximize(); }
     }
 
     void SavePlacement()
     {
-        if (AppWindow.Presenter is not OverlappedPresenter p || p.State == OverlappedPresenterState.Minimized) return;
+        if (AppWindow.Presenter is not OverlappedPresenter p || p.State == OverlappedPresenterState.Minimized)
+            return;
         Settings.Current.Maximized = p.State == OverlappedPresenterState.Maximized;
-        if (!Settings.Current.Maximized) Settings.Current.Window = [AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height];
+        if (!Settings.Current.Maximized)
+            Settings.Current.Window = [AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height];
     }
 
     // ---- dialogs ----
@@ -205,7 +231,8 @@ public sealed partial class MainWindow : Window
     public async Task DeleteFiles(IReadOnlyList<string> paths)
     {
         var stuck = await Shell.Recycle(Hwnd, paths);
-        if (stuck.Count == 0) return;
+        if (stuck.Count == 0)
+            return;
         var title = stuck.Count == 1 ? Tr("Delete “{0}” permanently?", Path.GetFileName(stuck[0])) : Tr("Delete permanently ({0})?", stuck.Count);
         if (await Confirm(title, Tr("There is no Recycle Bin for this location, or it is too small. You will not be able to restore the files."), Tr("Delete permanently"), false))
             await Shell.DeleteForever(Hwnd, stuck);
@@ -232,8 +259,10 @@ public sealed partial class MainWindow : Window
         var d = new BatchRenameDialog(scopes, before) { XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme };
         d.Renamed += now =>
         {
-            if (Settings.Current.MoveFavorites(now.ToDictionary(x => x.Key, x => x.Value.Path, StringComparer.OrdinalIgnoreCase))) Settings.Current.Save();
-            _viewer?.OnRenamed(now); _shell?.OnRenamed(now);
+            if (Settings.Current.MoveFavorites(now.ToDictionary(x => x.Key, x => x.Value.Path, StringComparer.OrdinalIgnoreCase)))
+                Settings.Current.Save();
+            _viewer?.OnRenamed(now);
+            _shell?.OnRenamed(now);
         };
         await d.ShowAsync();
     }

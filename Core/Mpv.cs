@@ -49,16 +49,19 @@ public static unsafe partial class MpvApi
     public static int Command(nint h, bool async, params string[] args)
     {
         var ptrs = stackalloc byte*[args.Length + 1];
-        for (var i = 0; i < args.Length; i++) ptrs[i] = (byte*)Marshal.StringToCoTaskMemUTF8(args[i]);
+        for (var i = 0; i < args.Length; i++)
+            ptrs[i] = (byte*)Marshal.StringToCoTaskMemUTF8(args[i]);
         ptrs[args.Length] = null;
-        try { return async ? mpv_command_async(h, 0, ptrs) : mpv_command(h, ptrs); }
+        try
+        { return async ? mpv_command_async(h, 0, ptrs) : mpv_command(h, ptrs); }
         finally { for (var i = 0; i < args.Length; i++) Marshal.FreeCoTaskMem((nint)ptrs[i]); }
     }
 
     public static string? GetString(nint h, string name)
     {
         var p = mpv_get_property_string(h, name);
-        if (p == 0) return null;
+        if (p == 0)
+            return null;
         var s = Marshal.PtrToStringUTF8(p);
         mpv_free(p);
         return s;
@@ -70,11 +73,24 @@ public static unsafe partial class MpvApi
     public static void CommonOptions(nint h)
     {
         void O(string n, string v) => mpv_set_option_string(h, n, v);
-        O("config", "no"); O("load-scripts", "no"); O("ytdl", "no"); O("osc", "no"); O("osd-level", "0");
-        O("input-default-bindings", "no"); O("input-vo-keyboard", "no"); O("input-cursor", "no"); O("input-media-keys", "no");
-        O("gpu-shader-cache-dir", Path.Combine(Paths.Data, "shaders")); O("icc-cache-dir", Path.Combine(Paths.Data, "shaders"));
-        O("save-position-on-quit", "no"); O("resume-playback", "no"); O("save-watch-history", "no"); O("audio-client-name", "Safelight");
-        O("autoload-files", "no"); O("idle", "yes"); O("terminal", "no");
+        O("config", "no");
+        O("load-scripts", "no");
+        O("ytdl", "no");
+        O("osc", "no");
+        O("osd-level", "0");
+        O("input-default-bindings", "no");
+        O("input-vo-keyboard", "no");
+        O("input-cursor", "no");
+        O("input-media-keys", "no");
+        O("gpu-shader-cache-dir", Path.Combine(Paths.Data, "shaders"));
+        O("icc-cache-dir", Path.Combine(Paths.Data, "shaders"));
+        O("save-position-on-quit", "no");
+        O("resume-playback", "no");
+        O("save-watch-history", "no");
+        O("audio-client-name", "Safelight");
+        O("autoload-files", "no");
+        O("idle", "yes");
+        O("terminal", "no");
     }
 }
 
@@ -99,21 +115,37 @@ public sealed unsafe class MpvPlayer : IDisposable
     public MpvPlayer(int width, int height, string? open = null)
     {
         _h = MpvApi.mpv_create();
-        if (_h == 0) throw new InvalidOperationException("mpv_create");
+        if (_h == 0)
+            throw new InvalidOperationException("mpv_create");
         MpvApi.CommonOptions(_h);
-        O("vo", "gpu-next"); O("gpu-api", "d3d11"); O("gpu-context", "d3d11");
-        O("d3d11-output-mode", "composition"); O("d3d11-composition-size", $"{Math.Max(8, width)}x{Math.Max(8, height)}");
-        if (VideoCrash.Card) O("hwdec", "auto-safe"); else { O("hwdec", "no"); O("vd-lavc-film-grain", "cpu"); }
-        O("keep-open", "yes"); O("target-colorspace-hint", "no");
-        O("background", "color"); O("background-color", "#000000"); O("force-window", "yes");   // the swap chain is not made anew for every file
-        O("volume-max", "100"); O("sub-auto", "fuzzy"); O("autoload-files", "yes"); O("cover-art-auto", "no"); O("audio-file-auto", "no");
+        O("vo", "gpu-next");
+        O("gpu-api", "d3d11");
+        O("gpu-context", "d3d11");
+        O("d3d11-output-mode", "composition");
+        O("d3d11-composition-size", $"{Math.Max(8, width)}x{Math.Max(8, height)}");
+        if (VideoCrash.Card)
+            O("hwdec", "auto-safe");
+        else
+        { O("hwdec", "no"); O("vd-lavc-film-grain", "cpu"); }
+        O("keep-open", "yes");
+        O("target-colorspace-hint", "no");
+        O("background", "color");
+        O("background-color", "#000000");
+        O("force-window", "yes");   // the swap chain is not made anew for every file
+        O("volume-max", "100");
+        O("sub-auto", "fuzzy");
+        O("autoload-files", "yes");
+        O("cover-art-auto", "no");
+        O("audio-file-auto", "no");
         var r = MpvApi.mpv_initialize(_h);
-        if (r < 0) throw new InvalidOperationException($"mpv_initialize {r}");
+        if (r < 0)
+            throw new InvalidOperationException($"mpv_initialize {r}");
         foreach (var (n, f) in new[] { ("display-swapchain", MpvApi.FmtInt64), ("time-pos", MpvApi.FmtDouble), ("duration", MpvApi.FmtDouble),
                      ("pause", MpvApi.FmtFlag), ("eof-reached", MpvApi.FmtFlag), ("track-list/count", MpvApi.FmtInt64) })
             MpvApi.mpv_observe_property(_h, 1, n, f);
         _thread = new Thread(Loop) { IsBackground = true, Name = "mpv events" };
-        if (open != null) { Set("pause", true); Play(open); Opened = open; }
+        if (open != null)
+        { Set("pause", true); Play(open); Opened = open; }
     }
 
     /// <summary>To be called after subscribing to the events.</summary>
@@ -125,9 +157,12 @@ public sealed unsafe class MpvPlayer : IDisposable
     /// <summary>Does not wait: the player may be busy opening a file for a second, and the window would hang meanwhile.</summary>
     public void Set(string n, string v)
     {
-        if (_closing) return;
+        if (_closing)
+            return;
         var s = (byte*)Marshal.StringToCoTaskMemUTF8(v);
-        try { MpvApi.mpv_set_property_async(_h, 0, n, MpvApi.FmtString, &s); } finally { Marshal.FreeCoTaskMem((nint)s); }
+        try
+        { MpvApi.mpv_set_property_async(_h, 0, n, MpvApi.FmtString, &s); }
+        finally { Marshal.FreeCoTaskMem((nint)s); }
     }
     public void Set(string n, double v) => Set(n, v.ToString(CultureInfo.InvariantCulture));
     public void Set(string n, bool v) => Set(n, v ? "yes" : "no");
@@ -141,7 +176,9 @@ public sealed unsafe class MpvPlayer : IDisposable
     T? Ask<T>(Func<T> what)
     {
         Interlocked.Increment(ref _asking);
-        try { return _closing ? default : what(); } finally { Interlocked.Decrement(ref _asking); }
+        try
+        { return _closing ? default : what(); }
+        finally { Interlocked.Decrement(ref _asking); }
     }
 
     public void Command(params string[] a) { if (!_closing) MpvApi.Command(_h, true, a); }
@@ -152,23 +189,32 @@ public sealed unsafe class MpvPlayer : IDisposable
         while (true)
         {
             var e = MpvApi.mpv_wait_event(_h, -1);
-            if (_closing || e->Id == MpvApi.EvShutdown) break;
+            if (_closing || e->Id == MpvApi.EvShutdown)
+                break;
             switch (e->Id)
             {
-                case MpvApi.EvPlaybackRestart: Shown?.Invoke(); break;
+                case MpvApi.EvPlaybackRestart:
+                    Shown?.Invoke();
+                    break;
                 case MpvApi.EvEndFile:
                     var end = (MpvApi.EventEndFile*)e->Data;
-                    if (end->Reason == 4) Failed?.Invoke(end->Error);
+                    if (end->Reason == 4)
+                        Failed?.Invoke(end->Error);
                     break;
                 case MpvApi.EvPropertyChange:
                     var p = (MpvApi.EventProperty*)e->Data;
                     var name = Marshal.PtrToStringUTF8(p->Name)!;
                     object? v = p->Format switch
                     {
-                        MpvApi.FmtDouble => *(double*)p->Data, MpvApi.FmtFlag => *(int*)p->Data != 0, MpvApi.FmtInt64 => *(long*)p->Data, _ => null
+                        MpvApi.FmtDouble => *(double*)p->Data,
+                        MpvApi.FmtFlag => *(int*)p->Data != 0,
+                        MpvApi.FmtInt64 => *(long*)p->Data,
+                        _ => null
                     };
-                    if (name == "display-swapchain") { if (v is long and not 0 && SwapChain is { } take && GetInt(name) is not 0 and var now) { Marshal.AddRef((nint)now); take((nint)now); } }
-                    else Property?.Invoke(name, v);
+                    if (name == "display-swapchain")
+                    { if (v is long and not 0 && SwapChain is { } take && GetInt(name) is not 0 and var now) { Marshal.AddRef((nint)now); take((nint)now); } }
+                    else
+                        Property?.Invoke(name, v);
                     break;
             }
         }
@@ -177,7 +223,8 @@ public sealed unsafe class MpvPlayer : IDisposable
     /// <summary>The panel must have let go of the swap chain before this is called.</summary>
     public void Dispose()
     {
-        if (_closing) return;
+        if (_closing)
+            return;
         _closing = true;
         Interlocked.MemoryBarrier();
         MpvApi.mpv_wakeup(_h);
@@ -197,17 +244,30 @@ public sealed unsafe class VideoThumbnailer : IDisposable
         _h = MpvApi.mpv_create();
         MpvApi.CommonOptions(_h);
         void O(string n, string v) => MpvApi.mpv_set_option_string(_h, n, v);
-        O("vo", "libmpv"); O("hwdec", "no"); O("aid", "no"); O("sid", "no"); O("ao", "null"); O("pause", "yes"); O("start", "10%"); O("hr-seek", exact ? "yes" : "no");
-        O("vd-lavc-threads", "4"); O("vd-lavc-skiploopfilter", "all"); O("sws-fast", "yes"); O("demuxer-max-bytes", "8MiB"); O("demuxer-readahead-secs", "0");
+        O("vo", "libmpv");
+        O("hwdec", "no");
+        O("aid", "no");
+        O("sid", "no");
+        O("ao", "null");
+        O("pause", "yes");
+        O("start", "10%");
+        O("hr-seek", exact ? "yes" : "no");
+        O("vd-lavc-threads", "4");
+        O("vd-lavc-skiploopfilter", "all");
+        O("sws-fast", "yes");
+        O("demuxer-max-bytes", "8MiB");
+        O("demuxer-readahead-secs", "0");
         O("keep-open", "yes");
-        if (MpvApi.mpv_initialize(_h) < 0) throw new InvalidOperationException("mpv_initialize");
+        if (MpvApi.mpv_initialize(_h) < 0)
+            throw new InvalidOperationException("mpv_initialize");
         fixed (byte* sw = "sw\0"u8)
         {
             var p = stackalloc MpvApi.RenderParam[2];
             p[0] = new() { Type = 1, Data = sw };
             p[1] = default;
             var r = MpvApi.mpv_render_context_create(out _ctx, _h, p);
-            if (r < 0) throw new InvalidOperationException($"mpv_render_context_create {r}");
+            if (r < 0)
+                throw new InvalidOperationException($"mpv_render_context_create {r}");
         }
     }
 
@@ -224,12 +284,16 @@ public sealed unsafe class VideoThumbnailer : IDisposable
         foreach (var at in new[] { "10%", "30%", "50%", "70%" })
         {
             MpvApi.mpv_set_property_string(_h, "start", at);
-            if (Grab("safelight://video" + ext, minSide) is not { } g) break;
+            if (Grab("safelight://video" + ext, minSide) is not { } g)
+                break;
             long sum = 0;
-            for (var i = 0; i < g.px.Length; i += 4) sum += g.px[i] + g.px[i + 1] * 6 + g.px[i + 2] * 3;
+            for (var i = 0; i < g.px.Length; i += 4)
+                sum += g.px[i] + g.px[i + 1] * 6 + g.px[i + 2] * 3;
             var mean = sum / 10.0 / (g.px.Length / 4);
-            if (mean > light) { light = mean; best = g; }
-            if (mean >= 40) break;
+            if (mean > light)
+            { light = mean; best = g; }
+            if (mean >= 40)
+                break;
         }
         return best;
     }
@@ -237,20 +301,28 @@ public sealed unsafe class VideoThumbnailer : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     static int OpenSource(void* data, byte* uri, MpvApi.StreamInfo* i)
     {
-        if (_source == null) return -13;   // MPV_ERROR_LOADING_FAILED
+        if (_source == null)
+            return -13;   // MPV_ERROR_LOADING_FAILED
         _source.Position = 0;
-        i->Read = &ReadSource; i->Seek = &SeekSource; i->Size = &SizeSource; i->Close = &CloseSource;
+        i->Read = &ReadSource;
+        i->Seek = &SeekSource;
+        i->Size = &SizeSource;
+        i->Close = &CloseSource;
         return 0;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     static long ReadSource(void* c, byte* to, ulong n)
     {
-        try { return _source!.Read(new Span<byte>(to, (int)Math.Min(n, 1 << 20))); } catch { return -1; }
+        try
+        { return _source!.Read(new Span<byte>(to, (int)Math.Min(n, 1 << 20))); }
+        catch { return -1; }
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     static long SeekSource(void* c, long at)
     {
-        try { return _source!.Seek(at, SeekOrigin.Begin); } catch { return -1; }
+        try
+        { return _source!.Seek(at, SeekOrigin.Begin); }
+        catch { return -1; }
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     static long SizeSource(void* c) => _source!.Length;
@@ -259,8 +331,10 @@ public sealed unsafe class VideoThumbnailer : IDisposable
 
     public (byte[] px, int w, int h, int fw, int fh, double dur)? Grab(string path, int minSide)
     {
-        while (MpvApi.mpv_wait_event(_h, 0)->Id != 0) { }
-        if (MpvApi.Command(_h, false, "loadfile", path) < 0) return null;
+        while (MpvApi.mpv_wait_event(_h, 0)->Id != 0)
+        { }
+        if (MpvApi.Command(_h, false, "loadfile", path) < 0)
+            return null;
         try
         {
             var until = Environment.TickCount64 + 8000;
@@ -269,11 +343,15 @@ public sealed unsafe class VideoThumbnailer : IDisposable
             while (!ready && Environment.TickCount64 < until)
             {
                 var e = MpvApi.mpv_wait_event(_h, 0.02);
-                if (e->Id == MpvApi.EvFileLoaded) { started = true; if (MpvApi.GetString(_h, "vid") is null or "no") return null; }
-                if (e->Id == MpvApi.EvEndFile && (started || ((MpvApi.EventEndFile*)e->Data)->Reason == 4)) return null;
-                if (started && (MpvApi.mpv_render_context_update(_ctx) & 1) != 0 && MpvApi.GetInt(_h, "dwidth") > 0) ready = true;
+                if (e->Id == MpvApi.EvFileLoaded)
+                { started = true; if (MpvApi.GetString(_h, "vid") is null or "no") return null; }
+                if (e->Id == MpvApi.EvEndFile && (started || ((MpvApi.EventEndFile*)e->Data)->Reason == 4))
+                    return null;
+                if (started && (MpvApi.mpv_render_context_update(_ctx) & 1) != 0 && MpvApi.GetInt(_h, "dwidth") > 0)
+                    ready = true;
             }
-            if (!ready) return null;
+            if (!ready)
+                return null;
             int fw = (int)MpvApi.GetInt(_h, "dwidth"), fh = (int)MpvApi.GetInt(_h, "dheight");
             var k = Math.Min(1.0, Math.Min((double)minSide / Math.Min(fw, fh), minSide * 2.5 / Math.Max(fw, fh)));
             int w = Math.Max(2, (int)(fw * k)), h = Math.Max(2, (int)(fh * k));
@@ -285,17 +363,24 @@ public sealed unsafe class VideoThumbnailer : IDisposable
                 fixed (byte* fmt = "bgr0\0"u8)
                 {
                     var p = stackalloc MpvApi.RenderParam[5];
-                    p[0] = new() { Type = 17, Data = size }; p[1] = new() { Type = 18, Data = fmt };
-                    p[2] = new() { Type = 19, Data = &stride }; p[3] = new() { Type = 20, Data = buf }; p[4] = default;
-                    if (MpvApi.mpv_render_context_render(_ctx, p) < 0) return null;
+                    p[0] = new() { Type = 17, Data = size };
+                    p[1] = new() { Type = 18, Data = fmt };
+                    p[2] = new() { Type = 19, Data = &stride };
+                    p[3] = new() { Type = 20, Data = buf };
+                    p[4] = default;
+                    if (MpvApi.mpv_render_context_render(_ctx, p) < 0)
+                        return null;
                 }
                 var px = new byte[w * h * 4];
-                for (var y = 0; y < h; y++) new ReadOnlySpan<byte>(buf + (nuint)y * stride, w * 4).CopyTo(px.AsSpan(y * w * 4));
-                for (var i = 3; i < px.Length; i += 4) px[i] = 255;
+                for (var y = 0; y < h; y++)
+                    new ReadOnlySpan<byte>(buf + (nuint)y * stride, w * 4).CopyTo(px.AsSpan(y * w * 4));
+                for (var i = 3; i < px.Length; i += 4)
+                    px[i] = 255;
                 var dur = MpvApi.GetDouble(_h, "duration");
                 // The software renderer leaves videos of a phone held upright lying on their side
                 var turn = (int)(MpvApi.GetInt(_h, "video-params/rotate") % 360);
-                if (turn is not (90 or 180 or 270)) return (px, w, h, fw, fh, dur);
+                if (turn is not (90 or 180 or 270))
+                    return (px, w, h, fw, fh, dur);
                 var side = turn != 180;
                 int nw = side ? h : w, nh = side ? w : h;
                 var to = new byte[px.Length];

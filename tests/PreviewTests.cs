@@ -27,7 +27,8 @@ public class PreviewTests(ITestOutputHelper output) : Files
     static string? Built()
     {
         var d = new DirectoryInfo(AppContext.BaseDirectory);
-        while (d != null && !File.Exists(Path.Combine(d.FullName, "Safelight.csproj"))) d = d.Parent;
+        while (d != null && !File.Exists(Path.Combine(d.FullName, "Safelight.csproj")))
+            d = d.Parent;
         return d != null && Path.Combine(d.FullName, @"dist\Safelight") is var a && File.Exists(Path.Combine(a, "safelight-thumbs.dll")) ? a : null;
     }
 
@@ -45,7 +46,8 @@ public class PreviewTests(ITestOutputHelper output) : Files
         try
         {
             ((IInitializeWithStream)p).Initialize(s, 0);
-            if (((IThumbnailProvider)p).GetThumbnail(side, out var h, out _) < 0) return null;
+            if (((IThumbnailProvider)p).GetThumbnail(side, out var h, out _) < 0)
+                return null;
             GetObjectW(h, Marshal.SizeOf<Bitmap>(), out var b);
             var px = new byte[b.Width * b.Height * 4];
             Marshal.Copy(b.Data, px, 0, px.Length);
@@ -62,7 +64,8 @@ public class PreviewTests(ITestOutputHelper output) : Files
     {
         Assert.SkipWhen(App == null, "The app is not built");
         string[] names = ["a.psd", "b.jp2", "c.tga", "d.jxl", "e.avif", "f.qoi", "g.webp"];
-        foreach (var n in names) { using var i = Quarters(900, 600); i.Write(At(n)); }
+        foreach (var n in names)
+        { using var i = Quarters(900, 600); i.Write(At(n)); }
         RawPicture.Write(At("h.dng"), 640, 480);
         File.WriteAllBytes(At("broken.psd"), [.. "8BPS"u8, .. new byte[500]]);
         var ids = new HashSet<int>();
@@ -74,7 +77,8 @@ public class PreviewTests(ITestOutputHelper output) : Files
             Assert.True(d != null, n);
             Assert.Equal((256, 171), (d.Width, d.Height));
             Assert.Equal("red green blue white", Corners(d));
-            foreach (var p in Helpers()) ids.Add(p.Id);
+            foreach (var p in Helpers())
+                ids.Add(p.Id);
         }
         Assert.Single(ids);
         Assert.Null(Preview(At("broken.psd"), 256));
@@ -88,7 +92,8 @@ public class PreviewTests(ITestOutputHelper output) : Files
 
         var temp = Path.Combine(App!, @"Data\temp");
         Assert.Empty(Directory.Exists(temp) ? Directory.GetFiles(temp) : []);
-        for (var i = 0; i < 100 && Helpers().Length > 0; i++) await Task.Delay(100);
+        for (var i = 0; i < 100 && Helpers().Length > 0; i++)
+            await Task.Delay(100);
         Assert.Empty(Helpers());   // and they leave by themselves
         Assert.NotNull(Preview(At("a.psd"), 96));
     }
@@ -122,22 +127,48 @@ static class RawPicture
         static byte[] L(params int[] v) => [.. v.SelectMany(BitConverter.GetBytes)];
         static byte[] S(params int[] v) => [.. v.SelectMany(x => BitConverter.GetBytes((ushort)x))];
         var make = "Test\0"u8.ToArray();
-        Add(254, 4, 1, L(0)); Add(256, 4, 1, L(w)); Add(257, 4, 1, L(h)); Add(258, 3, 1, S(16)); Add(259, 3, 1, S(1)); Add(262, 3, 1, S(32803));
-        Add(271, 2, 5, make); Add(272, 2, 5, make); Add(273, 4, 1, L(0)); Add(274, 3, 1, S(1)); Add(277, 3, 1, S(1)); Add(278, 4, 1, L(h)); Add(279, 4, 1, L(w * h * 2));
-        Add(33421, 3, 2, S(2, 2)); Add(33422, 1, 4, 0, 1, 1, 2); Add(50706, 1, 4, 1, 4, 0, 0); Add(50708, 2, 5, make); Add(50717, 4, 1, L(65535));
-        Add(50721, 10, 9, L(1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1)); Add(50728, 5, 3, L(1, 1, 1, 1, 1, 1)); Add(50778, 3, 1, S(21));
+        Add(254, 4, 1, L(0));
+        Add(256, 4, 1, L(w));
+        Add(257, 4, 1, L(h));
+        Add(258, 3, 1, S(16));
+        Add(259, 3, 1, S(1));
+        Add(262, 3, 1, S(32803));
+        Add(271, 2, 5, make);
+        Add(272, 2, 5, make);
+        Add(273, 4, 1, L(0));
+        Add(274, 3, 1, S(1));
+        Add(277, 3, 1, S(1));
+        Add(278, 4, 1, L(h));
+        Add(279, 4, 1, L(w * h * 2));
+        Add(33421, 3, 2, S(2, 2));
+        Add(33422, 1, 4, 0, 1, 1, 2);
+        Add(50706, 1, 4, 1, 4, 0, 0);
+        Add(50708, 2, 5, make);
+        Add(50717, 4, 1, L(65535));
+        Add(50721, 10, 9, L(1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1));
+        Add(50728, 5, 3, L(1, 1, 1, 1, 1, 1));
+        Add(50778, 3, 1, S(21));
         int at = 8 + 2 + tags.Count * 12 + 4, pixels = at + tags.Sum(t => t.data.Length > 4 ? t.data.Length + 1 & ~1 : 0);
         var extra = new List<byte>();
         using var f = new BinaryWriter(File.Create(path));
-        f.Write("II*\0"u8); f.Write(8); f.Write((ushort)tags.Count);
+        f.Write("II*\0"u8);
+        f.Write(8);
+        f.Write((ushort)tags.Count);
         foreach (var (tag, type, count, data) in tags)
         {
-            f.Write(tag); f.Write(type); f.Write(count);
-            if (tag == 273) f.Write(pixels);
-            else if (data.Length <= 4) f.Write([.. data, .. new byte[4 - data.Length]]);
-            else { f.Write(at + extra.Count); extra.AddRange(data); if ((data.Length & 1) != 0) extra.Add(0); }
+            f.Write(tag);
+            f.Write(type);
+            f.Write(count);
+            if (tag == 273)
+                f.Write(pixels);
+            else if (data.Length <= 4)
+                f.Write([.. data, .. new byte[4 - data.Length]]);
+            else
+            { f.Write(at + extra.Count); extra.AddRange(data); if ((data.Length & 1) != 0) extra.Add(0); }
         }
-        f.Write(0); f.Write(extra.ToArray());
-        for (var i = 0; i < w * h; i++) f.Write((ushort)20000);
+        f.Write(0);
+        f.Write(extra.ToArray());
+        for (var i = 0; i < w * h; i++)
+            f.Write((ushort)20000);
     }
 }

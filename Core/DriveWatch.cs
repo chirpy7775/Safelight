@@ -28,14 +28,17 @@ public sealed class DriveWatch : IDisposable
     nint On(nint hwnd, uint msg, nint w, nint l, nuint id, nuint data)
     {
         if (msg == DeviceChange && w is Arrived or Gone && l != 0 && Marshal.ReadInt32(l, 4) == Volume)
-            foreach (var d in Letters(Marshal.ReadInt32(l, 12))) Changed?.Invoke(d, w == Arrived);
+            foreach (var d in Letters(Marshal.ReadInt32(l, 12)))
+                Changed?.Invoke(d, w == Arrived);
         return DefSubclassProc(hwnd, msg, w, l);
     }
 
     /// <summary>One bit for each letter, A is the lowest.</summary>
     internal static IEnumerable<string> Letters(int mask)
     {
-        for (var i = 0; i < 26; i++) if ((mask & 1 << i) != 0) yield return $"{(char)('A' + i)}:\\";
+        for (var i = 0; i < 26; i++)
+        if ((mask & 1 << i) != 0)
+            yield return $"{(char)('A' + i)}:\\";
     }
 
     public void Dispose() => RemoveWindowSubclass(_hwnd, _proc, 1);

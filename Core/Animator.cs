@@ -22,7 +22,8 @@ public abstract class Animator : IDisposable
         try
         {
             var ext = Path.GetExtension(path).ToLowerInvariant();
-            if (!MayNeedPlayer(path)) return false;
+            if (!MayNeedPlayer(path))
+                return false;
             var head = Head(path, ext is ".png" or ".apng" ? 65536 : 64);
             if (ext is ".png" or ".apng")
             {
@@ -47,7 +48,8 @@ public abstract class Animator : IDisposable
             {
                 case ".gif":
                     var g = new GifAnimator(path);
-                    if (g.Count > 1) return g;
+                    if (g.Count > 1)
+                        return g;
                     g.Dispose();
                     return null;
                 case ".webp":
@@ -56,11 +58,15 @@ public abstract class Animator : IDisposable
                 case ".jxl":
                     ImageLoader.NeedMagick();
                     var all = MagickImageInfo.ReadCollection(path).ToList();
-                    if (all.Count < 2) return null;
+                    if (all.Count < 2)
+                        return null;
                     // Too long for the memory: the first frame stays on the screen
-                    if (all.Max(f => (double)f.Width * f.Height) * 4 * all.Count is var size && size > MostMemory) { Paths.LogError(path, new InvalidDataException($"The animation needs {size / 1e9:0.0} GB, only its first frame is shown")); return null; }
+                    if (all.Max(f => (double)f.Width * f.Height) * 4 * all.Count is var size && size > MostMemory)
+                    { Paths.LogError(path, new InvalidDataException($"The animation needs {size / 1e9:0.0} GB, only its first frame is shown")); return null; }
                     Whole.Wait(ct);
-                    try { return new MagickAnimator(path, ct); } finally { Whole.Release(); }
+                    try
+                    { return new MagickAnimator(path, ct); }
+                    finally { Whole.Release(); }
             }
         }
         catch (OperationCanceledException) { }
@@ -102,26 +108,38 @@ sealed class GifAnimator : Animator
 
     public override (byte[], TimeSpan) Next()
     {
-        if (_i >= Count) { _i = 0; _disposal = 0; Array.Clear(_canvas); }
-        if (_disposal == 2) ClearRect();
-        else if (_disposal == 3 && _saved != null) _saved.CopyTo(_canvas, 0);
+        if (_i >= Count)
+        { _i = 0; _disposal = 0; Array.Clear(_canvas); }
+        if (_disposal == 2)
+            ClearRect();
+        else if (_disposal == 3 && _saved != null)
+            _saved.CopyTo(_canvas, 0);
 
         var f = ImageLoader.Wait(_d.GetFrameAsync((uint)_i++));
         IDictionary<string, BitmapTypedValue> p;
-        try { p = ImageLoader.Wait(f.BitmapProperties.GetPropertiesAsync(["/grctlext/Delay", "/grctlext/Disposal", "/imgdesc/Left", "/imgdesc/Top"])); }
+        try
+        { p = ImageLoader.Wait(f.BitmapProperties.GetPropertiesAsync(["/grctlext/Delay", "/grctlext/Disposal", "/imgdesc/Left", "/imgdesc/Top"])); }
         catch { p = new Dictionary<string, BitmapTypedValue>(); }
         _disposal = Get(p, "/grctlext/Disposal", 0);
-        _x = Get(p, "/imgdesc/Left", 0); _y = Get(p, "/imgdesc/Top", 0); _w = (int)f.PixelWidth; _h = (int)f.PixelHeight;
-        if (_disposal == 3) { _saved ??= new byte[_canvas.Length]; _canvas.CopyTo(_saved, 0); }
+        _x = Get(p, "/imgdesc/Left", 0);
+        _y = Get(p, "/imgdesc/Top", 0);
+        _w = (int)f.PixelWidth;
+        _h = (int)f.PixelHeight;
+        if (_disposal == 3)
+        { _saved ??= new byte[_canvas.Length]; _canvas.CopyTo(_saved, 0); }
         var px = ImageLoader.Wait(f.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, new BitmapTransform(),
             ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage)).DetachPixelData();
         for (var y = 0; y < _h && y + _y < Height; y++)
             for (var x = 0; x < _w && x + _x < Width; x++)
             {
                 var s = (y * _w + x) * 4;
-                if (px[s + 3] == 0) continue;
+                if (px[s + 3] == 0)
+                    continue;
                 var t = ((y + _y) * Width + x + _x) * 4;
-                _canvas[t] = px[s]; _canvas[t + 1] = px[s + 1]; _canvas[t + 2] = px[s + 2]; _canvas[t + 3] = px[s + 3];
+                _canvas[t] = px[s];
+                _canvas[t + 1] = px[s + 1];
+                _canvas[t + 2] = px[s + 2];
+                _canvas[t + 3] = px[s + 3];
             }
         var delay = Get(p, "/grctlext/Delay", 10);
         return (_canvas, TimeSpan.FromMilliseconds(delay < 2 ? 100 : delay * 10));
@@ -153,11 +171,14 @@ sealed class MagickAnimator : Animator
         foreach (var f in c)
         {
             ct.ThrowIfCancellationRequested();
-            if (k < 1) f.Resize(new Percentage(k * 100));
+            if (k < 1)
+                f.Resize(new Percentage(k * 100));
             using var px = f.GetPixelsUnsafe();
             var b = px.ToByteArray(PixelMapping.BGRA)!;
-            if (f.HasAlpha) ImageLoader.Premultiply(b);
-            Width = (int)f.Width; Height = (int)f.Height;
+            if (f.HasAlpha)
+                ImageLoader.Premultiply(b);
+            Width = (int)f.Width;
+            Height = (int)f.Height;
             var tps = f.AnimationTicksPerSecond > 0 ? f.AnimationTicksPerSecond : 100;
             var ms = f.AnimationDelay * 1000.0 / tps;
             _frames.Add((b, TimeSpan.FromMilliseconds(ms < 11 ? 100 : ms)));

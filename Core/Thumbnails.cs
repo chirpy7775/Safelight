@@ -37,7 +37,10 @@ public static class Thumbnails
 
     public static void Set(bool on)
     {
-        if (on) Register(); else Unregister();
+        if (on)
+            Register();
+        else
+            Unregister();
         SHChangeNotify(0x08000000, 0, 0, 0);
     }
 
@@ -47,10 +50,12 @@ public static class Thumbnails
         {
             Write(Classes + @"CLSID\" + id, name);
             using var s = Registry.CurrentUser.CreateSubKey(Classes + @"CLSID\" + id + @"\InprocServer32");
-            s.SetValue(null, Dll); s.SetValue("ThreadingModel", "Apartment");
+            s.SetValue(null, Dll);
+            s.SetValue("ThreadingModel", "Apartment");
         }
         Attach(App);
-        if (Shell.RegisteredExe != null) Attach(Image);
+        if (Shell.RegisteredExe != null)
+            Attach(Image);
     }
 
     static void Attach(string type)
@@ -67,11 +72,15 @@ public static class Thumbnails
             Registry.CurrentUser.DeleteSubKeyTree(type + ThumbKey, false);
             Registry.CurrentUser.DeleteSubKeyTree(type + IconKey, false);
             Shell.DropIfEmpty(type + @"\ShellEx");
-            if (Read(type + @"\DefaultIcon") != "%1") continue;
-            if (type == Image) Write(type + @"\DefaultIcon", $"\"{Paths.Exe}\",0");
-            else Registry.CurrentUser.DeleteSubKeyTree(type + @"\DefaultIcon", false);
+            if (Read(type + @"\DefaultIcon") != "%1")
+                continue;
+            if (type == Image)
+                Write(type + @"\DefaultIcon", $"\"{Paths.Exe}\",0");
+            else
+                Registry.CurrentUser.DeleteSubKeyTree(type + @"\DefaultIcon", false);
         }
         Shell.DropIfEmpty(App);
-        foreach (var id in new[] { Thumb, Icon }) Registry.CurrentUser.DeleteSubKeyTree(Classes + @"CLSID\" + id, false);
+        foreach (var id in new[] { Thumb, Icon })
+            Registry.CurrentUser.DeleteSubKeyTree(Classes + @"CLSID\" + id, false);
     }
 }

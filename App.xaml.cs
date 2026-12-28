@@ -15,7 +15,8 @@ public partial class App : Application
     {
         _args = args;
         Loc.Set(Settings.Current.Language);
-        if (ThemeChosen = Settings.Current.Theme is "Light" or "Dark") RequestedTheme = Settings.Current.Theme == "Dark" ? ApplicationTheme.Dark : ApplicationTheme.Light;
+        if (ThemeChosen = Settings.Current.Theme is "Light" or "Dark")
+            RequestedTheme = Settings.Current.Theme == "Dark" ? ApplicationTheme.Dark : ApplicationTheme.Light;
         InitializeComponent();
         UnhandledException += (_, e) => { Paths.LogError("ui", e.Exception); e.Handled = true; };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) Paths.LogError("the end", x); };
@@ -34,7 +35,8 @@ public partial class App : Application
     public void Open(string? path)
     {
         // Starting the app again without a file brings the open gallery forward.
-        if (string.IsNullOrEmpty(path) && _windows.FirstOrDefault(w => w.HasShell) is { } g) { g.BringForward(); return; }
+        if (string.IsNullOrEmpty(path) && _windows.FirstOrDefault(w => w.HasShell) is { } g)
+        { g.BringForward(); return; }
         var w = new MainWindow(path);
         _windows.Add(w);
         w.Closed += (_, _) => { _windows.Remove(w); Settings.Current.Save(); };
