@@ -29,7 +29,8 @@ public sealed partial class ZoomCanvas : UserControl
     public event Action<int>? Swiped;
     public event Action? DeviceLost;
     /// <summary>With the mouse. Two taps of a finger zoom.</summary>
-    public event Action? DoubleClicked;
+    public event Action? DoubleClicked, TripleClicked;
+    readonly Clicks _clicks = new();
     readonly TaskCompletionSource _drawn = new(TaskCreationOptions.RunContinuationsAsynchronously);
     /// <summary>The first picture is on the screen.</summary>
     public Task Drawn => _drawn.Task;
@@ -68,10 +69,12 @@ public sealed partial class ZoomCanvas : UserControl
             LetGo(); e.Handled = true;
             if (e.PointerDeviceType != PointerDeviceType.Mouse) ToggleFit(e.GetPosition(this));
             // The first click may have been on something else, like the tile that opened this picture, and who holds the button down looks through the magnifier
-            else if (_pressed - _before < 1000 && Environment.TickCount64 - _pressed < 500) DoubleClicked?.Invoke();
+            else if (_pressed - _before < 1000 && Environment.TickCount64 - _pressed < 500) _clicks.Double();
         };
+        _clicks.Two += () => DoubleClicked?.Invoke();
+        _clicks.Three += () => TripleClicked?.Invoke();
         _hold.Tick += (_, _) => Hold();
-        Unloaded += (_, _) => { StopAnimation(); _hold.Stop(); };
+        Unloaded += (_, _) => { StopAnimation(); _hold.Stop(); _clicks.Stop(); };
     }
 
     double Raster => XamlRoot?.RasterizationScale ?? 1;
@@ -194,6 +197,7 @@ public sealed partial class ZoomCanvas : UserControl
         var p = e.GetCurrentPoint(this);
         if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse || !p.Properties.IsLeftButtonPressed) return;
         (_before, _pressed) = (_pressed, Environment.TickCount64);
+        if (_clicks.Down()) return;
         // A picture that is zoomed already is moved with the mouse instead
         if (!_fit || _bmp == null || !CapturePointer(e.Pointer)) return;
         _mouse = p.Position;

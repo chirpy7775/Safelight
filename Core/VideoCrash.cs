@@ -14,22 +14,37 @@ public static partial class VideoCrash
     static readonly string Note = Path.Combine(Paths.Data, "video.txt");
     static readonly Lock Gate = new();
     static readonly Dictionary<object, string> Now = [];
+    static Task _written = Task.CompletedTask;
+    static bool _waits;
     static Task<string?>? _asked;
     static volatile bool _careful;
 
     /// <summary>May the graphics card decode? Not either until it is known how the last time ended.</summary>
     public static bool Card => !_careful && Settings.Current.VideoOnCard;
 
+    /// <summary>Written in the background: a disk that is busy with the videos themselves may take seconds even for this.</summary>
     /// <param name="path">Null when the video is closed.</param>
     public static void Open(object who, string? path)
     {
         lock (Gate)
         {
             if (path != null) Now[who] = path; else if (!Now.Remove(who)) return;
-            try { if (Now.Count > 0) File.WriteAllLines(Note, [$"{Environment.ProcessId}", .. Now.Values]); else File.Delete(Note); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            if (_waits) return;
+            _waits = true;
+            _written = _written.ContinueWith(_ => Write(), TaskScheduler.Default);
         }
     }
+
+    static void Write()
+    {
+        string[] lines;
+        lock (Gate) { _waits = false; lines = [.. Now.Values]; }
+        try { if (lines.Length > 0) File.WriteAllLines(Note, [$"{Environment.ProcessId}", .. lines]); else File.Delete(Note); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Before the program ends.</summary>
+    public static void Flush() { Task t; lock (Gate) t = _written; t.Wait(2000); }
 
     /// <summary>To be called before the first video is opened.</summary>
     public static void Start()

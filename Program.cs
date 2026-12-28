@@ -22,12 +22,12 @@ public static class Program
 
     /// <summary>The same for a video: a player that is opening it already.</summary>
     static Task<MpvPlayer>? _player;
-    public static MpvPlayer? TakePlayer(string path)
+    public static async Task<MpvPlayer?> TakePlayer(string path)
     {
         if (Interlocked.Exchange(ref _player, null) is not { } t) return null;
         try
         {
-            var p = t.GetAwaiter().GetResult();
+            var p = await t;
             if (string.Equals(PrefetchPath, path, StringComparison.OrdinalIgnoreCase)) return p;
             p.Dispose();
         }
@@ -81,6 +81,7 @@ public static class Program
             SynchronizationContext.SetSynchronizationContext(new Ui(DispatcherQueue.GetForCurrentThread()));
             new App(path == null ? [] : [path]);
         });
+        VideoCrash.Flush();
         return 0;
     }
 

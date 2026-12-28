@@ -88,7 +88,8 @@ public sealed unsafe class MpvPlayer : IDisposable
     /// <summary>Raised on the mpv thread. Whoever listens has to release it: the player may have thrown it away before the window comes to it.</summary>
     public event Action<nint>? SwapChain;
     public event Action<string, object?>? Property;
-    public event Action? Loaded;
+    /// <summary>The first picture of the file is there, or the one of another place in it.</summary>
+    public event Action? Shown;
     public event Action<int>? Failed;
 
     /// <summary>The file that is being opened already.</summary>
@@ -130,9 +131,19 @@ public sealed unsafe class MpvPlayer : IDisposable
     }
     public void Set(string n, double v) => Set(n, v.ToString(CultureInfo.InvariantCulture));
     public void Set(string n, bool v) => Set(n, v ? "yes" : "no");
-    public string? Get(string n) => _closing ? null : MpvApi.GetString(_h, n);
-    public double GetDouble(string n) => _closing ? 0 : MpvApi.GetDouble(_h, n);
-    public long GetInt(string n) => _closing ? 0 : MpvApi.GetInt(_h, n);
+
+    // These wait until the player has time to answer, and while it opens a file that takes up to some seconds. So never on the thread of the window
+    public string? Get(string n) => Ask(() => MpvApi.GetString(_h, n));
+    public double GetDouble(string n) => Ask(() => MpvApi.GetDouble(_h, n));
+    public long GetInt(string n) => Ask(() => MpvApi.GetInt(_h, n));
+
+    int _asking;
+    T? Ask<T>(Func<T> what)
+    {
+        Interlocked.Increment(ref _asking);
+        try { return _closing ? default : what(); } finally { Interlocked.Decrement(ref _asking); }
+    }
+
     public void Command(params string[] a) { if (!_closing) MpvApi.Command(_h, true, a); }
     public void Play(string path) => Command("loadfile", path);
 
@@ -144,7 +155,7 @@ public sealed unsafe class MpvPlayer : IDisposable
             if (_closing || e->Id == MpvApi.EvShutdown) break;
             switch (e->Id)
             {
-                case MpvApi.EvFileLoaded: Loaded?.Invoke(); break;
+                case MpvApi.EvPlaybackRestart: Shown?.Invoke(); break;
                 case MpvApi.EvEndFile:
                     var end = (MpvApi.EventEndFile*)e->Data;
                     if (end->Reason == 4) Failed?.Invoke(end->Error);
@@ -168,9 +179,10 @@ public sealed unsafe class MpvPlayer : IDisposable
     {
         if (_closing) return;
         _closing = true;
+        Interlocked.MemoryBarrier();
         MpvApi.mpv_wakeup(_h);
-        // Closing the decoder can take a moment, do not hold the interface.
-        Task.Run(() => { if (_thread.IsAlive) _thread.Join(2000); MpvApi.mpv_terminate_destroy(_h); });
+        // Closing the decoder can take a moment, do not hold the interface. And nobody may be waiting for an answer any more
+        Task.Run(() => { if (_thread.IsAlive) _thread.Join(2000); while (Volatile.Read(ref _asking) > 0) Thread.Sleep(5); MpvApi.mpv_terminate_destroy(_h); });
     }
 }
 

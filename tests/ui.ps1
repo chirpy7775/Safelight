@@ -211,11 +211,11 @@ Test 'magnifier' {
     Mouse 0.5 0x800 -120
     Check (Titled '2 Purple.jpg') 'the wheel does not go to the next picture'
 }
-# Two quick clicks at one place of the window
-function Twice($h, [double]$X = 0.5, [double]$Y = 0.5) {
+# Two or more quick clicks at one place of the window
+function Twice($h, [double]$X = 0.5, [double]$Y = 0.5, [int]$Times = 2) {
     $r = [Win]::Rect($h); [void][Win]::SetForegroundWindow($h)
     [void][Win]::SetCursorPos($r.L + ($r.R - $r.L) * $X, $r.T + ($r.B - $r.T) * $Y); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 300
-    foreach ($n in 1, 2) { [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40; [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 60 }
+    foreach ($n in 1..$Times) { [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40; [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 60 }
 }
 Test 'double click' {
     Given @{ StartPage = 'Gallery'; Sources = @($pics) }
@@ -249,6 +249,26 @@ Test 'double click' {
     Check ([Win]::Title($h) -eq '04 Purple.jpg') 'two clicks on a tile open the file and close it again'
     Twice $h
     Check (Titled 'Safelight') 'a double click does not go back to the gallery'
+}
+Test 'triple click' {
+    Given @{ ShowFilmstrip = $false; AutoplayVideo = $false }
+    $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    function Full([bool]$Want) { Wait { $r = [Win]::Rect($h); (($r.R - $r.L -eq $screen.Width) -and ($r.B - $r.T -eq $screen.Height)) -eq $Want } 4 }
+    foreach ($file in "$pics\02 Blue.jpg", "$PSScriptRoot\samples\anim.webp", "$pics\09 clip.mp4") {
+        $name = Split-Path $file -Leaf
+        Start-Process $exe "`"$file`""
+        $h = Titled $name; Check $h "no window with $name"
+        Start-Sleep 3
+        Check (Full $false) "$name is in full screen from the start"
+        foreach ($want in $true, $false) {
+            Twice $h 0.5 0.5 3
+            Check (Full $want) "${name}: three clicks, and the full screen is not $want"
+            Start-Sleep 1
+            Check (Full $want) "${name}: the full screen does not stay $want"
+            Check ([Win]::Title($h) -eq $name) "three clicks leave $name"
+        }
+        Quit
+    }
 }
 Test 'properties' {
     Start-Process $exe "`"$pics\01 Red.jpg`""

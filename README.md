@@ -109,6 +109,7 @@ GitHub builds the app from this tag, runs all the tests and publishes the releas
 | ↑ / ↓, M | Volume and mute in a video |
 | Hold the left button on a photo | Magnifier: one picture pixel per screen pixel at the place under the mouse, the wheel and the arrow keys show the same place of the next photo, to compare two shots, Shift+wheel changes the zoom. Released, the whole photo is back |
 | Double click on a photo | Back to its folder |
+| Triple click | Full screen on / off |
 | Click / double click on a video | Hide or show the controls / full screen |
 | Wheel over the picture | Previous / next file. With Ctrl: zoom, or the volume in a video. Can be swapped in Settings |
 | Wheel over the bottom bar | Previous / next file |

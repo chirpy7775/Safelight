@@ -54,6 +54,7 @@ public sealed partial class ViewerView : UserControl
         Canvas.ZoomChanged += OnZoom;
         Canvas.Swiped += d => Go(d);
         Canvas.DoubleClicked += () => Left?.Invoke();
+        Canvas.TripleClicked += () => _win.ToggleFullScreen();
         Canvas.DeviceLost += () => { _ready.Clear(); if (_i >= 0) DispatcherQueue.TryEnqueue(() => _ = ShowAsync(_i, 1)); };
         ZoomSlider.ValueChanged += (_, e) => { if (!_slider) Canvas.ZoomTo(Math.Pow(2, e.NewValue)); };
         Stage.PointerWheelChanged += OnWheel;
@@ -305,6 +306,13 @@ public sealed partial class ViewerView : UserControl
             _video.LiftBar(_full);
             _video.Play(m.Path, !m.IsVideo, _slides.IsEnabled);
             _ = Info(m, ct);
+            // From a slow disk it takes a while, and that is to be seen
+            if (await Task.WhenAny(_video.Shown, Task.Delay(350)) is var first && ticket == _show && first != _video.Shown)
+            {
+                Ring.IsActive = true;
+                await _video.Shown;
+                if (ticket == _show) Ring.IsActive = false;
+            }
             return;
         }
         if (VideoHost.Visibility == Visibility.Visible) { _video?.Stop(); VideoHost.Visibility = Visibility.Collapsed; }
@@ -501,9 +509,18 @@ public sealed partial class ViewerView : UserControl
         InfoPane.Visibility = InfoBtn.IsChecked == true && !_full ? Visibility.Visible : Visibility.Collapsed;
         if (InfoPane.Visibility == Visibility.Collapsed) return;
         var more = await Task.Run(() => { if (!m.Read && !m.Offline) MetaReader.Fill(m); return MetaReader.Details(m.Path); });
-        if (m.IsVideo) { await Task.Delay(400); if (_video?.Path == m.Path) more.InsertRange(0, _video.Details()); }
         if (ct.IsCancellationRequested || Current != m) return;
-        InfoList.Children.Clear();
+        Show();
+        if (!m.IsVideo || _video is not { } video) return;
+        // The rest is known when the video plays
+        await video.Shown;
+        await Task.Delay(400);
+        if (ct.IsCancellationRequested || Current != m || video.Path != m.Path) return;
+        var inside = await video.Details();
+        if (ct.IsCancellationRequested || Current != m || inside.Count == 0) return;
+        more.InsertRange(0, inside);
+        Show();
+
         void Add(string label, string value, Action? click = null)
         {
             var p = new StackPanel { Spacing = 2 };
@@ -512,15 +529,19 @@ public sealed partial class ViewerView : UserControl
             else { var b = new HyperlinkButton { Content = new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap }, Padding = new(0) }; b.Click += (_, _) => click(); p.Children.Add(b); }
             InfoList.Children.Add(p);
         }
-        Add(Tr("File name"), m.Name);
-        static string When(DateTime d) => d.ToString("d MMMM yyyy, HH:mm", Culture);
-        if (m.Taken is { } taken) Add(Tr("Date taken"), When(taken));
-        if (m.Taken == null || When(m.Modified) != When(m.Taken.Value)) Add(Tr("Date modified"), When(m.Modified));
-        if (m.Width > 0) Add(Tr("Size"), $"{m.Width} × {m.Height}  ·  {(double)m.Width * m.Height / 1e6:0.0} {Tr("MP")}  ·  {SizeText(m.Size)}"); else Add(Tr("Size"), SizeText(m.Size));
-        foreach (var (l, v) in more)
-            Add(l, v, l == Tr("Location") ? () => Shell.OpenUri("https://www.openstreetmap.org/?mlat=" + v.Replace(", ", "&mlon=") + "#map=15/" + v.Replace(", ", "/")) : null);
-        Add(Tr("Folder"), Path.GetDirectoryName(m.Path)!, () => Shell.Reveal(m.Path));
-        Status();
+        void Show()
+        {
+            InfoList.Children.Clear();
+            Add(Tr("File name"), m.Name);
+            static string When(DateTime d) => d.ToString("d MMMM yyyy, HH:mm", Culture);
+            if (m.Taken is { } taken) Add(Tr("Date taken"), When(taken));
+            if (m.Taken == null || When(m.Modified) != When(m.Taken.Value)) Add(Tr("Date modified"), When(m.Modified));
+            if (m.Width > 0) Add(Tr("Size"), $"{m.Width} × {m.Height}  ·  {(double)m.Width * m.Height / 1e6:0.0} {Tr("MP")}  ·  {SizeText(m.Size)}"); else Add(Tr("Size"), SizeText(m.Size));
+            foreach (var (l, v) in more)
+                Add(l, v, l == Tr("Location") ? () => Shell.OpenUri("https://www.openstreetmap.org/?mlat=" + v.Replace(", ", "&mlon=") + "#map=15/" + v.Replace(", ", "/")) : null);
+            Add(Tr("Folder"), Path.GetDirectoryName(m.Path)!, () => Shell.Reveal(m.Path));
+            Status();
+        }
     }
 
     // ---- filmstrip ----
@@ -573,8 +594,7 @@ public sealed partial class ViewerView : UserControl
             _play.Visibility = m.IsVideo ? Visibility.Visible : Visibility.Collapsed;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, m.Name);
             var cts = _cts = new CancellationTokenSource();
-            try { var i = await ThumbService.GetAsync(m, cts.Token); if (Item == m && !cts.IsCancellationRequested) _img.Source = i; }
-            catch (OperationCanceledException) { }
+            try { var i = await ThumbService.GetAsync(m, cts.Token, ThumbService.For(StripItem * (XamlRoot?.RasterizationScale ?? 1))); if (Item == m && !cts.IsCancellationRequested) _img.Source = i; }
             catch (Exception e) { Paths.LogError("strip", e); }
         }
         public void Unbind() { _cts?.Cancel(); _img.Source = null; Item = null; }
