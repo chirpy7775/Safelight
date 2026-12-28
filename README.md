@@ -86,7 +86,7 @@ git tag v1.2.3
 git push origin v1.2.3
 ```
 
-GitHub builds the app from this tag, runs all the tests and publishes the release with the archive, the list of commits since the last version and the text from `.github/release.md`. If a test fails or the versions differ, nothing is published. A push without a tag is built and tested in the same way, but never released.
+GitHub builds the app from this tag, runs all the tests and publishes the release with the archive and the list of commits since the last version. If a test fails or the versions differ, nothing is published. A push without a tag is built and tested in the same way, but never released.
 
 ## Keyboard shortcuts
 
