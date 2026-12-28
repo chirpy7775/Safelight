@@ -22,6 +22,7 @@ public static class Program
 
     /// <summary>The same for a video: a player that is opening it already.</summary>
     static Task<MpvPlayer>? _player;
+
     public static async Task<MpvPlayer?> TakePlayer(string path)
     {
         if (Interlocked.Exchange(ref _player, null) is not { } t)
@@ -201,10 +202,7 @@ public static class Program
         public override bool CanSeek => true;
         public override bool CanWrite => false;
         public override long Length => length;
-        public override long Position
-        {
-            get; set;
-        }
+        public override long Position { get; set; }
 
         void Ask(long offset, int count)
         {

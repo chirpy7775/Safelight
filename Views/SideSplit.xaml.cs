@@ -11,7 +11,7 @@ public sealed partial class SideSplit : UserControl, ISide
 {
     static Settings S => Settings.Current;
 
-    public event Action<string, Task<(List<MediaItem>, (SortBy, bool))>?>? FolderPicked;
+    public event Action<string, Task<SortedFiles>?>? FolderPicked;
     public event Action<MediaItem, TreeFolder?>? Opened;
     public event Action<MediaItem, TreeFolder?, FrameworkElement, Point>? MenuAsked;
     public event Action<TreeFolder>? Refreshed { add { } remove { } }
@@ -45,9 +45,10 @@ public sealed partial class SideSplit : UserControl, ISide
         if (folder != null)
             Tree.Show(folder);
     }
+
     public bool AsInTree => false;
 
-    public void SetFiles(string? folder, List<MediaItem> files, (SortBy, bool) sort)
+    public void SetFiles(string? folder, List<MediaItem> files, Sorting sort)
     {
         CountText.Text = ShellView.Count(files);
         Files.SetItems(files, false);
@@ -60,10 +61,13 @@ public sealed partial class SideSplit : UserControl, ISide
     public void Gone(string path)
     {
     }
+
     public void Renamed(IReadOnlyDictionary<string, MediaItem> now)
     {
     }
+
     public void DriveChanged(string path, bool there) => _ = Tree.DriveChanged(path, there);
+
     public void Close()
     {
         Tree.Close();

@@ -204,7 +204,11 @@ public static partial class BatchRename
                 Move(x.from, place);
                 aside[x.from] = place;
             }
-            catch (Exception e) when (Trouble(e)) { failed.Add((x.from, e)); waiting.Remove(x.to); }
+            catch (Exception e) when (Trouble(e))
+            {
+                failed.Add((x.from, e));
+                waiting.Remove(x.to);
+            }
             held.Remove(x.from);
             if (waiting.Remove(x.from, out var next))
                 Go(next);

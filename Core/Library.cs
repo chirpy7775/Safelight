@@ -7,10 +7,7 @@ public sealed class Library : IDisposable
 {
     /// <summary>Replaced as a whole and never changed, so any thread may read it.</summary>
     public IReadOnlyList<MediaItem> Items { get; private set; } = [];
-    public bool Loading
-    {
-        get; private set;
-    }
+    public bool Loading { get; private set; }
     /// <summary>Raised on a worker thread.</summary>
     public event Action? Changed;
 
@@ -24,10 +21,15 @@ public sealed class Library : IDisposable
     long _since;            // of the first change that is still waiting
     readonly Dictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
     CancellationTokenSource _cts = new();
-    IReadOnlyList<string> _roots = [];
+    IReadOnlyList<string>? _roots;
     volatile bool _closed;
 
     public Library() => _soon = new Timer(_ => _ = Run(Update, _cts.Token), null, Timeout.Infinite, Timeout.Infinite);
+
+    /// <summary>Closed while the gallery is not on the screen.</summary>
+    public Gate Reading { get; } = new();
+    /// <summary>Before that nothing is read: the gallery may never be looked at.</summary>
+    public bool Opened => _roots != null;
 
     public void Open(IReadOnlyList<string> roots)
     {
@@ -36,7 +38,11 @@ public sealed class Library : IDisposable
     }
 
     /// <summary>Reads everything again.</summary>
-    public void Rescan() => _ = Run(Scan, Restart());
+    public void Rescan()
+    {
+        if (Opened)
+            _ = Run(Scan, Restart());
+    }
 
     CancellationToken Restart()
     {
@@ -153,7 +159,7 @@ public sealed class Library : IDisposable
         if (paths.Count == 0)
             return;
 
-        List<string> roots = Roots(_roots);
+        List<string> roots = Roots(_roots!);
         var found = new List<MediaItem>();
         var gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var seen = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
@@ -252,114 +258,6 @@ public sealed class Library : IDisposable
         }
     }
 
-    /// <summary>The photos and videos of one folder.</summary>
-    public static List<MediaItem> Folder(string dir, SortBy by, bool desc)
-    {
-        var list = FileScan.Media(dir, false);
-        if (by == SortBy.Date)
-            ReadDates(list);
-        FileScan.Sort(list, by, desc);
-        return list;
-    }
-
-    /// <summary>The same, and the order is as in Explorer if the folder is open there, or else as on the page with the folders. Empty when the drive is gone.</summary>
-    public static (List<MediaItem> files, (SortBy by, bool desc) sort) Folder(string dir)
-    {
-        var sort = ExplorerSort.For(dir) ?? (Settings.Current.FolderSort, Settings.Current.FolderSortDesc);
-        try
-        {
-            return (Folder(dir, sort.by, sort.desc), sort);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Paths.LogError(dir, e); return ([], sort); }
-    }
-
-    /// <summary>The photos and videos of a folder and of all its subfolders. Empty when the drive is gone or nobody waits for them any more.</summary>
-    /// <param name="asInTree">Folder after folder, and the answer tells how those that are open in Explorer are sorted.</param>
-    /// <returns>Also the files whose dates have to be read before the order is quite right: nobody should wait for that with thousands of them.</returns>
-    public static (List<MediaItem> files, Dictionary<string, (SortBy by, bool desc)>? sorts, List<MediaItem> unread) Deep(string dir, bool asInTree, CancellationToken ct)
-    {
-        try
-        {
-            var list = FileScan.Media(dir, true, ct);
-            var sorts = asInTree ? ExplorerSort.All() : null;
-            var dated = sorts != null ? [.. list.Where(m => SortOf(m, sorts).by == SortBy.Date)] : !Settings.Current.FolderList || Settings.Current.FolderSort == SortBy.Date ? list : [];
-            List<MediaItem> unread = [];
-            if (dated.Count > 0)
-            {
-                var known = Cache.LoadMeta(dir);
-                unread = [.. dated.Where(m => !m.Read && !Cache.Fill(m, known) && !m.Offline)];
-            }
-            return (Order(list, sorts), sorts, unread);
-        }
-        catch (OperationCanceledException) { return ([], null, []); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Paths.LogError(dir, e); return ([], null, []); }
-    }
-
-    /// <param name="sorts">Null: as on the page with the folders.</param>
-    public static List<MediaItem> Order(IEnumerable<MediaItem> files, Dictionary<string, (SortBy by, bool desc)>? sorts) => sorts == null ? Together(files) : AsInTree(files, sorts);
-
-    /// <summary>The order of files from many folders: the newest first, but on the page with the folders the list can be sorted in another way.</summary>
-    public static List<MediaItem> Together(IEnumerable<MediaItem> files)
-    {
-        if (!Settings.Current.FolderList)
-            return [.. files.OrderByDescending(m => m.Date)];
-        List<MediaItem> list = [.. files];
-        FileScan.Sort(list, Settings.Current.FolderSort, Settings.Current.FolderSortDesc);
-        return list;
-    }
-
-    static string FolderOf(MediaItem m) => Path.GetDirectoryName(m.Path)!.TrimEnd('\\');
-    static (SortBy by, bool desc) SortOf(MediaItem m, Dictionary<string, (SortBy, bool)> sorts) => sorts.TryGetValue(FolderOf(m), out var s) ? s : (Settings.Current.FolderSort, Settings.Current.FolderSortDesc);
-
-    /// <summary>Folder after folder like the lines of the tree: the subfolders come before the files, and each folder has its own order.</summary>
-    static List<MediaItem> AsInTree(IEnumerable<MediaItem> files, Dictionary<string, (SortBy by, bool desc)> sorts)
-    {
-        var folders = files.GroupBy(FolderOf, StringComparer.OrdinalIgnoreCase).Select(g => (way: g.Key.Split('\\'), files: g.ToList())).ToList();
-        foreach (var (_, l) in folders)
-            if (SortOf(l[0], sorts) is var s)
-                FileScan.Sort(l, s.by, s.desc);
-        folders.Sort((a, b) =>
-        {
-            for (var i = 0; i < Math.Min(a.way.Length, b.way.Length); i++)
-            {
-                if (string.Equals(a.way[i], b.way[i], StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var r = NaturalComparer.Instance.Compare(a.way[i], b.way[i]);
-                return r != 0 ? r : string.CompareOrdinal(a.way[i], b.way[i]);
-            }
-            return b.way.Length - a.way.Length;
-        });
-        return [.. folders.SelectMany(f => f.files)];
-    }
-
-    /// <summary>The dates of files that nobody has looked at yet: from the records, or else from the files.</summary>
-    /// <param name="background">It can wait while a photo is open.</param>
-    public static void ReadDates(IReadOnlyCollection<MediaItem> files, CancellationToken ct = default, bool background = false)
-    {
-        if (files.All(m => m.Read || m.Offline))
-            return;
-        var known = Cache.LoadMeta();
-        var unread = files.Where(m => !m.Read && !Cache.Fill(m, known) && !m.Offline).ToList();
-        // In parts: when nobody waits any more, the work is not lost
-        foreach (var part in unread.Chunk(500))
-        {
-            try
-            {
-                Parallel.ForEach(part, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, m =>
-                {
-                    if (background)
-                        BackgroundReading.Wait(ct);
-                    try
-                    {
-                        MetaReader.Fill(m);
-                    }
-                    catch (Exception e) { Paths.LogError(m.Path, e); }   // the others are not to blame
-                });
-            }
-            finally { Cache.PutMeta([.. part.Where(m => m.Read)]); }
-        }
-    }
-
     // ---- everything ----
 
     /// <summary>With a backslash at the end. Nested ones must not give duplicates.</summary>
@@ -373,7 +271,7 @@ public sealed class Library : IDisposable
     void Scan(CancellationToken ct)
     {
         Loading = true;
-        var roots = Roots(_roots);
+        var roots = Roots(_roots!);
         lock (_watchers)
             foreach (var r in _watchers.Keys.Except(roots, StringComparer.OrdinalIgnoreCase).ToList())
             {
@@ -402,7 +300,11 @@ public sealed class Library : IDisposable
             Watch(r);
         var list = new List<MediaItem>();
         foreach (var r in roots)
-            list.AddRange(FileScan.Media(r, true, ct));
+        {
+            Hold();
+            list.AddRange(FileScan.Media(r, true, ct, Hold));
+        }
+        void Hold(int _ = 0) => Reading.Wait(ct).GetAwaiter().GetResult();
 
         var known = Cache.LoadMeta();
         var fresh = new List<MediaItem>();
@@ -442,9 +344,9 @@ public sealed class Library : IDisposable
         try
         {
             // Newest first: the top of the gallery settles at once.
-            Parallel.ForEach(fresh.OrderByDescending(m => m.Modified), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, m =>
+            Parallel.ForEachAsync(fresh.OrderByDescending(m => m.Modified), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (m, _) =>
             {
-                BackgroundReading.Wait(ct);
+                await Reading.Wait(ct);
                 var t = Thread.CurrentThread;
                 t.Priority = ThreadPriority.BelowNormal;   // scrolling comes first
                 try
@@ -473,7 +375,7 @@ public sealed class Library : IDisposable
                     Cache.PutMeta(full);
                 if (show)
                     Publish(false, ct);
-            });
+            }).GetAwaiter().GetResult();
         }
         finally { Cache.PutMeta(batch); }   // also when it is interrupted: this work must not be done again
     }

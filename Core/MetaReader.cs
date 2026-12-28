@@ -75,8 +75,15 @@ public static partial class MetaReader
     /// <summary>Fills in the shooting date and the dimensions.</summary>
     public static void Fill(MediaItem m)
     {
-        var dirs = Read(m.Path);
-        m.Read = true;
+        try
+        {
+            Fill(m, Read(m.Path));
+        }
+        finally { m.Read = true; }   // at the end: others may be waiting for it
+    }
+
+    static void Fill(MediaItem m, IReadOnlyList<MDirectory> dirs)
+    {
         m.Taken = DateOf(dirs);
         var (w, h) = SizeOf(dirs);
         if (w == 0 && !m.IsVideo)

@@ -2,97 +2,12 @@ using static Safelight.Core.Loc;
 
 namespace Safelight.Core;
 
-/// <summary>Where the folder trees begin.</summary>
-public sealed record Place(string Path, Func<string> Name, string Glyph)
-{
-    /// <summary>Drives come after all others and by their letters.</summary>
-    public int Order
-    {
-        get; private init;
-    }
-
-    /// <summary>Pictures, videos, downloads, the desktop and the drives.</summary>
-    public static List<Place> All()
-    {
-        static string Special(Environment.SpecialFolder f) => Environment.GetFolderPath(f);
-        List<Place> l =
-        [
-            new(Special(Environment.SpecialFolder.MyPictures), () => Tr("Pictures"), "\uE8B9"),
-            new(Special(Environment.SpecialFolder.MyVideos), () => Tr("Videos"), "\uE714"),
-            new(System.IO.Path.Combine(Special(Environment.SpecialFolder.UserProfile), "Downloads"), () => Tr("Downloads"), "\uE896"),
-            new(Special(Environment.SpecialFolder.DesktopDirectory), () => Tr("Desktop"), "\uE8FC")
-        ];
-        foreach (var d in DriveInfo.GetDrives())
-            l.Add(Drive(d));
-        l.RemoveAll(p => p.Path.Length == 0);
-        return l;
-    }
-
-    public static Place Drive(DriveInfo d) => new(d.RootDirectory.FullName, () =>
-    {
-        var label = "";
-        try
-        {
-            label = d.VolumeLabel;
-        }
-        catch { }
-        return $"{(label.Length > 0 ? label : Tr("Drive"))} ({d.Name.TrimEnd('\\')})";
-    }, "\uEDA2")
-    {
-        Order = 100 + d.Name[0]
-    };
-
-    /// <summary>Does it answer? A drive that has just been connected may need a moment.</summary>
-    public bool There(bool late)
-    {
-        for (var i = late ? 10 : 1; ; Thread.Sleep(300))
-            if (Directory.Exists(Path))
-                return true;
-            else if (--i == 0)
-                return false;
-    }
-
-    static string Norm(string p) => p.TrimEnd('\\') + "\\";
-    public static bool Same(string a, string b) => Norm(a).Equals(Norm(b), StringComparison.OrdinalIgnoreCase);
-    /// <summary>In the folder, or the folder itself.</summary>
-    public static bool Inside(string path, string folder) => Norm(path).StartsWith(Norm(folder), StringComparison.OrdinalIgnoreCase);
-}
-
-/// <summary>A folder in the sidebar of the viewer. What is inside is read when it is opened.</summary>
-public sealed class TreeFolder(string path, string name, string glyph, TreeFolder? parent, int order = 0)
-{
-    public string Path { get; } = path;
-    public string Name { get; } = name;
-    public string Glyph { get; } = glyph;
-    public TreeFolder? Parent { get; } = parent;
-    public int Depth { get; } = parent == null ? 0 : parent.Depth + 1;
-    /// <summary>What is inside. When there are subfolders, the files are not looked for before it is opened.</summary>
-    internal (bool folders, bool files) Has;
-    public bool IsOpen
-    {
-        get; internal set;
-    }
-    public IReadOnlyList<TreeFolder> Folders { get; internal set; } = [];
-    public IReadOnlyList<TreeFile> Files { get; internal set; } = [];
-    public (SortBy by, bool desc) Sort
-    {
-        get; internal set;
-    }
-
-    /// <summary>The place among the roots.</summary>
-    internal int Order { get; } = order;
-    /// <summary>Opened only because the current file is in it: closes again when the viewer goes on to another folder.</summary>
-    internal bool Passing;
-    internal bool Known;
-    internal int Asked;
-}
-
 public sealed record TreeFile(MediaItem Item, TreeFolder In);
 
 /// <summary>The folders and in them the files, or only the folders, as one list of lines. All of it is used on one thread, only the disk is read on others.</summary>
 public sealed class FileTree
 {
-    sealed record Inside(bool There, List<(string Path, string Name, (bool, bool) Has)> Folders, List<MediaItem> Files, (SortBy by, bool desc) Sort);
+    sealed record Inside(bool There, List<(string Path, string Name, (bool, bool) Has)> Folders, List<MediaItem> Files, Sorting Sort);
 
     readonly List<TreeFolder> _roots = [];
     readonly HashSet<string> _waiting;   // places that have not answered yet
@@ -101,24 +16,18 @@ public sealed class FileTree
     readonly bool _onlyFolders;
     bool _chosen, _closed;
     int _ask;
-    (string dir, List<MediaItem> files, (SortBy, bool) sort)? _given;
+    (string dir, List<MediaItem> files, Sorting sort)? _given;
 
     /// <summary>What is to be seen: <see cref="TreeFolder"/> and <see cref="TreeFile"/>. Another list when there are other lines.</summary>
     public IReadOnlyList<object> Rows { get; private set; } = [];
     /// <summary>The line of the current file, or of the folder that hides it.</summary>
     public int Marked { get; private set; } = -1;
     /// <summary>The files of this folder and of all its subfolders are flipped through in the viewer. Null: those of one folder.</summary>
-    public string? Whole
-    {
-        get; private set;
-    }
+    public string? Whole { get; private set; }
     /// <summary>There is something to be seen inside.</summary>
     public bool Opens(TreeFolder f) => f.Has.folders || f.Has.files && !_onlyFolders;
     /// <summary>All places have answered.</summary>
-    public Task Ready
-    {
-        get;
-    }
+    public Task Ready { get; }
 
     /// <summary>True: the current file is another one now, bring it into sight.</summary>
     public event Action<bool>? Changed;
@@ -177,7 +86,7 @@ public sealed class FileTree
         return Ask(p, p.Order, true);
     }
 
-    static Inside Look(string dir, (List<MediaItem> files, (SortBy, bool) sort)? given = null)
+    static Inside Look(string dir, SortedFiles? given = null)
     {
         var there = Directory.Exists(dir);
         List<(string, string, (bool, bool))> folders = [];
@@ -186,7 +95,7 @@ public sealed class FileTree
             folders = [.. FileScan.Folders(dir).AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(x => (x.Path, x.Name, FileScan.Has(x.Path)))];
         }
         catch (Exception e) { Paths.LogError(dir, e); }
-        var (files, sort) = given ?? Library.Folder(dir);
+        var (files, sort) = given ?? FolderReader.Read(dir);
         return new(there, folders, files, sort);
     }
 
@@ -223,7 +132,7 @@ public sealed class FileTree
     static void Put(List<TreeFolder> l, TreeFolder f) => l.Insert(l.Count(x => NaturalComparer.Instance.Compare(x.Name, f.Name) < 0), f);
 
     /// <returns>There is a difference.</returns>
-    static bool Take(TreeFolder f, List<MediaItem> files, (SortBy, bool) sort)
+    static bool Take(TreeFolder f, List<MediaItem> files, Sorting sort)
     {
         f.Sort = sort;
         List<MediaItem> now = [.. files];
@@ -309,7 +218,7 @@ public sealed class FileTree
     // ---- the viewer ----
 
     /// <summary>The viewer has read this folder, or the files come from different ones: null.</summary>
-    public void SetFiles(string? dir, List<MediaItem> files, (SortBy, bool) sort)
+    public void SetFiles(string? dir, List<MediaItem> files, Sorting sort)
     {
         _given = dir == null ? null : (dir, files, sort);
         if (dir == null)
@@ -385,7 +294,7 @@ public sealed class FileTree
         var looks = new Dictionary<string, Task<Inside>>(StringComparer.OrdinalIgnoreCase);
         for (var d = dir; ; d = Path.GetDirectoryName(d)!)
         {
-            var (p, given) = (d, _given is { } g && Place.Same(g.dir, d) ? (g.files, g.sort) : ((List<MediaItem>, (SortBy, bool))?)null);
+            var (p, given) = (d, _given is { } g && Place.Same(g.dir, d) ? (g.files, g.sort) : (SortedFiles?)null);
             looks[Key(d)] = Task.Run(() => Look(p, given));
             if (Place.Same(d, root.Path) || Path.GetDirectoryName(d) == null)
                 break;
@@ -497,7 +406,7 @@ public sealed class FileTree
 
     /// <summary>A click on the name: this folder is to be shown in the viewer.</summary>
     /// <returns>Its files, or null when the folder was open in the viewer already and is only folded or unfolded.</returns>
-    public Task<(List<MediaItem> files, (SortBy by, bool desc) sort)>? Choose(TreeFolder f)
+    public Task<SortedFiles>? Choose(TreeFolder f)
     {
         if ((Whole != null && !_onlyFolders ? Place.Same(f.Path, Whole) : _at == f) && (_file != null || f.IsOpen))
         {
@@ -514,7 +423,7 @@ public sealed class FileTree
         Rebuild(false);
         var look = Task.Run(() => Look(f.Path));
         return Files();
-        async Task<(List<MediaItem>, (SortBy, bool))> Files()
+        async Task<SortedFiles> Files()
         {
             await Fill(f, look);
             Rebuild(false);

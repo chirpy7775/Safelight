@@ -25,6 +25,7 @@ public static class Thumbnails
         using var k = Registry.CurrentUser.OpenSubKey(key);
         return k?.GetValue(name) as string;
     }
+
     static void Write(string key, string value)
     {
         using var k = Registry.CurrentUser.CreateSubKey(key);

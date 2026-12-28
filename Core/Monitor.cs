@@ -25,10 +25,7 @@ public sealed class MonitorColours : IDisposable
     bool _closed;
 
     /// <summary>Null when the picture can be drawn as it is.</summary>
-    public ColorManagementProfile? Profile
-    {
-        get; private set;
-    }
+    public ColorManagementProfile? Profile { get; private set; }
     public event Action? Changed;
 
     public MonitorColours(nint hwnd, AppWindow window)
@@ -42,6 +39,7 @@ public sealed class MonitorColours : IDisposable
     }
 
     void OnDisplay(DisplayInformation s, object e) => _ = Update();
+
     void OnWindow(AppWindow s, AppWindowChangedEventArgs e)
     {
         if ((e.DidPositionChange || e.DidSizeChange) && MonitorFromWindow(_hwnd, 2) != _monitor)
@@ -90,7 +88,11 @@ public sealed class MonitorColours : IDisposable
         {
             return ColorManagementProfile.CreateCustom(icc);
         }
-        catch (Exception e) { Paths.LogError("monitor profile", e); return null; }
+        catch (Exception e)
+        {
+            Paths.LogError("monitor profile", e);
+            return null;
+        }
     }
 
     /// <summary>Draws a picture in the colours of the monitor. The conversion comes after the scaling: only what is visible is converted.</summary>

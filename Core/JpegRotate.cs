@@ -106,7 +106,11 @@ public static class JpegRotate
             File.SetLastWriteTimeUtc(path, written.AddMilliseconds(1));
             return Turned.Saved;
         }
-        catch (Exception e) { Paths.LogError("rotate", e); return Turned.Failed; }
+        catch (Exception e)
+        {
+            Paths.LogError("rotate", e);
+            return Turned.Failed;
+        }
     }
 
     /// <summary>

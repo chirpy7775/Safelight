@@ -34,24 +34,12 @@ sealed class MediaCell
     CancellationTokenSource? _cts;
     bool _shown, _asked, _ahead, _over, _selected, _current, _resting;
 
-    public MediaItem? Item
-    {
-        get; private set;
-    }
-    public int Index
-    {
-        get; set;
-    }
+    public MediaItem? Item { get; private set; }
+    public int Index { get; set; }
     /// <summary>Of the layout this tile has its place from.</summary>
-    public int Version
-    {
-        get; set;
-    }
+    public int Version { get; set; }
     /// <summary>The mouse is here. It is shown when there is time for it.</summary>
-    public bool Over
-    {
-        get; set;
-    }
+    public bool Over { get; set; }
     public event Action<MediaCell, bool>? Checked;
 
     /// <param name="line">A line of the list, not a tile.</param>
@@ -207,6 +195,7 @@ sealed class MediaCell
 
     /// <summary>The picture is being made.</summary>
     public bool Loading => _cts != null;
+
     public void Cancel()
     {
         _cts?.Cancel();

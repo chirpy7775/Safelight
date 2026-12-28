@@ -28,7 +28,7 @@ public sealed partial class SideTree : UserControl, ISide
     double _step = 16;
     int _deepest;
 
-    public event Action<string, Task<(List<MediaItem>, (SortBy, bool))>?>? FolderPicked;
+    public event Action<string, Task<SortedFiles>?>? FolderPicked;
     public event Action<MediaItem, TreeFolder?>? Opened;
     public event Action<MediaItem, TreeFolder?, FrameworkElement, Point>? MenuAsked;
     public event Action<TreeFolder>? Refreshed;
@@ -73,11 +73,12 @@ public sealed partial class SideTree : UserControl, ISide
 
     // ---- the viewer ----
 
-    public void SetFiles(string? folder, List<MediaItem> files, (SortBy, bool) sort) => _tree.SetFiles(folder, files, sort);
+    public void SetFiles(string? folder, List<MediaItem> files, Sorting sort) => _tree.SetFiles(folder, files, sort);
     void ISide.Point(int i, MediaItem? m) => _tree.Point(m?.Path);
     public void ShowPlace(string folder, MediaItem? m) => _ = _tree.Show(folder, m?.Path);
     public void Include(string? folder) => _ = _tree.Include(folder);
     public bool AsInTree => !_onlyFolders;
+
     public void Changed(MediaItem m)
     {
         _tree.Touch(m);
@@ -85,9 +86,11 @@ public sealed partial class SideTree : UserControl, ISide
             if (i < _rows.Count)
                 c.Bind(_rows[i], i == _tree.Marked, _step, Opens(_rows[i]), IsWhole(_rows[i]));
     }
+
     public void Gone(string path) => _tree.Gone(path);
     public void Renamed(IReadOnlyDictionary<string, MediaItem> now) => _tree.Renamed(now);
     public void DriveChanged(string path, bool there) => _ = _tree.DriveChanged(Place.Drive(new(path)), there);
+
     public void Close()
     {
         _tree.Close();
@@ -178,7 +181,7 @@ public sealed partial class SideTree : UserControl, ISide
     void OnWheel(object s, PointerRoutedEventArgs e)
     {
         var p = e.GetCurrentPoint(Root);
-        if (!InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down))
+        if (!Keys.Ctrl)
         {
             if (!e.Handled)
                 e.Handled = _wheel.Turn(p, Scroll.ViewportHeight, FolderHeight);
@@ -285,275 +288,5 @@ public sealed partial class SideTree : UserControl, ISide
                 _pool.Push(c);
             }
         }
-    }
-}
-
-/// <summary>Lines of two heights, folders and files. All places are computed at once, so the scroll bar is exact.</summary>
-sealed partial class TreeLayout : VirtualizingLayout
-{
-    const double Folder = 32;
-    double[] _top = [0];
-    int _count;
-    /// <summary>The lines in use by their numbers. The list has to be asked only for new ones: for each question it goes through all of them.</summary>
-    readonly Dictionary<int, UIElement> _shown = [];
-
-    public double File { get; set; } = 36;
-
-    public void Set(IReadOnlyList<object> rows)
-    {
-        _count = rows.Count;
-        var top = new double[_count + 1];
-        for (var i = 0; i < _count; i++)
-            top[i + 1] = top[i] + (rows[i] is TreeFolder ? Folder : File);
-        _top = top;
-        InvalidateMeasure();
-    }
-
-    public double Top(int i) => _top[Math.Clamp(i, 0, _count)];
-    public int IndexAt(double y)
-    {
-        if (_count == 0)
-            return -1;
-        var i = Array.BinarySearch(_top, y);
-        return Math.Clamp(i < 0 ? ~i - 1 : i, 0, _count - 1);
-    }
-
-    /// <summary>The base class keeps the old elements when the list is replaced, so give them back here.</summary>
-    protected override void OnItemsChangedCore(VirtualizingLayoutContext c, object source, NotifyCollectionChangedEventArgs e)
-    {
-        Free(c, 0, -1);
-        base.OnItemsChangedCore(c, source, e);
-    }
-
-    /// <summary>Gives back all lines outside of a range.</summary>
-    void Free(VirtualizingLayoutContext c, int from, int to)
-    {
-        foreach (var (i, e) in _shown)
-        {
-            if (i >= from && i <= to)
-                continue;
-            _shown.Remove(i);
-            try
-            {
-                c.RecycleElement(e);
-            }
-            catch (ArgumentException) { }
-        }
-    }
-
-    protected override Size MeasureOverride(VirtualizingLayoutContext c, Size available)
-    {
-        var width = double.IsFinite(available.Width) ? available.Width : 280;
-        if (_count == 0 || c.ItemCount != _count)
-        {
-            Free(c, 0, -1);
-            return new(width, _top[_count]);
-        }
-        var r = c.RealizationRect;
-        int from = IndexAt(r.Y), to = IndexAt(r.Y + r.Height);
-        Free(c, from, to);
-        for (var i = from; i <= to; i++)
-        {
-            if (!_shown.TryGetValue(i, out var e))
-                _shown[i] = e = c.GetOrCreateElementAt(i, ElementRealizationOptions.SuppressAutoRecycle);
-            e.Measure(new(width, _top[i + 1] - _top[i]));
-        }
-        return new(width, _top[_count]);
-    }
-
-    protected override Size ArrangeOverride(VirtualizingLayoutContext c, Size final)
-    {
-        foreach (var (i, e) in _shown)
-            if (i < _count)
-                e.Arrange(new(0, _top[i], final.Width, _top[i + 1] - _top[i]));
-        return final;
-    }
-}
-
-/// <summary>One line of the tree, a folder or a file. Used again for others while scrolling.</summary>
-sealed partial class TreeCell : UserControl
-{
-    const double Arrow = 24;
-    readonly Grid _root = new() { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-    readonly ColumnDefinition _pad = new(), _lead = new() { Width = GridLength.Auto };
-    readonly Border _back = new() { CornerRadius = new(4), Margin = new(0, 1, 0, 1), Style = App.Look("LineHover"), Opacity = 0, IsHitTestVisible = false };
-    readonly Border _pill = new() { CornerRadius = new(1.5), Width = 3, Height = 16, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Style = App.Look("LineSelected"), IsHitTestVisible = false };
-    readonly FontIcon _arrow = new() { FontSize = 10, Width = Arrow, Opacity = 0.7 }, _icon = new() { FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
-    readonly Border _box = new() { CornerRadius = new(4), VerticalAlignment = VerticalAlignment.Center, Style = App.Look("Tile") };
-    readonly Image _img = new() { Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-    readonly FontIcon _play = new() { Glyph = "\uF5B0", FontSize = 11, IsHitTestVisible = false, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) };
-    readonly TextBlock _name = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new(8, 0, 6, 1) };
-    readonly FontIcon _heart = new() { Glyph = "\uEB52", FontSize = 11, Margin = new(0, 0, 8, 0), Visibility = Visibility.Collapsed };
-    readonly FontIcon _whole = new() { Glyph = "\uE81E", FontSize = 13, Opacity = 0.7, Margin = new(0, 0, 8, 0), Visibility = Visibility.Collapsed };
-    CancellationTokenSource? _cts;
-    double _step;
-    bool _over, _marked;
-
-    public object? Row
-    {
-        get; private set;
-    }
-    public int Index
-    {
-        get; set;
-    }
-
-    public TreeCell()
-    {
-        IsTabStop = false;
-        foreach (var c in new ColumnDefinition[] { _pad, new() { Width = GridLength.Auto }, _lead, new() { Width = new(1, GridUnitType.Star) }, new() { Width = GridLength.Auto } })
-            _root.ColumnDefinitions.Add(c);
-        _box.Child = _img;
-        foreach (var (e, column) in new (FrameworkElement, int)[] { (_back, 0), (_pill, 0), (_arrow, 1), (_box, 2), (_icon, 2), (_play, 2), (_name, 3), (_heart, 4), (_whole, 4) })
-        {
-            Grid.SetColumn(e, column);
-            _root.Children.Add(e);
-        }
-        Grid.SetColumnSpan(_back, 5);
-        Grid.SetColumnSpan(_pill, 5);
-        Content = _root;
-        SizeChanged += (_, e) =>
-        {
-            if (Row is TreeFile t)
-            {
-                Fit(e.NewSize.Height);
-                if (Sharp > _size)
-                    _ = Load(t.Item);
-            }
-        };
-        _name.IsTextTrimmedChanged += (_, _) => Tip();
-        PointerEntered += (_, _) =>
-        {
-            _over = true;
-            Visual();
-        };
-        PointerExited += (_, _) =>
-        {
-            _over = false;
-            Visual();
-        };
-        PointerCanceled += (_, _) =>
-        {
-            _over = false;
-            Visual();
-        };
-        PointerCaptureLost += (_, _) =>
-        {
-            _over = false;
-            Visual();
-        };
-    }
-
-    void Fit(double height) => _box.Width = _box.Height = Math.Max(16, height - 6);
-    void Tip() => ToolTipService.SetToolTip(this, _name.IsTextTrimmed ? _name.Text : null);
-    void Visual()
-    {
-        _back.Opacity = _marked ? 1 : _over ? 0.7 : 0;
-        _pill.Visibility = _marked ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    public bool OnArrow(double x) => x > _pad.Width.Value - 4 && x < _pad.Width.Value + Arrow + 2;
-    /// <param name="opens">There is something inside.</param>
-    /// <param name="whole">Shown with its subfolders.</param>
-    public void State(bool opens, bool whole)
-    {
-        _whole.Visibility = whole ? Visibility.Visible : Visibility.Collapsed;
-        if (Row is TreeFolder f)
-        {
-            _arrow.Glyph = f.IsOpen ? "\uE70D" : "\uE76C";
-            _arrow.Opacity = opens ? 0.7 : 0;
-        }
-    }
-    public void Mark(bool on)
-    {
-        _marked = on;
-        Visual();
-    }
-    /// <summary>A file begins under the arrow of its folder's subfolders.</summary>
-    public void Indent(double step)
-    {
-        _step = step;
-        _pad.Width = new(Row is TreeFile t ? (t.In.Depth + 1) * step + 6 : ((Row as TreeFolder)?.Depth ?? 0) * step);
-    }
-
-    public void Bind(object row, bool marked, double step, bool opens, bool whole)
-    {
-        if (Row != row)
-            Unbind();
-        Row = row;
-        Indent(step);
-        Mark(marked);
-        State(opens, whole);
-        if (row is TreeFolder f)
-        {
-            CanDrag = false;
-            _arrow.Visibility = Visibility.Visible;
-            _icon.Glyph = f.Glyph;
-            _icon.Opacity = 1;
-            _icon.Visibility = Visibility.Visible;
-            _box.Visibility = _play.Visibility = _heart.Visibility = Visibility.Collapsed;
-            Name(f.Name);
-            return;
-        }
-        var m = ((TreeFile)row).Item;
-        CanDrag = true;
-        _arrow.Visibility = Visibility.Collapsed;
-        _box.Visibility = Visibility.Visible;
-        Fit(ActualHeight > 0 ? ActualHeight : Settings.Current.SideRow);
-        _play.Visibility = m.IsVideo ? Visibility.Visible : Visibility.Collapsed;
-        _heart.Visibility = Settings.Current.Favorites.Contains(m.Path) ? Visibility.Visible : Visibility.Collapsed;
-        Name(m.Name);
-        _size = Sharp;
-        if (ThumbService.Peek(m, _size) is { } img)
-            Show(img);
-        else
-        {
-            _icon.Glyph = m.IsVideo ? "\uE714" : "\uEB9F";
-            _icon.Opacity = 0.4;
-            _icon.Visibility = m.IsVideo ? Visibility.Collapsed : Visibility.Visible;
-            _ = Load(m);
-        }
-    }
-
-    new void Name(string s)
-    {
-        _name.Text = s;
-        AutomationProperties.SetName(this, s);
-        Tip();
-    }
-    void Show(ImageSource img)
-    {
-        _img.Source = img;
-        _icon.Visibility = Visibility.Collapsed;
-    }
-
-    ThumbSize _size;
-    ThumbSize Sharp => ThumbService.For(_box.Width * (XamlRoot?.RasterizationScale ?? 1));
-
-    async Task Load(MediaItem m)
-    {
-        _cts?.Cancel();
-        _size = Sharp;
-        var cts = _cts = new CancellationTokenSource();
-        try
-        {
-            var img = await ThumbService.GetAsync(m, cts.Token, _size);
-            if (cts.IsCancellationRequested)
-                return;
-            if (img != null)
-                Show(img);
-            else if (!m.IsVideo)
-                _icon.Glyph = "\uE7BA";
-        }
-        catch (Exception e) { Paths.LogError("tree", e); }
-    }
-
-    public void Unbind()
-    {
-        _cts?.Cancel();
-        _cts = null;
-        _img.Source = null;
-        Row = null;
-        _over = false;
     }
 }

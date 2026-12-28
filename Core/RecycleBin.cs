@@ -44,6 +44,7 @@ static class RecycleBin
     }
 
     static bool Exists(string p) => File.Exists(p) || Directory.Exists(p);
+
     static bool HasBin(string root)
     {
         try

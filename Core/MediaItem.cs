@@ -3,49 +3,19 @@ namespace Safelight.Core;
 public sealed class MediaItem
 {
     public string Path { get; set; } = "";
-    public MediaKind Kind
-    {
-        get; set;
-    }
-    public long Size
-    {
-        get; set;
-    }
-    public DateTime Modified
-    {
-        get; set;
-    }
-    public DateTime Created
-    {
-        get; set;
-    }
+    public MediaKind Kind { get; set; }
+    public long Size { get; set; }
+    public DateTime Modified { get; set; }
+    public DateTime Created { get; set; }
     /// <summary>When it was shot, as the file itself says.</summary>
-    public DateTime? Taken
-    {
-        get; set;
-    }
-    public int Width
-    {
-        get; set;
-    }
-    public int Height
-    {
-        get; set;
-    }
-    public double Duration
-    {
-        get; set;
-    }
+    public DateTime? Taken { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public double Duration { get; set; }
     /// <summary>A cloud placeholder: reading it would trigger a download.</summary>
-    public bool Offline
-    {
-        get; set;
-    }
+    public bool Offline { get; set; }
     /// <summary>The date and the size of the picture have been looked up already.</summary>
-    public bool Read
-    {
-        get; set;
-    }
+    public bool Read { get; set; }
 
     public string Name => System.IO.Path.GetFileName(Path) is { Length: > 0 } n ? n : Path;
     public DateTime Date => Taken ?? Modified;
@@ -58,7 +28,8 @@ public sealed class MediaItem
     internal CacheKey? Key;
 
     /// <summary>The file has not changed since. Folders only have a name here.</summary>
-    public bool Same(MediaItem o) => Kind == o.Kind && string.Equals(Path, o.Path, StringComparison.Ordinal) && (IsFolder || Size == o.Size && Modified == o.Modified && Offline == o.Offline);
+    public bool Same(MediaItem o) =>
+        Kind == o.Kind && string.Equals(Path, o.Path, StringComparison.Ordinal) && (IsFolder || Size == o.Size && Modified == o.Modified && Offline == o.Offline);
 
     /// <summary>Puts the objects that are on the screen already in place of the same new ones: the grid then keeps its tiles.</summary>
     public static void Keep(List<MediaItem> fresh, IEnumerable<MediaItem> old)

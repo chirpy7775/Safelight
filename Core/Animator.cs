@@ -12,6 +12,7 @@ public abstract class Animator : IDisposable
     /// <summary>Next full frame (premultiplied BGRA) and how long to show it. Called on a worker thread.
     /// The same buffer comes every time: it is good until the next call.</summary>
     public abstract (byte[] pixels, TimeSpan delay) Next();
+
     public virtual void Dispose()
     {
     }
@@ -97,10 +98,7 @@ sealed class GifAnimator : Animator
     readonly byte[] _canvas;
     byte[]? _saved;
     int _i, _disposal, _x, _y, _w, _h;
-    public int Count
-    {
-        get;
-    }
+    public int Count { get; }
 
     public GifAnimator(string path)
     {

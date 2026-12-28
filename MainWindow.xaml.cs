@@ -6,6 +6,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Graphics;
+using Windows.UI.ViewManagement;
 using static Safelight.Core.Loc;
 
 namespace Safelight;
@@ -22,10 +23,7 @@ public sealed partial class MainWindow : Window
     bool _noColours;
     bool _full;
 
-    public nint Hwnd
-    {
-        get;
-    }
+    public nint Hwnd { get; }
     public bool HasShell => _shell != null;
 
     /// <summary>For the pictures in this window. Asked for after the first one is on the screen: it must not wait for this.</summary>
@@ -38,7 +36,11 @@ public sealed partial class MainWindow : Window
                 {
                     _colours = new(Hwnd, AppWindow);
                 }
-                catch (Exception e) { _noColours = true; Paths.LogError("monitor", e); }
+                catch (Exception e)
+                {
+                    _noColours = true;
+                    Paths.LogError("monitor", e);
+                }
             return _colours;
         }
     }
@@ -77,16 +79,14 @@ public sealed partial class MainWindow : Window
         if (!string.IsNullOrEmpty(path) && Directory.Exists(path))
             ShowShell(path);
         else if (!string.IsNullOrEmpty(path))
-        {
             View(null, 0, path);
-        }
         else
             ShowShell();
     }
 
     // ---- views ----
 
-    void View(List<MediaItem>? list, int index, string? file, (SortBy, bool)? order = null, string? whole = null)
+    void View(List<MediaItem>? list, int index, string? file, Sorting? order = null, string? whole = null)
     {
         _viewer?.Close();
         ViewerHost.Children.Clear();
@@ -121,7 +121,7 @@ public sealed partial class MainWindow : Window
 
     /// <param name="order">When the list is a whole folder: how it is sorted.</param>
     /// <param name="whole">The files come from this folder and all its subfolders.</param>
-    public void OpenViewer(List<MediaItem> list, int index, (SortBy, bool)? order, string? whole) => View(list, index, null, order, whole);
+    public void OpenViewer(List<MediaItem> list, int index, Sorting? order, string? whole) => View(list, index, null, order, whole);
 
     /// <param name="toFolder">Also from the gallery to the folder that was chosen in the sidebar.</param>
     void CloseViewer(bool toFolder = false)
@@ -203,10 +203,14 @@ public sealed partial class MainWindow : Window
 
     public void ApplyTheme()
     {
-        var t = Settings.Current.Theme;
-        // Default is the theme that the app was started with. If that one was chosen in Settings, the theme of Windows has to be asked for
-        Root.RequestedTheme = t == "Light" ? ElementTheme.Light : t == "Dark" ? ElementTheme.Dark : !App.ThemeChosen ? ElementTheme.Default
-            : new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Background).R < 128 ? ElementTheme.Dark : ElementTheme.Light;
+        Root.RequestedTheme = Settings.Current.Theme switch
+        {
+            "Light" => ElementTheme.Light,
+            "Dark" => ElementTheme.Dark,
+            // The theme that the app was started with. If that one was chosen in Settings, the theme of Windows has to be asked for
+            _ when !App.ThemeChosen => ElementTheme.Default,
+            _ => new UISettings().GetColorValue(UIColorType.Background).R < 128 ? ElementTheme.Dark : ElementTheme.Light
+        };
         var dark = Root.ActualTheme == ElementTheme.Dark;
         var b = AppWindow.TitleBar;
         b.PreferredTheme = dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
@@ -291,9 +295,21 @@ public sealed partial class MainWindow : Window
 
     public async Task<bool> Confirm(string title, string text, string ok, bool enter = true)
     {
-        var d = new ContentDialog { XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme, Title = title, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, PrimaryButtonText = ok, CloseButtonText = Tr("Cancel"), DefaultButton = enter ? ContentDialogButton.Primary : ContentDialogButton.Close };
-        return await d.ShowAsync() == ContentDialogResult.Primary;
+        var dialog = Dialog(title, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, ok);
+        dialog.DefaultButton = enter ? ContentDialogButton.Primary : ContentDialogButton.Close;
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
+
+    ContentDialog Dialog(string title, UIElement content, string ok) => new()
+    {
+        XamlRoot = Root.XamlRoot,
+        RequestedTheme = Root.ActualTheme,
+        Title = title,
+        Content = content,
+        PrimaryButtonText = ok,
+        CloseButtonText = Tr("Cancel"),
+        DefaultButton = ContentDialogButton.Primary
+    };
 
     public async Task<string?> Ask(string title, string value, string ok)
     {
@@ -304,8 +320,7 @@ public sealed partial class MainWindow : Window
             var dot = value.LastIndexOf('.');
             box.Select(0, dot > 0 ? dot : value.Length);
         };
-        var d = new ContentDialog { XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme, Title = title, Content = box, PrimaryButtonText = ok, CloseButtonText = Tr("Cancel"), DefaultButton = ContentDialogButton.Primary };
-        return await d.ShowAsync() == ContentDialogResult.Primary ? box.Text.Trim() : null;
+        return await Dialog(title, box, ok).ShowAsync() == ContentDialogResult.Primary ? box.Text.Trim() : null;
     }
 
     /// <param name="scopes">What can be renamed: the first one is suggested.</param>

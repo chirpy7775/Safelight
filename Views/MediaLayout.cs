@@ -8,6 +8,7 @@ namespace Safelight.Views;
 public sealed class MediaLayout
 {
     public const double Gap = 4, HeaderHeight = 48, LineHeight = 36;
+
     struct Row
     {
         public double Y, H; public int First, Count;
@@ -19,10 +20,8 @@ public sealed class MediaLayout
     int[] _rowOf = [];
     double _width;
 
-    public double Height
-    {
-        get; private set;
-    }
+    public double Height { get; private set; }
+
     public double Width
     {
         get => _width; set
@@ -33,19 +32,10 @@ public sealed class MediaLayout
     }
 
     public double Tile { get; private set; } = 168;
-    public double Caption
-    {
-        get; private set;
-    }
-    public bool Mosaic
-    {
-        get; private set;
-    }
+    public double Caption { get; private set; }
+    public bool Mosaic { get; private set; }
     /// <summary>One item in a row, as in the details view of Explorer.</summary>
-    public bool Lines
-    {
-        get; private set;
-    }
+    public bool Lines { get; private set; }
 
     public void Set(IReadOnlyList<object> items, double tile, double caption, bool mosaic, bool lines)
     {

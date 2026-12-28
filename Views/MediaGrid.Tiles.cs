@@ -24,7 +24,8 @@ public sealed partial class MediaGrid
     int _version, _jump;
     double? _aim;        // the list goes there, but it is not there yet
     double _top;         // of the last frame
-    bool _down = true, _asked, _stopped, _sleeping;
+    bool _down = true, _asked, _stopped, _sleeping, _reading;
+    readonly HashSet<MediaItem> _unreadable = [];   // they are not tried again
 
     /// <summary>What is at the top of the window, or will be in a moment.</summary>
     double Top => _aim ?? Scroll.VerticalOffset;
@@ -261,7 +262,28 @@ public sealed partial class MediaGrid
         }
         else if (_late.Count > 0)
             done = false;
+        if (done && pictures && Lines)
+            ReadDates(first, last);
         return done && pictures;
+    }
+
+    /// <summary>A line shows the date of the photo. It is read only for those in sight.</summary>
+    async void ReadDates(int first, int last)
+    {
+        if (_reading)
+            return;
+        var unread = new List<MediaItem>();
+        for (var i = first; i <= last && i < _items.Count; i++)
+            if (_items[i] is MediaItem { IsFolder: false, Read: false, Offline: false } m && _unreadable.Add(m))
+                unread.Add(m);
+        if (unread.Count == 0)
+            return;
+        _reading = true;
+        await Task.Run(() => FolderReader.ReadUnknown(unread));
+        _reading = false;
+        _unreadable.ExceptWith(unread.Where(m => m.Read));
+        ShowDetails();
+        Ask();   // the list may have moved meanwhile
     }
 
     /// <summary>A tile for an item is at its place.</summary>
@@ -325,7 +347,7 @@ public sealed partial class MediaGrid
             return true;
         if (spent)
             return false;
-        c.Bind(m, _sel.Contains(m.Path), i == _cur, pixels);
+        c.Bind(m, _selected.Contains(m.Path), i == _current, pixels);
         return true;
     }
 
@@ -355,9 +377,9 @@ public sealed partial class MediaGrid
             if (c.Item is not { } m)
                 return;
             if (on)
-                _sel.Add(m.Path);
+                _selected.Add(m.Path);
             else
-                _sel.Remove(m.Path);
+                _selected.Remove(m.Path);
             _anchor = c.Index;
             SetCurrent(c.Index, false);
             Marks();

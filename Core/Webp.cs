@@ -21,10 +21,7 @@ public static unsafe partial class Webp
         readonly ColourProfile? _colours;
         int _from;
 
-        public int Count
-        {
-            get;
-        }
+        public int Count { get; }
 
         public Animation(string path) : this(File.ReadAllBytes(path)) { }
 
@@ -43,7 +40,11 @@ public static unsafe partial class Webp
                 _px = new byte[checked(w * h * 4)];
                 _colours = Colours(new ReadOnlySpan<byte>(_file, size));
             }
-            catch { Free(); throw; }
+            catch
+            {
+                Free();
+                throw;
+            }
         }
 
         public override (byte[], TimeSpan) Next()

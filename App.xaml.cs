@@ -8,10 +8,7 @@ public partial class App : Application
     readonly string[] _args;
     readonly List<MainWindow> _windows = [];
 
-    public static bool ThemeChosen
-    {
-        get; private set;
-    }
+    public static bool ThemeChosen { get; private set; }
     public static Style Look(string name) => (Style)Current.Resources[name];
 
     public App(string[] args)

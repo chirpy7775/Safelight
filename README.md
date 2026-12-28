@@ -118,13 +118,23 @@ GitHub builds the app from this tag, runs all the tests and publishes the releas
 
 | Path | Contents |
 |---|---|
-| `Core/` | Formats, decoding, thumbnails and cache, gallery index, libmpv binding, Windows shell integration |
+| `Program.cs` | Entry point: one instance for all files, the first picture is decoded before there is a window |
+| `MainWindow.xaml.cs` | The window: the main page, the viewer over it, the dialogs |
+| `Views/ShellView.*` | The main page: `Gallery`, `Folders`, `Commands` for the chosen files; `SettingsPage.cs` |
+| `Views/MediaGrid.*` | The list of files as tiles or lines: `Tiles` on the screen, `Selection`, `Input`; `MediaCell.cs` is one tile, `MediaLayout.cs` tells where it is |
+| `Views/ViewerView.*` | The viewer: `Folder` (the files it goes through and the sidebar), `Input`, `Info`, `Commands` |
+| `Views/PictureStore.cs`, `ZoomCanvas.cs`, `Filmstrip.xaml.cs`, `VideoView.xaml.cs` | Parts of the viewer: the pictures made ready ahead, the picture with zoom and magnifier, the filmstrip, the video player |
+| `Views/SidePane.*`, `SideTree.*`, `SideSplit.*` | The sidebar of the viewer as a tree or as two lists |
+| `Core/ImageLoader.cs` | Decoding: `Wic`, `Webp`, `HdrStill`, Magick.NET for the rest; `Animator.cs` for animations |
+| `Core/ThumbService.cs` | Thumbnails: from the memory, the database (`Cache.cs`) or the file; `VideoThumbnailer.cs` for videos |
+| `Core/Library.cs`, `FolderReader.cs`, `FileScan.cs` | The files of the gallery, of one folder, and the search on the disk |
+| `Core/MetaReader.cs`, `BatchRename.cs`, `JpegRotate.cs` | Dates and details of a file, new names, rotation without loss |
+| `Core/Mpv*.cs` | Binding to libmpv |
+| `Core/Shell.cs`, `RecycleBin.cs`, `Thumbnails.cs` | What Windows does: clipboard, deleting, file associations, previews in Explorer |
 | `Core/Loc.cs` | Translations. The English text in the code is the key |
 | `thumbnails/` | Thumbnail and icon handlers for Explorer, in C |
 | `Assets/` | The icon and `icon.py`, the script that draws it (Python with Pillow, Firefox) |
-| `Views/` | Viewer with its sidebar, video player, thumbnail grid, gallery, folders, batch rename and settings |
-| `tests/` | Tests |
-| `Program.cs` | Entry point and single-instance handling |
+| `tests/` | Unit tests, and `ui.ps1`, which uses the app like a person |
 
 The interface is built with WinUI 3 and Win2D.
 

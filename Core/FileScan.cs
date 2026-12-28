@@ -22,6 +22,7 @@ public static class FileScan
 
     // Some programs leave times that do not exist. One such file must not spoil the whole folder
     static readonly DateTime NoTime = DateTime.UnixEpoch.ToLocalTime();
+
     static DateTime Written(ref FileSystemEntry f)
     {
         try
@@ -30,6 +31,7 @@ public static class FileScan
         }
         catch (ArgumentOutOfRangeException) { return NoTime; }
     }
+
     static DateTime Made(ref FileSystemEntry f)
     {
         try
@@ -38,6 +40,7 @@ public static class FileScan
         }
         catch (ArgumentOutOfRangeException) { return NoTime; }
     }
+
     public static DateTime Time(Func<DateTime> read)
     {
         try
@@ -153,12 +156,4 @@ public static class FileScan
             return r * sign;
         });
     }
-}
-
-/// <summary>The same name order as in Explorer (img2 before img10).</summary>
-public sealed class NaturalComparer : IComparer<string>
-{
-    public static readonly NaturalComparer Instance = new();
-    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int StrCmpLogicalW(string a, string b);
-    public int Compare(string? a, string? b) => StrCmpLogicalW(a ?? "", b ?? "");
 }

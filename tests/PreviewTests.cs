@@ -67,7 +67,11 @@ public class PreviewTests(ITestOutputHelper output) : Files
             DeleteObject(h);
             return new(px, b.Width, b.Height, b.Width, b.Height);
         }
-        finally { Marshal.ReleaseComObject(p); Marshal.ReleaseComObject(s); }
+        finally
+        {
+            Marshal.ReleaseComObject(p);
+            Marshal.ReleaseComObject(s);
+        }
     }
 
     static Process[] Helpers() => Process.GetProcessesByName("Safelight").Where(p =>

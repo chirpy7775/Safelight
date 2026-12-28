@@ -81,7 +81,7 @@
           </Grid>
         </Grid>
 
-        <ScrollViewer x:Name="SettingsHost" Visibility="Collapsed"><StackPanel x:Name="SettingsList" MaxWidth="820" Padding="32,16,32,40" Spacing="4" /></ScrollViewer>
+        <ScrollViewer x:Name="SettingsHost" Visibility="Collapsed" />
       </Grid>
     </NavigationView>
     <InfoBar x:Name="Note" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="24" IsOpen="False" />

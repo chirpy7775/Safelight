@@ -384,11 +384,11 @@ public class TreeTests : Files
             foreach (var n in new[] { "Trip", "Day 2", "Deep", "Day 2 more", "Day 10" })
                 await t.Toggle(Folder(t, n));
             var seen = t.Rows.OfType<TreeFile>().Select(f => f.Item.Path);
-            var (files, sorts, _) = Library.Deep(At("Trip"), true, default);
+            var (files, sorts, _) = FolderReader.ReadDeep(At("Trip"), true, default);
             Assert.Equal(seen, files.Select(m => m.Path));
             Assert.Equal(9, files.Count);
             // The same after a rename, from any order
-            Assert.Equal(seen, Library.Order(files.AsEnumerable().Reverse(), sorts).Select(m => m.Path));
+            Assert.Equal(seen, FolderReader.Order(files.AsEnumerable().Reverse(), sorts).Select(m => m.Path));
         }
         finally { (s.FolderSort, s.FolderSortDesc) = before; }
     });
@@ -397,9 +397,9 @@ public class TreeTests : Files
     public void EachFolderHasItsOwnOrder()
     {
         Trip();
-        var (files, _, unread) = Library.Deep(Dir, true, default);
+        var (files, _, unread) = FolderReader.ReadDeep(Dir, true, default);
         Assert.Empty(unread);   // nobody needs the dates
-        var list = Library.Order(files, new(StringComparer.OrdinalIgnoreCase)
+        var list = FolderReader.Order(files, new(StringComparer.OrdinalIgnoreCase)
         {
             [At("trip")] = (SortBy.Name, true),
             [At(@"Trip\Day 2")] = (SortBy.Name, false)
@@ -414,21 +414,21 @@ public class TreeTests : Files
         var day = 1;
         foreach (var n in new[] { @"Trip\b.jpg", @"Trip\Day 10\x.jpg", @"Other\o.jpg", @"Trip\a.jpg", @"Trip\Day 2\y.jpg", @"Trip\Day 2\z.mp4" })
             File.SetLastWriteTime(At(n), new(2026, 1, day++));
-        var (files, sorts, unread) = Library.Deep(Dir, false, default);
+        var (files, sorts, unread) = FolderReader.ReadDeep(Dir, false, default);
         Assert.Equal(["z.mp4", "y.jpg", "a.jpg", "o.jpg", "x.jpg", "b.jpg"], files.Select(m => m.Name));
         // The dates come from the files later, and then the order can be another one
         Assert.Equal(6, unread.Count);
         files.First(m => m.Name == "a.jpg").Taken = new(2026, 1, 9);
-        Assert.Equal("a.jpg", Library.Order(files, sorts)[0].Name);
-        Assert.Empty(Library.Deep(At("nowhere"), false, default).files);
-        Assert.Empty(Library.Deep(Dir, true, new(true)).files);   // nobody waits for it any more
+        Assert.Equal("a.jpg", FolderReader.Order(files, sorts)[0].Name);
+        Assert.Empty(FolderReader.ReadDeep(At("nowhere"), false, default).files);
+        Assert.Empty(FolderReader.ReadDeep(Dir, true, new(true)).files);   // nobody waits for it any more
         // The list there can be sorted in another way
         var s = Settings.Current;
         var before = (s.FolderList, s.FolderSort, s.FolderSortDesc);
         try
         {
             (s.FolderList, s.FolderSort, s.FolderSortDesc) = (true, SortBy.Name, true);
-            (files, _, unread) = Library.Deep(Dir, false, default);
+            (files, _, unread) = FolderReader.ReadDeep(Dir, false, default);
             Assert.Equal(["z.mp4", "y.jpg", "x.jpg", "o.jpg", "b.jpg", "a.jpg"], files.Select(m => m.Name));
             Assert.Empty(unread);
         }

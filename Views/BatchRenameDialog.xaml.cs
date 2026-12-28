@@ -21,7 +21,7 @@ public sealed partial class BatchRenameDialog : ContentDialog
 
     readonly List<(string text, IReadOnlyList<MediaItem> files)> _scopes;
     readonly Func<Task>? _before;
-    readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    readonly Delay _typing;
     Dictionary<string, HashSet<string>> _there = [];
     List<NewName> _plan = [];
     List<(string from, string to)> _undo = [];
@@ -37,6 +37,7 @@ public sealed partial class BatchRenameDialog : ContentDialog
     /// <param name="before">Is waited for before the files are touched.</param>
     public BatchRenameDialog(IReadOnlyList<(string text, IReadOnlyList<MediaItem> files)> scopes, Func<Task>? before)
     {
+        _typing = new(120, () => _ = Plan());   // the boxes report their first texts at once
         InitializeComponent();
         _scopes = [.. scopes];
         _before = before;
@@ -50,11 +51,6 @@ public sealed partial class BatchRenameDialog : ContentDialog
         FillExamples();
         Examples.Opening += (_, _) => FillExamples();
         Scope.SelectionChanged += (_, _) => _ = Load();
-        _typing.Tick += (_, _) =>
-        {
-            _typing.Stop();
-            _ = Plan();
-        };
         PrimaryButtonClick += (x, e) =>
         {
             e.Cancel = true;
@@ -93,6 +89,7 @@ public sealed partial class BatchRenameDialog : ContentDialog
     }
 
     void Resized(XamlRoot s, XamlRootChangedEventArgs e) => Fit();
+
     void Fit()
     {
         Root.Width = Math.Clamp(XamlRoot.Size.Width - 112, 300, 860);
@@ -106,11 +103,11 @@ public sealed partial class BatchRenameDialog : ContentDialog
     void Changed(object s, TextChangedEventArgs e) => Again();
     void First_Changed(NumberBox s, NumberBoxValueChangedEventArgs e) => Again();
     void Extension_Changed(object s, SelectionChangedEventArgs e) => Again();
+
     void Again()
     {
         _planning++;
         Allow(false);
-        _typing.Stop();
         _typing.Start();
     }
 
@@ -140,6 +137,7 @@ public sealed partial class BatchRenameDialog : ContentDialog
         if (!_done)
             PrimaryButtonText = n > 0 ? Tr("Rename ({0:N0})", n) : Tr("Rename");
     }
+
     void Say(string text, bool wait = false)
     {
         StatusText.Text = text;
@@ -164,7 +162,7 @@ public sealed partial class BatchRenameDialog : ContentDialog
             var n = 0;
             foreach (var part in files.Where(m => !m.Read && !m.Offline).Chunk(200))
             {
-                await Task.Run(() => Library.ReadDates(part, ct), ct);
+                await Task.Run(() => FolderReader.ReadDates(part, ct), ct);
                 if (ct.IsCancellationRequested)
                     return;
                 Say(Tr("Reading the dates…") + $"  {n += part.Length:N0}", true);
@@ -176,7 +174,11 @@ public sealed partial class BatchRenameDialog : ContentDialog
             await Plan();
         }
         catch (OperationCanceledException) { }
-        catch (Exception e) { Paths.LogError("batch rename", e); Say(e.Message); }
+        catch (Exception e)
+        {
+            Paths.LogError("batch rename", e);
+            Say(e.Message);
+        }
     }
 
     async Task Plan()
@@ -280,7 +282,15 @@ public sealed partial class BatchRenameDialog : ContentDialog
                 Renamed?.Invoke(now);
             return [.. failed.Select(x => new RenameRow(Path.GetFileName(x.path), "", Why(x.why)))];
         }
-        catch (Exception e) { Paths.LogError("batch rename", e); return [new RenameRow("", "", e.Message)]; }
-        finally { _busy = false; IsSecondaryButtonEnabled = true; }
+        catch (Exception e)
+        {
+            Paths.LogError("batch rename", e);
+            return [new RenameRow("", "", e.Message)];
+        }
+        finally
+        {
+            _busy = false;
+            IsSecondaryButtonEnabled = true;
+        }
     }
 }

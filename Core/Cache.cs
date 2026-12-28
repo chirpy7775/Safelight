@@ -39,7 +39,11 @@ public static class Cache
                 }
                 catch { }
             }
-            catch (Exception e) { Paths.LogError("cache", e); return false; }
+            catch (Exception e)
+            {
+                Paths.LogError("cache", e);
+                return false;
+            }
         }
         return false;
     }
@@ -58,12 +62,14 @@ public static class Cache
         q.CommandText = sql;
         return q.ExecuteNonQuery();
     }
+
     static long Ask(SqliteConnection c, string sql)
     {
         using var q = c.CreateCommand();
         q.CommandText = sql;
         return Convert.ToInt64(q.ExecuteScalar());
     }
+
     static long Today => DateTime.UtcNow.Ticks / TimeSpan.TicksPerDay;
 
     public static long Key(MediaItem m)
@@ -167,7 +173,14 @@ public static class Cache
     static void Drop(SqliteConnection c, string keys)
     {
         using var tx = c.BeginTransaction();
-        foreach (var sql in new[] { $"CREATE TEMP TABLE old AS {keys}", "DELETE FROM thumb WHERE key IN (SELECT key FROM old)", "DELETE FROM seen WHERE key IN (SELECT key FROM old)", "DROP TABLE old" })
+        string[] steps =
+        [
+            $"CREATE TEMP TABLE old AS {keys}",
+            "DELETE FROM thumb WHERE key IN (SELECT key FROM old)",
+            "DELETE FROM seen WHERE key IN (SELECT key FROM old)",
+            "DROP TABLE old"
+        ];
+        foreach (var sql in steps)
         {
             using var q = c.CreateCommand();
             q.Transaction = tx;

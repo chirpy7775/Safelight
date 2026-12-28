@@ -556,6 +556,7 @@ Test 'divided sidebar' {
     Remove-Item $dir -Recurse -Force
 }
 # The switch above the folders
+function Gone($h, [string]$Name) { Wait { -not (Find $h $Name 0) } 5 }
 function Subfolders($h) { (As (Find $h 'Include subfolders') ([Windows.Automation.TogglePattern])).Toggle() }
 function Nested {
     SideFolders
@@ -601,6 +602,31 @@ Test 'subfolders' {
     Quit
     Remove-Item $dir -Recurse -Force
 }
+Test 'the folder behind a photo' {
+    # It is not read while the photo is open. What has changed meanwhile must be right as soon as it is seen again
+    Nested
+    Given @{ StartPage = 'Folders'; LastFolder = "$dir\two"; ConfirmDelete = $false; ShowFilmstrip = $false; FolderTile = 120 }
+    Start-Process $exe
+    $h = Titled 'Safelight'; Check $h 'no window'
+    Check (Find $h '05 Orange.jpg') 'the folder is not shown'
+    Subfolders $h
+    Check (Find $h '06 deep.jpg') 'the files of the subfolder are not shown'
+    Start-Sleep 1
+    TwiceOn $h '06 deep.jpg'
+    Check (Titled '06 deep.jpg') 'the photo does not open'
+    Start-Sleep 1
+    Keys $h '{DELETE}'
+    Check (Wait { -not (Test-Path "$dir\two\deep\06 deep.jpg") } 8) 'the photo is not deleted'
+    Copy-Item "$pics\01 Red.jpg" "$dir\two\07 new.jpg"
+    Start-Sleep 2
+    Twice $h 0.5 0.4
+    Check (Titled 'Safelight') 'a double click does not leave the picture'
+    Check (Find $h '07 new.jpg') 'the new file is not shown'
+    Check (Gone $h '06 deep.jpg') 'the deleted file is still shown'
+    Check (Find $h '04 Purple.jpg' 0) 'the other files are not shown'
+    Quit
+    Remove-Item $dir -Recurse -Force
+}
 Test 'subfolders in the divided sidebar' {
     Nested
     Given @{ SideShows = 2; ShowFilmstrip = $false; ShowSidebar = $true }
@@ -624,7 +650,6 @@ Test 'subfolders in the divided sidebar' {
     Quit
     Remove-Item $dir -Recurse -Force
 }
-function Gone($h, [string]$Name) { Wait { -not (Find $h $Name 0) } 5 }
 Test 'only folders' {
     Nested
     Given @{ ShowFilmstrip = $false; ShowSidebar = $true }

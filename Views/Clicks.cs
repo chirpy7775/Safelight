@@ -1,5 +1,4 @@
 using Microsoft.UI.Input;
-using Microsoft.UI.Xaml;
 using Windows.Foundation;
 
 namespace Safelight.Views;
@@ -10,7 +9,7 @@ sealed class Clicks
     const double Near = 8;
     static readonly long Quick = new Windows.UI.ViewManagement.UISettings().DoubleClickTime;
 
-    readonly DispatcherTimer? _third;
+    readonly Delay? _third;
     int _now, _done;   // which click in a row it is, and how many are finished
     long _down;
     Point _place;
@@ -23,17 +22,12 @@ sealed class Clicks
     /// <param name="three">Three clicks mean something too. Then the answer to two of them waits a moment for the third one.</param>
     public Clicks(bool three)
     {
-        if (!three)
-            return;
-        _third = new()
-        {
-            Interval = TimeSpan.FromMilliseconds(280)
-        };
-        _third.Tick += (_, _) =>
-        {
-            Stop();
-            Two?.Invoke();
-        };
+        if (three)
+            _third = new(280, () =>
+            {
+                Stop();
+                Two?.Invoke();
+            });
     }
 
     /// <summary>The left button goes down.</summary>

@@ -28,11 +28,13 @@ public static class Formats
     public static bool IsVideo(string path) => Video.Contains(Path.GetExtension(path));
     public static bool IsWic(string path) => Wic.Contains(Path.GetExtension(path));
     public static bool IsRaw(string path) => Raw.Contains(Path.GetExtension(path));
+
     public static bool IsImage(string path)
     {
         var e = Path.GetExtension(path);
         return Wic.Contains(e) || Magick.Contains(e) || Raw.Contains(e);
     }
+
     public static bool IsMedia(string path) => IsImage(path) || IsVideo(path);
 
     public static IEnumerable<string> ImageExtensions => Wic.Concat(Magick).Concat(Raw).Order();

@@ -234,6 +234,47 @@ public class LibraryTests : Files
     }
 
     [Fact]
+    public async Task NothingIsReadForAGalleryThatIsNotLookedAt()
+    {
+        Put("a.jpg");
+        using var lib = new Library();
+        var changed = 0;
+        lib.Changed += () => changed++;
+        lib.Rescan();   // it was never opened
+        Assert.False(lib.Opened);
+        lib.Reading.Open = false;   // another page is on the screen
+        lib.Open([At("")]);
+        await Task.Delay(500);
+        Assert.Equal(0, changed);
+        Assert.Empty(lib.Items);
+        lib.Reading.Open = true;
+        for (var until = Environment.TickCount64 + 10000; lib.Items.Count == 0 && Environment.TickCount64 < until;)
+            await Task.Delay(20);
+        Assert.Single(lib.Items);
+    }
+
+    [Fact]
+    public async Task DatesAreNotReadBehindAnOpenPhoto()
+    {
+        Put("a.jpg");
+        Put("b.jpg");
+        var files = FileScan.Media(At(""), false);
+        var gate = new Gate { Open = false };
+        var reading = FolderReader.ReadUnknown(files, default, gate);
+        await Task.Delay(300);
+        Assert.All(files, m => Assert.False(m.Read));
+        gate.Open = true;
+        await reading;
+        Assert.All(files, m => Assert.True(m.Read));
+
+        var stop = new CancellationTokenSource();
+        gate.Open = false;
+        reading = FolderReader.ReadUnknown(FileScan.Media(At(""), false), stop.Token, gate);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading);
+    }
+
+    [Fact]
     public async Task AFolderThatAnswersIsShownWhileAnotherIsStillAwaited()
     {
         Put(@"slow\a.jpg");

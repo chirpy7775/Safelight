@@ -22,27 +22,29 @@ public static unsafe class ExplorerSort
     {
         public long Type, Value, More;
     }   // type 3 is a 32-bit number
+
     struct SortColumn
     {
         public Guid Set; public uint Id; public int Direction;
     }
 
     static void** V(nint p) => *(void***)p;
+
     static void Free(nint p)
     {
         if (p != 0)
             Marshal.Release(p);
     }
 
-    public static (SortBy by, bool desc)? For(string folder) => Read(folder.TrimEnd('\\')).TryGetValue(folder.TrimEnd('\\'), out var s) ? s : null;
+    public static Sorting? For(string folder) => Read(folder.TrimEnd('\\')).TryGetValue(folder.TrimEnd('\\'), out var s) ? s : null;
 
     /// <summary>All folders that are open in Explorer, without a backslash at the end.</summary>
-    public static Dictionary<string, (SortBy by, bool desc)> All() => Read(null);
+    public static Dictionary<string, Sorting> All() => Read(null);
 
     /// <param name="only">Stop at this folder.</param>
-    static Dictionary<string, (SortBy, bool)> Read(string? only)
+    static Dictionary<string, Sorting> Read(string? only)
     {
-        var found = new Dictionary<string, (SortBy, bool)>(StringComparer.OrdinalIgnoreCase);
+        var found = new Dictionary<string, Sorting>(StringComparer.OrdinalIgnoreCase);
         var t = new Thread(() =>
         {
             try
@@ -60,7 +62,7 @@ public static unsafe class ExplorerSort
         return t.Join(1500) ? found : [];
     }
 
-    static void Find(string? only, Dictionary<string, (SortBy, bool)> found)
+    static void Find(string? only, Dictionary<string, Sorting> found)
     {
         if (CoCreateInstance(ShellWindows, 0, 4, IShellWindows, out var all) < 0)
             return;
@@ -89,7 +91,7 @@ public static unsafe class ExplorerSort
         finally { Free(all); }
     }
 
-    static (string folder, (SortBy, bool) sort)? Window(nint w, string? only)
+    static (string folder, Sorting sort)? Window(nint w, string? only)
     {
         nint sp = 0, browser = 0, view = 0, fv = 0, pf = 0, pidl = 0;
         try
@@ -131,6 +133,14 @@ public static unsafe class ExplorerSort
                 : c.Set == ItemDate && c.Id == 100 || c.Set == Photo && c.Id == 36867 ? SortBy.Date : null;
             return by is { } b ? (folder, (b, c.Direction < 0)) : null;
         }
-        finally { CoTaskMemFree(pidl); Free(pf); Free(fv); Free(view); Free(browser); Free(sp); }
+        finally
+        {
+            CoTaskMemFree(pidl);
+            Free(pf);
+            Free(fv);
+            Free(view);
+            Free(browser);
+            Free(sp);
+        }
     }
 }

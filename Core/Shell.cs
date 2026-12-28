@@ -14,6 +14,7 @@ public static class Shell
         public nint hwnd; public uint wFunc; public string pFrom; public string? pTo; public ushort fFlags;
         [MarshalAs(UnmanagedType.Bool)] public bool aborted; public nint nameMappings; public string? title;
     }
+
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperationW(ref SHFILEOPSTRUCT op);
     [DllImport("shell32.dll")] static extern void SHChangeNotify(int ev, uint flags, nint a, nint b);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern bool SHObjectProperties(nint hwnd, uint type, string name, string? page);
@@ -52,6 +53,7 @@ public static class Shell
     public static Task<List<string>> Recycle(nint hwnd, IEnumerable<string> p) => Sta(() => RecycleBin.Delete(hwnd, p));
     /// <summary>Past the Recycle Bin: only after the user has agreed to exactly that.</summary>
     public static Task<bool> DeleteForever(nint hwnd, IEnumerable<string> p) => Op(hwnd, DeleteOp, p, null, NoConfirm);
+
     /// <summary>False when the user has stopped it or some files could not be copied.</summary>
     public static Task<bool> CopyTo(nint hwnd, IEnumerable<string> p, string dir)
     {
@@ -59,11 +61,13 @@ public static class Shell
         var same = l.All(x => string.Equals(Path.GetDirectoryName(x), dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
         return Op(hwnd, CopyOp, l, dir, (ushort)(AllowUndo | (same ? RenameOnCollision : 0)));
     }
+
     public static Task<bool> MoveTo(nint hwnd, IEnumerable<string> p, string dir) => Op(hwnd, MoveOp, p, dir, AllowUndo);
 
     public static void Reveal(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"");
     public static void OpenFolder(string path) => Process.Start("explorer.exe", $"\"{path}\"");
     public static void OpenWith(string path) => Process.Start("rundll32.exe", $"shell32.dll,OpenAs_RunDLL {path}");
+
     public static void OpenUri(string uri)
     {
         try
@@ -72,6 +76,7 @@ public static class Shell
         }
         catch { }
     }
+
     public static bool Verb(string path, string verb)
     {
         try
@@ -81,6 +86,7 @@ public static class Shell
         }
         catch { return false; }
     }
+
     /// <summary>The Properties window of Windows. It is not a verb of the file type, so Verb cannot open it.</summary>
     public static bool Properties(nint hwnd, string path) => SHObjectProperties(hwnd, 2, path, null);
     public static bool SetWallpaper(string path) => SystemParametersInfoW(0x14, 0, path, 3);
