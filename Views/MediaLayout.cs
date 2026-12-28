@@ -1,13 +1,11 @@
 using Safelight.Core;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 using Windows.Foundation;
 
 namespace Safelight.Views;
 
-/// <summary>Rows of tiles with full-width date headers. All positions are computed up front,
+/// <summary>Where the tiles are: rows of them with full-width date headers. All positions are computed up front,
 /// so the scroll bar is exact and any point of a huge gallery opens at once.</summary>
-public sealed partial class MediaLayout : VirtualizingLayout
+public sealed class MediaLayout
 {
     public const double Gap = 4, HeaderHeight = 48, LineHeight = 36;
     struct Row { public double Y, H; public int First, Count; }
@@ -16,10 +14,10 @@ public sealed partial class MediaLayout : VirtualizingLayout
     readonly List<Row> _rows = [];
     double[] _x = [], _w = [];
     int[] _rowOf = [];
-    double _width = -1, _height;
-    /// <summary>The elements in use by their numbers. The list has to be asked only for new ones: for each question it goes through all elements,
-    /// and with small tiles in a large window that took longer than everything else together.</summary>
-    readonly Dictionary<int, UIElement> _shown = [];
+    double _width;
+
+    public double Height { get; private set; }
+    public double Width { get => _width; set { if (value != _width) Build(value); } }
 
     public double Tile { get; private set; } = 168;
     public double Caption { get; private set; }
@@ -30,14 +28,14 @@ public sealed partial class MediaLayout : VirtualizingLayout
     public void Set(IReadOnlyList<object> items, double tile, double caption, bool mosaic, bool lines)
     {
         _items = items; Tile = tile; Caption = caption; Mosaic = mosaic; Lines = lines;
-        if (_width > 0) Build(_width);
-        InvalidateMeasure();
+        Build(_width);
     }
 
     void Build(double width)
     {
         _width = width;
-        _rows.Clear();
+        _rows.Clear(); Height = 0;
+        if (width <= 0) return;
         var n = _items.Count;
         if (_x.Length < n) { _x = new double[n]; _w = new double[n]; _rowOf = new int[n]; }
         double y = 0;
@@ -81,25 +79,7 @@ public sealed partial class MediaLayout : VirtualizingLayout
             _rows.Add(new Row { Y = y, H = h, First = first, Count = i - first });
             y += h + Gap;
         }
-        _height = y;
-    }
-
-    /// <summary>The base class keeps the old elements when the list is replaced, so give them back here.</summary>
-    protected override void OnItemsChangedCore(VirtualizingLayoutContext c, object source, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
-    {
-        Free(c, 0, -1);
-        base.OnItemsChangedCore(c, source, e);
-    }
-
-    /// <summary>Gives back all elements outside of a range.</summary>
-    void Free(VirtualizingLayoutContext c, int from, int to)
-    {
-        foreach (var (i, e) in _shown)
-        {
-            if (i >= from && i <= to) continue;
-            _shown.Remove(i);
-            try { c.RecycleElement(e); } catch (ArgumentException) { }
-        }
+        Height = y;
     }
 
     int RowAt(double y)
@@ -109,27 +89,12 @@ public sealed partial class MediaLayout : VirtualizingLayout
         return Math.Max(0, lo);
     }
 
-    protected override Size MeasureOverride(VirtualizingLayoutContext c, Size available)
+    /// <summary>What is between two heights. Nothing: the last one is before the first one.</summary>
+    public (int First, int Last) Range(double top, double bottom)
     {
-        var width = double.IsFinite(available.Width) ? available.Width : 800;
-        if (width != _width) Build(width);
-        if (_rows.Count == 0 || c.ItemCount != _items.Count) { Free(c, 0, -1); return new Size(width, _height); }
-        var rr = c.RealizationRect;
-        int r0 = RowAt(rr.Y), r1 = RowAt(rr.Y + rr.Height);
-        int from = _rows[r0].First, to = _rows[r1].First + _rows[r1].Count - 1;
-        Free(c, from, to);
-        for (var i = from; i <= to; i++)
-        {
-            if (!_shown.TryGetValue(i, out var e)) _shown[i] = e = c.GetOrCreateElementAt(i, ElementRealizationOptions.SuppressAutoRecycle);
-            e.Measure(new Size(_w[i], _rows[_rowOf[i]].H));
-        }
-        return new Size(width, _height);
-    }
-
-    protected override Size ArrangeOverride(VirtualizingLayoutContext c, Size final)
-    {
-        foreach (var (i, e) in _shown) e.Arrange(RectOf(i));
-        return final;
+        if (_rows.Count == 0) return (0, -1);
+        var last = _rows[RowAt(bottom)];
+        return (_rows[RowAt(top)].First, last.First + last.Count - 1);
     }
 
     public Rect RectOf(int i) => i < 0 || i >= _items.Count || _rows.Count == 0 ? default : new(_x[i], _rows[_rowOf[i]].Y, _w[i], _rows[_rowOf[i]].H);
@@ -159,5 +124,5 @@ public sealed partial class MediaLayout : VirtualizingLayout
     }
 
     public int IndexAt(double y) => _rows.Count == 0 ? -1 : _rows[RowAt(y)].First;
-    public double OffsetOf(int i) => _rows.Count == 0 ? 0 : _rows[_rowOf[i]].Y;
+    public double OffsetOf(int i) => _rows.Count == 0 || i < 0 || i >= _items.Count ? 0 : _rows[_rowOf[i]].Y;
 }

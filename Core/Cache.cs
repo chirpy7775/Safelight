@@ -51,8 +51,14 @@ public static class Cache
     static long Ask(SqliteConnection c, string sql) { using var q = c.CreateCommand(); q.CommandText = sql; return Convert.ToInt64(q.ExecuteScalar()); }
     static long Today => DateTime.UtcNow.Ticks / TimeSpan.TicksPerDay;
 
-    public static long Key(MediaItem m) =>
-        BitConverter.ToInt64(MD5.HashData(Encoding.UTF8.GetBytes($"{m.Path.ToLowerInvariant()}|{m.Size}|{m.Modified.ToUniversalTime().Ticks}")));
+    public static long Key(MediaItem m)
+    {
+        var (path, size, modified) = (m.Path, m.Size, m.Modified);
+        if (m.Key is { } k && ReferenceEquals(k.Path, path) && k.Size == size && k.Modified == modified) return k.Value;
+        var key = BitConverter.ToInt64(MD5.HashData(Encoding.UTF8.GetBytes($"{path.ToLowerInvariant()}|{size}|{modified.ToUniversalTime().Ticks}")));
+        m.Key = new(path, size, modified, key);
+        return key;
+    }
 
     public static Thumb? GetThumb(long key)
     {

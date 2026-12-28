@@ -22,6 +22,10 @@ public sealed class MediaItem
     public bool IsFolder => Kind == MediaKind.Folder;
     public double Aspect => Width > 0 && Height > 0 ? Math.Clamp((double)Width / Height, 0.4, 3.2) : 1.0;
 
+    /// <summary>For the cache, from the three values it was made of. All of it changes at once: several threads ask.</summary>
+    internal sealed record CacheKey(string Path, long Size, DateTime Modified, long Value);
+    internal CacheKey? Key;
+
     /// <summary>The file has not changed since. Folders only have a name here.</summary>
     public bool Same(MediaItem o) => Kind == o.Kind && string.Equals(Path, o.Path, StringComparison.Ordinal) && (IsFolder || Size == o.Size && Modified == o.Modified && Offline == o.Offline);
 
@@ -59,4 +63,5 @@ public sealed class MediaItem
     }
 }
 
-public sealed record DateHeader(string Text, DateTime Date);
+/// <summary>Above the files of a day, or of a whole month.</summary>
+public sealed record DateHeader(DateTime Date, bool Month);

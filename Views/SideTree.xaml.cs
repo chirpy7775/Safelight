@@ -212,8 +212,9 @@ sealed partial class TreeLayout : VirtualizingLayout
 {
     const double Folder = 32;
     double[] _top = [0];
-    int _count, _from, _to = -1;
-    readonly List<UIElement> _shown = [];
+    int _count;
+    /// <summary>The lines in use by their numbers. The list has to be asked only for new ones: for each question it goes through all of them.</summary>
+    readonly Dictionary<int, UIElement> _shown = [];
 
     public double File { get; set; } = 36;
 
@@ -237,31 +238,39 @@ sealed partial class TreeLayout : VirtualizingLayout
     /// <summary>The base class keeps the old elements when the list is replaced, so give them back here.</summary>
     protected override void OnItemsChangedCore(VirtualizingLayoutContext c, object source, NotifyCollectionChangedEventArgs e)
     {
-        foreach (var x in _shown) try { c.RecycleElement(x); } catch (ArgumentException) { }
-        _shown.Clear();
+        Free(c, 0, -1);
         base.OnItemsChangedCore(c, source, e);
+    }
+
+    /// <summary>Gives back all lines outside of a range.</summary>
+    void Free(VirtualizingLayoutContext c, int from, int to)
+    {
+        foreach (var (i, e) in _shown)
+        {
+            if (i >= from && i <= to) continue;
+            _shown.Remove(i);
+            try { c.RecycleElement(e); } catch (ArgumentException) { }
+        }
     }
 
     protected override Size MeasureOverride(VirtualizingLayoutContext c, Size available)
     {
         var width = double.IsFinite(available.Width) ? available.Width : 280;
-        _from = 0; _to = -1;
-        if (_count == 0 || c.ItemCount != _count) return new(width, _top[_count]);
+        if (_count == 0 || c.ItemCount != _count) { Free(c, 0, -1); return new(width, _top[_count]); }
         var r = c.RealizationRect;
-        _from = IndexAt(r.Y); _to = IndexAt(r.Y + r.Height);
-        _shown.Clear();
-        for (var i = _from; i <= _to; i++)
+        int from = IndexAt(r.Y), to = IndexAt(r.Y + r.Height);
+        Free(c, from, to);
+        for (var i = from; i <= to; i++)
         {
-            var e = c.GetOrCreateElementAt(i);
+            if (!_shown.TryGetValue(i, out var e)) _shown[i] = e = c.GetOrCreateElementAt(i, ElementRealizationOptions.SuppressAutoRecycle);
             e.Measure(new(width, _top[i + 1] - _top[i]));
-            _shown.Add(e);
         }
         return new(width, _top[_count]);
     }
 
     protected override Size ArrangeOverride(VirtualizingLayoutContext c, Size final)
     {
-        for (var i = _from; i <= _to && i < c.ItemCount; i++) c.GetOrCreateElementAt(i).Arrange(new(0, _top[i], final.Width, _top[i + 1] - _top[i]));
+        foreach (var (i, e) in _shown) if (i < _count) e.Arrange(new(0, _top[i], final.Width, _top[i + 1] - _top[i]));
         return final;
     }
 }
@@ -296,7 +305,7 @@ sealed partial class TreeCell : UserControl
         foreach (var (e, column) in new (FrameworkElement, int)[] { (_back, 0), (_pill, 0), (_arrow, 1), (_box, 2), (_icon, 2), (_play, 2), (_name, 3), (_heart, 4), (_whole, 4) }) { Grid.SetColumn(e, column); _root.Children.Add(e); }
         Grid.SetColumnSpan(_back, 5); Grid.SetColumnSpan(_pill, 5);
         Content = _root;
-        SizeChanged += (_, e) => { if (Row is TreeFile) Fit(e.NewSize.Height); };
+        SizeChanged += (_, e) => { if (Row is TreeFile t) { Fit(e.NewSize.Height); if (Sharp > _size) _ = Load(t.Item); } };
         _name.IsTextTrimmedChanged += (_, _) => Tip();
         PointerEntered += (_, _) => { _over = true; Visual(); };
         PointerExited += (_, _) => { _over = false; Visual(); };
@@ -341,24 +350,28 @@ sealed partial class TreeCell : UserControl
         _play.Visibility = m.IsVideo ? Visibility.Visible : Visibility.Collapsed;
         _heart.Visibility = Settings.Current.Favorites.Contains(m.Path) ? Visibility.Visible : Visibility.Collapsed;
         Name(m.Name);
-        if (ThumbService.Peek(m) is { } img) Show(img);
+        _size = Sharp;
+        if (ThumbService.Peek(m, _size) is { } img) Show(img);
         else { _icon.Glyph = m.IsVideo ? "\uE714" : "\uEB9F"; _icon.Opacity = 0.4; _icon.Visibility = m.IsVideo ? Visibility.Collapsed : Visibility.Visible; _ = Load(m); }
     }
 
     new void Name(string s) { _name.Text = s; AutomationProperties.SetName(this, s); Tip(); }
     void Show(ImageSource img) { _img.Source = img; _icon.Visibility = Visibility.Collapsed; }
 
+    ThumbSize _size;
+    ThumbSize Sharp => ThumbService.For(_box.Width * (XamlRoot?.RasterizationScale ?? 1));
+
     async Task Load(MediaItem m)
     {
         _cts?.Cancel();
+        _size = Sharp;
         var cts = _cts = new CancellationTokenSource();
         try
         {
-            var img = await ThumbService.GetAsync(m, cts.Token);
+            var img = await ThumbService.GetAsync(m, cts.Token, _size);
             if (cts.IsCancellationRequested) return;
             if (img != null) Show(img); else if (!m.IsVideo) _icon.Glyph = "\uE7BA";
         }
-        catch (OperationCanceledException) { }
         catch (Exception e) { Paths.LogError("tree", e); }
     }
 

@@ -273,7 +273,7 @@ public sealed partial class ShellView : UserControl
             if (ct.IsCancellationRequested) return;
             // The files do not wait for their dates, unless these come at once
             var dates = unread.Count == 0 ? Task.CompletedTask : Task.Run(() => Library.ReadDates(unread, ct), ct);
-            if (byDate && unread.Count > 0 && await Task.WhenAny(dates, Task.Delay(400, ct)) == dates && dates.IsCompletedSuccessfully) list = Sorted(list);
+            if (byDate && unread.Count > 0 && await Task.WhenAny(dates, Task.Delay(400, ct)) == dates && dates.IsCompletedSuccessfully) list = await Task.Run(() => Sorted(list));
             if (ct.IsCancellationRequested) return;
             Show(list);
             _listing = false;
@@ -285,7 +285,16 @@ public sealed partial class ShellView : UserControl
             if (ct.IsCancellationRequested) return;
             DatesBusy.IsActive = false;
             if (lines) FolderGrid.ShowDetails();
-            if (byDate) { _files = Sorted(_files); FolderGrid.Reorder([.. _files.Where(Pass)]); }
+            if (!byDate) return;
+            while (true)
+            {
+                var was = _files;
+                var sorted = await Task.Run(() => Sorted(was));
+                if (ct.IsCancellationRequested) return;
+                if (was != _files) continue;   // renamed meanwhile
+                _files = sorted; FolderGrid.Reorder([.. _files.Where(Pass)]);
+                return;
+            }
         }
         catch (Exception) when (ct.IsCancellationRequested) { }
         catch (Exception e)

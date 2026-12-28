@@ -51,6 +51,8 @@
         <Setter Property="Padding" Value="16,12,16,12" />
         <Setter Property="MinHeight" Value="60" />
       </Style>
+      <!-- A tile whose picture is still being loaded -->
+      <Style TargetType="Border" x:Key="Blank"><Setter Property="Background" Value="{ThemeResource ControlAltFillColorQuarternaryBrush}" /></Style>
       <Style TargetType="Border" x:Key="Tile"><Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}" /></Style>
       <Style TargetType="Border" x:Key="SelectedFrame"><Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" /></Style>
       <Style TargetType="Border" x:Key="CurrentFrame"><Setter Property="BorderBrush" Value="{ThemeResource FocusStrokeColorOuterBrush}" /></Style>

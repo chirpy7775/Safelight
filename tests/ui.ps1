@@ -704,6 +704,41 @@ Test 'large tiles' {
     $b.Dispose()
     Check ($light - $dark -gt 150) "blurred: from $dark to $light, the tile is $($r.Width) wide"
 }
+Test 'long list' {
+    # Tiles are used again and again while scrolling: each has to be at its place, with its own name and picture
+    $dir = "$work\long"
+    New-Item -ItemType Directory $dir | Out-Null
+    foreach ($n in 1..600) { Copy-Item "$pics\$(if ($n % 2) { '01 Red.jpg' } else { '02 Blue.jpg' })" ("$dir\{0:000}.jpg" -f $n) }
+    function Shown([int]$n) {
+        [bool](Wait {
+            $e = Find $h ('{0:000}.jpg' -f $n) 0; if (-not $e) { return $false }
+            $q = $e.Current.BoundingRectangle; $w = [Win]::Rect($h)
+            if ($q.IsEmpty -or $q.Y -lt $w.T -or $q.Bottom -gt $w.B) { return $false }
+            $b = [Win]::Shot($h); $c = $b.GetPixel($q.X - $w.L + $at, $q.Y - $w.T + $q.Height * 0.45); $b.Dispose()
+            if ($n % 2) { $c.R -gt 200 -and $c.B -lt 60 } else { $c.B -gt 200 -and $c.R -lt 60 }
+        } 8)
+    }
+    foreach ($list in $false, $true) {
+        $at = if ($list) { 50 } else { 40 }
+        Given @{ StartPage = 'Folders'; LastFolder = $dir; FolderList = $list; FolderPreview = $false; FolderTile = 100 }
+        Start-Process $exe
+        $h = Titled 'Safelight'; Check $h 'no window'
+        Check (Shown 1) "the first file, list: $list"
+        $e = (Find $h '001.jpg').Current.BoundingRectangle
+        [void][Win]::SetForegroundWindow($h); [void][Win]::SetCursorPos($e.X + 45, $e.Y + 15); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 200
+        [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40; [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 300
+        Keys $h '{END}'; Check (Shown 600) "the last file, list: $list"
+        [void](Shot $h "long list, end, $list")
+        Keys $h '{LEFT}'; Keys $h '{HOME}'; Check (Shown 1) "the first file again, list: $list"
+        Check (Shown 2) "the second file, list: $list"
+        # The wheel down and back, faster than the pictures come
+        foreach ($d in -120, 120) { foreach ($n in 1..60) { [Win]::mouse_event(0x800, 0, 0, $d, [IntPtr]::Zero); Start-Sleep -Milliseconds 15 }; Start-Sleep -Milliseconds 300 }
+        Check (Shown 1) "the first file after the wheel, list: $list"
+        Keys $h '{PGDN}'; Keys $h '{ENTER}'; Start-Sleep 2
+        Check ([Win]::Title($h) -match '^\d+\.jpg$') "Enter opens nothing, list: $list"
+        Quit
+    }
+}
 Test 'closing while busy' {
     $dir = "$work\many"
     New-Item -ItemType Directory $dir | Out-Null

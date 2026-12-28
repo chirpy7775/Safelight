@@ -4,64 +4,93 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Foundation;
 using static Safelight.Core.Loc;
 
 namespace Safelight.Views;
 
-/// <summary>One tile of the grid, or one line of the list. Reused for different items while scrolling.</summary>
-public sealed partial class MediaCell : UserControl
+/// <summary>One tile of the grid, or one line of the list. Reused for different items while scrolling.
+/// Hundreds of them are on the screen and move with every turn of the wheel, so a tile is a grey box with a picture,
+/// and everything else is made when it is needed for the first time. It is not a control itself:
+/// the system asks a control written in C# several questions each time it is moved.</summary>
+sealed class MediaCell
 {
-    readonly Grid _root = new() { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-    readonly Border _box = new() { CornerRadius = new(6) };
-    readonly Image _img = new() { Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-    readonly FontIcon _icon = new() { FontSize = 28, Opacity = 0.55 };
-    readonly Border _badge = new() { CornerRadius = new(4), Padding = new(6, 1, 6, 2), Margin = new(6), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(160, 0, 0, 0)) };
-    readonly TextBlock _badgeText = new() { FontSize = 11, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) };
-    readonly FontIcon _heart = new() { Glyph = "\uEB52", FontSize = 14, Margin = new(8), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Foreground = White(255) };
-    readonly Border _hover = new() { CornerRadius = new(6), IsHitTestVisible = false, Opacity = 0, Background = White(28) };
-    readonly Border _frame = new() { CornerRadius = new(6), IsHitTestVisible = false };
-    readonly CheckBox _check = new() { MinWidth = 0, Width = 20, Height = 20, MinHeight = 0, Padding = new(0), Margin = new(8), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, IsTabStop = false, AllowFocusOnInteraction = false };
-    readonly TextBlock _name = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new(4, 0, 4, 0) };
-    readonly RowDefinition _captionRow = new() { Height = new(0) };
+    public readonly UserControl Root = new() { IsTabStop = false, CanDrag = true };
+    readonly Grid _all = new() { Background = White(0) };
+    readonly Border _box = new(), _picture = new() { Opacity = 0 };
+    readonly ImageBrush _brush = new() { Stretch = Stretch.UniformToFill };
     readonly ToolTip _tip = new();
-    TextBlock[]? _more;   // date, type and size in the list
-    bool _line;
+    readonly bool _line, _plain;
+    readonly double _caption;
+    readonly TextBlock? _name;
+    readonly TextBlock[] _more = [];   // date, type and size in the list
+    FontIcon? _icon, _heart;
+    Border? _badge, _hover, _frame;
+    CheckBox? _check;
+
+    Rect _at = new(0, 0, 0, 0);
+    ThumbSize _size;
     CancellationTokenSource? _cts;
-    bool _over, _selected, _large;
+    bool _shown, _asked, _ahead, _over, _selected, _current, _resting;
 
     public MediaItem? Item { get; private set; }
     public int Index { get; set; }
+    /// <summary>Of the layout this tile has its place from.</summary>
+    public int Version { get; set; }
+    /// <summary>The mouse is here. It is shown when there is time for it.</summary>
+    public bool Over { get; set; }
     public event Action<MediaCell, bool>? Checked;
-    /// <summary>Without the box for selecting.</summary>
-    public bool Plain { get; init; }
 
-    public MediaCell()
+    /// <param name="line">A line of the list, not a tile.</param>
+    /// <param name="caption">The height of the name under a tile.</param>
+    /// <param name="plain">Without the box for selecting.</param>
+    public MediaCell(bool line, double caption, bool plain)
     {
-        IsTabStop = false;
-        _root.RowDefinitions.Add(new RowDefinition { Height = new(1, GridUnitType.Star) });
-        _root.RowDefinitions.Add(_captionRow);
-        _box.Child = _img;
-        _badge.Child = _badgeText;
-        Grid.SetRow(_name, 1);
-        foreach (var e in new UIElement[] { _box, _icon, _hover, _badge, _heart, _frame, _check, _name }) _root.Children.Add(e);
-        // A tile has only one column, and then these numbers do not matter
-        foreach (var (e, column) in new (FrameworkElement, int)[] { (_box, 1), (_icon, 1), (_name, 2), (_heart, 2) }) Grid.SetColumn(e, column);
-        Grid.SetColumnSpan(_hover, 6); Grid.SetColumnSpan(_frame, 6);
-        Content = _root;
-        _check.Click += (_, _) => Checked?.Invoke(this, _check.IsChecked == true);
-        // A tap on the box must not also open the photo.
-        _check.Tapped += (_, e) => e.Handled = true;
-        _check.DoubleTapped += (_, e) => e.Handled = true;
-        _box.SizeChanged += (_, e) => { if (Item?.IsFolder == true && !_line) _icon.FontSize = FolderIcon(e.NewSize.Width); };
-        SizeChanged += (_, e) => { if (_line) SetColumns(_root, e.NewSize.Width); };
-        ToolTipService.SetToolTip(this, _tip);
-        PointerEntered += (_, _) => { _over = true; Visual(); Tip(); };
-        PointerExited += (_, _) => { _over = false; Visual(); };
-        PointerCanceled += (_, _) => { _over = false; Visual(); };
-        PointerCaptureLost += (_, _) => { _over = false; Visual(); };
+        (_line, _plain, _caption) = (line, plain, line ? 0 : caption);
+        _picture.Background = _brush;
+        _box.Child = _picture; _box.Style = Blank;
+        _box.CornerRadius = new(line ? 3 : 6);
+        _box.Margin = line ? new(2, 4, 6, 4) : Above(0);
+        _all.Children.Add(_box);
+        if (line)
+        {
+            SetColumns(_all, 1000);
+            Grid.SetColumn(_box, 1);
+            _name = new() { FontSize = 13, Margin = new(4, 0, 30, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            Grid.SetColumn(_name, 2);
+            _more = [new(), new(), new()];
+            for (var i = 0; i < 3; i++)
+            {
+                _more[i].Style = App.Look("Label"); _more[i].VerticalAlignment = VerticalAlignment.Center; _more[i].TextTrimming = TextTrimming.CharacterEllipsis;
+                Grid.SetColumn(_more[i], 3 + i); _all.Children.Add(_more[i]);
+            }
+            _more[2].HorizontalAlignment = HorizontalAlignment.Right; _more[2].Margin = new(0, 0, 12, 0);
+        }
+        else if (caption > 0) _name = new()
+        {
+            FontSize = 12, Margin = new(4, 0, 4, 0), Height = caption, Padding = new(0, 6, 0, 0), VerticalAlignment = VerticalAlignment.Bottom,
+            TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        if (_name != null) _all.Children.Add(_name);
+        Root.Content = _all;
+        ToolTipService.SetToolTip(Root, _tip);
     }
 
     static SolidColorBrush White(byte alpha) => new(Windows.UI.Color.FromArgb(alpha, 255, 255, 255));
+    static readonly Style Blank = App.Look("Blank"), Tile = App.Look("Tile"), Chosen = App.Look("SelectedFrame"), Focused = App.Look("CurrentFrame"),
+        LineHover = App.Look("LineHover"), LineSelected = App.Look("LineSelected");
+
+    /// <summary>The margin of what is on the picture of a tile, above the name.</summary>
+    Thickness Above(double m) => new(m, m, m, m + _caption);
+
+    T Add<T>(T e, int column = 0, int span = 1) where T : FrameworkElement
+    {
+        if (_line) { Grid.SetColumn(e, column); Grid.SetColumnSpan(e, span); }
+        _all.Children.Add(e);
+        return e;
+    }
+
+    static void See(UIElement? e, bool on) { if (e != null) e.Opacity = on ? 1 : 0; }
 
     /// <summary>The columns of the list: the check box, the picture, the name, the date, the type and the size. In a narrow window some go away, the name stays.</summary>
     public static void SetColumns(Grid g, double width)
@@ -75,149 +104,232 @@ public sealed partial class MediaCell : UserControl
         }
     }
 
-    /// <summary>A tile and a line have the same parts in different places.</summary>
-    void Shape(bool line)
+    // ---- place ----
+
+    public void Place(Rect r)
     {
-        if (_line == line) return;
-        _line = line;
-        if (line) SetColumns(_root, ActualWidth); else _root.ColumnDefinitions.Clear();
-        _box.CornerRadius = new(line ? 3 : 6); _box.Margin = line ? new(2, 4, 6, 4) : new(0);
-        _frame.CornerRadius = _hover.CornerRadius = new(line ? 4 : 6);
-        _frame.Margin = _hover.Margin = line ? new(0, 1, 0, 1) : new(0);
-        Canvas.SetZIndex(_frame, line ? -1 : 0); Canvas.SetZIndex(_hover, line ? -1 : 0);
-        if (line) { _hover.ClearValue(Border.BackgroundProperty); _hover.Style = LineHover; _heart.ClearValue(IconElement.ForegroundProperty); }
-        else { _hover.Background = White(28); _heart.Foreground = White(255); }
-        _check.Margin = new(line ? 6 : 8);
-        _check.HorizontalAlignment = line ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-        _check.VerticalAlignment = line ? VerticalAlignment.Center : VerticalAlignment.Top;
-        _heart.HorizontalAlignment = line ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        _heart.VerticalAlignment = line ? VerticalAlignment.Center : VerticalAlignment.Bottom;
-        _heart.FontSize = line ? 12 : 14;
-        Grid.SetRow(_name, line ? 0 : 1);
-        _name.FontSize = line ? 13 : 12; _name.Margin = line ? new(4, 0, 30, 0) : new(4, 0, 4, 0);
-        _name.TextAlignment = line ? TextAlignment.Left : TextAlignment.Center;
-        _name.HorizontalAlignment = line ? HorizontalAlignment.Left : HorizontalAlignment.Center;
-        if (line && _more == null)
+        _resting = false;
+        if (r.X != _at.X) Canvas.SetLeft(Root, r.X);
+        if (r.Y != _at.Y) Canvas.SetTop(Root, r.Y);
+        if (r.Height != _at.Height) Root.Height = r.Height;
+        if (r.Width != _at.Width)
         {
-            _more = [new(), new(), new()];
-            for (var i = 0; i < 3; i++)
-            {
-                _more[i].Style = App.Look("Label"); _more[i].VerticalAlignment = VerticalAlignment.Center; _more[i].TextTrimming = TextTrimming.CharacterEllipsis;
-                Grid.SetColumn(_more[i], 3 + i); _root.Children.Add(_more[i]);
-            }
-            _more[2].HorizontalAlignment = HorizontalAlignment.Right; _more[2].Margin = new(0, 0, 12, 0);
+            Root.Width = r.Width;
+            if (_line) SetColumns(_all, r.Width);
         }
-        foreach (var t in _more ?? []) t.Visibility = line ? Visibility.Visible : Visibility.Collapsed;
+        _at = r;
+        if (Item?.IsFolder == true) FolderSize();
+    }
+
+    /// <summary>Not needed now, until the next use.</summary>
+    public void Rest()
+    {
+        if (_resting) return;
+        Clear();
+        _brush.ImageSource = null;
+        AutomationProperties.SetName(Root, "");
+        Place(new(_at.X, -5000, _at.Width, _at.Height));
+        _resting = true;
+    }
+
+    /// <summary>A grey tile without a file.</summary>
+    public void Clear()
+    {
+        Cancel();
+        if (Item == null) return;
+        Item = null; Over = false;
+        if (_shown) { _shown = false; _picture.Opacity = 0; }
+        See(_icon, false); See(_heart, false); See(_badge, false);
+        if (_name != null) _name.Text = "";
+        foreach (var t in _more) t.Text = "";
+        Mark(false, false); Visual();
+    }
+
+    public void Cancel() { _cts?.Cancel(); _cts = null; _asked = false; }
+
+    // ---- file ----
+
+    /// <param name="pixels">Size of the tile on the screen.</param>
+    public void Bind(MediaItem m, bool selected, bool current, double pixels)
+    {
+        if (Item != m)
+        {
+            Clear();
+            Item = m;
+            AutomationProperties.SetName(Root, m.Name);
+            if (_name != null) _name.Text = m.Name;
+            _box.Style = m.IsFolder ? null : Blank;
+            if (m.IsFolder) { Icon("\uE8D5"); FolderSize(); }
+        }
+        Sharpen(pixels);
+        if (!_shown && _cts == null) _asked = false;   // it may work now
+        Mark(selected, current);
+        Badges();
+        Details();
+    }
+
+    /// <summary>A larger tile may need a sharper picture.</summary>
+    public void Sharpen(double pixels)
+    {
+        var size = ThumbService.For(pixels);
+        if (size > _size) Cancel();
+        _size = size;
     }
 
     /// <summary>The date the photo was taken may become known later than the rest.</summary>
     public void Details()
     {
         if (!_line || Item is not { } m) return;
-        _more![0].Text = m.IsFolder || m.Read || m.Offline ? m.Date.ToString("dd.MM.yyyy HH:mm") : "";
+        _more[0].Text = m.IsFolder || m.Read || m.Offline ? m.Date.ToString("dd.MM.yyyy HH:mm") : "";
         _more[1].Text = m.IsFolder ? Tr("Folder") : Path.GetExtension(m.Path).TrimStart('.').ToUpperInvariant();
         _more[2].Text = m.IsFolder ? "" : ViewerView.SizeText(m.Size);
     }
 
-    /// <summary>Only when the mouse comes: while scrolling this would be half of the work for a tile.</summary>
-    void Tip()
+    void Icon(string glyph)
     {
-        if (Item is not { } m) return;
-        _tip.Content = m.Name;
-        _tip.Visibility = _name.Visibility == Visibility.Visible && m.Name.Length < (_line ? 40 : 22) ? Visibility.Collapsed : Visibility.Visible;
+        _icon ??= Add(new FontIcon { IsHitTestVisible = false, Margin = Above(0) }, 1);
+        _icon.Glyph = glyph;
+        if (Item?.IsFolder == true) { _icon.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 248, 202, 78)); _icon.Opacity = 1; }
+        else { _icon.ClearValue(IconElement.ForegroundProperty); _icon.Opacity = 0.4; _icon.FontSize = _line ? 18 : 28; }
     }
 
-    static double FolderIcon(double w) => Math.Clamp(w * 0.55, 28, 160);
-    static readonly Style Tile = App.Look("Tile"), Chosen = App.Look("SelectedFrame"), Focused = App.Look("CurrentFrame"),
-        LineHover = App.Look("LineHover"), LineSelected = App.Look("LineSelected");
-
-    /// <param name="pixels">Size of the tile on the screen.</param>
-    /// <param name="line">A line of the list, not a tile.</param>
-    public void Bind(MediaItem m, double caption, bool line, bool selected, bool current, double pixels)
-    {
-        Unbind();
-        Shape(line);
-        if (line) caption = 0;
-        Item = m; _large = ThumbService.NeedsLarge(pixels);
-        _captionRow.Height = new(caption);
-        var named = line || caption > 0;
-        _name.Text = named ? m.Name : "";
-        _name.Visibility = named ? Visibility.Visible : Visibility.Collapsed;
-        AutomationProperties.SetName(this, m.Name);
-        _icon.Glyph = m.IsFolder ? "\uE8D5" : m.IsVideo ? "\uE714" : "\uEB9F";
-
-        _icon.FontSize = line ? 18 : m.IsFolder ? FolderIcon(_box.ActualWidth) : 28;
-        if (m.IsFolder) { _icon.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 248, 202, 78)); _icon.Opacity = 1; }
-        else { _icon.ClearValue(IconElement.ForegroundProperty); _icon.Opacity = 0.4; }
-        Mark(selected, current);
-        Badges();
-        Details();
-        if (m.IsFolder) return;
-        if (ThumbService.Peek(m, _large) is { } img) { Show(img); Badges(); } // now the duration is known
-        else
-        {
-            if (_large && ThumbService.Peek(m) is { } small) { Show(small); Badges(); }   // until the sharp one is ready
-            _ = LoadAsync(m);
-        }
-    }
-
-    /// <summary>The tiles have become larger: a sharper picture may be needed.</summary>
-    public void Sharpen(double pixels)
-    {
-        if (_large || Item is not { IsFolder: false } m || !ThumbService.NeedsLarge(pixels)) return;
-        _large = true;
-        _cts?.Cancel();
-        _ = LoadAsync(m);
-    }
-
-    void Show(BitmapImage img) { _img.Source = img; _icon.Visibility = Visibility.Collapsed; }
+    void FolderSize() { if (_icon != null) _icon.FontSize = _line ? 18 : Math.Clamp(_at.Width * 0.55, 28, 160); }
 
     void Badges()
     {
-        _heart.Visibility = Item != null && Settings.Current.Favorites.Contains(Item.Path) ? Visibility.Visible : Visibility.Collapsed;
-        _badge.Visibility = Item?.IsVideo == true && !_line ? Visibility.Visible : Visibility.Collapsed;
-        if (Item?.IsVideo == true)
+        if (Item is not { } m) return;
+        var liked = Settings.Current.Favorites.Contains(m.Path);
+        if (liked && _heart == null)
         {
-            var t = TimeSpan.FromSeconds(Item.Duration);
-            _badgeText.Text = Item.Duration <= 0 ? Tr("Video") : t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t:mm\\:ss}" : $"{t.Minutes}:{t:ss}";
+            _heart = Add(new FontIcon { Glyph = "\uEB52", FontSize = _line ? 12 : 14, IsHitTestVisible = false }, 2);
+            (_heart.HorizontalAlignment, _heart.VerticalAlignment) = _line ? (HorizontalAlignment.Right, VerticalAlignment.Center) : (HorizontalAlignment.Left, VerticalAlignment.Bottom);
+            _heart.Margin = Above(8);
+            if (!_line) _heart.Foreground = White(255);
         }
+        See(_heart, liked);
+        if (_line || !m.IsVideo) return;
+        _badge ??= Add(new Border
+        {
+            CornerRadius = new(4), Padding = new(6, 1, 6, 2), Margin = Above(6), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            IsHitTestVisible = false, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(160, 0, 0, 0)), Child = new TextBlock { FontSize = 11, Foreground = White(255) }
+        });
+        var t = TimeSpan.FromSeconds(m.Duration);
+        ((TextBlock)_badge.Child).Text = m.Duration <= 0 ? Tr("Video") : t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t:mm\\:ss}" : $"{t.Minutes}:{t:ss}";
+        See(_badge, true);
     }
 
-    async Task LoadAsync(MediaItem m)
+    // ---- picture ----
+
+    /// <param name="ahead">Not in sight yet.</param>
+    /// <param name="load">Otherwise only what is in the memory.</param>
+    /// <returns>It is there or on its way.</returns>
+    public bool Picture(bool ahead, bool load)
+    {
+        if (Item is not { IsFolder: false } m) return true;
+        if (_asked)
+        {
+            if (_cts != null && _ahead != ahead) ThumbService.Move(_cts.Token, _ahead = ahead);
+            return true;
+        }
+        if (ThumbService.Peek(m, _size) is { } img) { Show(img); _asked = true; Badges(); return true; }   // now the duration is known
+        // Until the sharp one is ready
+        if (!_shown && ThumbService.Near(m) is { } other) Show(other);
+        if (!load) return false;
+        _asked = true; _ahead = ahead;
+        _ = LoadAsync(m, ahead);
+        return true;
+    }
+
+    async Task LoadAsync(MediaItem m, bool ahead)
     {
         var cts = _cts = new CancellationTokenSource();
         try
         {
-            var img = await ThumbService.GetAsync(m, cts.Token, _large);
+            var img = await ThumbService.GetAsync(m, cts.Token, _size, ahead);
             if (cts.IsCancellationRequested || Item != m) return;
-            if (img != null) Show(img); else if (!m.IsVideo) _icon.Glyph = "\uE7BA";
+            _cts = null;
+            if (img != null) Show(img); else if (!_shown) Icon(m.IsVideo ? "\uE714" : "\uE7BA");
             Badges();
         }
-        catch (OperationCanceledException) { }
         catch (Exception e) { Paths.LogError("cell", e); }
     }
 
-    public void Unbind()
+    void Show(BitmapImage img)
     {
-        _cts?.Cancel(); _cts = null;
-        _img.Source = null; _icon.Visibility = Visibility.Visible;
-        Item = null; _over = false;
+        _brush.ImageSource = img;
+        if (_shown) return;
+        _shown = true;
+        _picture.Opacity = 1;
+        See(_icon, false);
     }
+
+    // ---- marks ----
 
     public void Mark(bool selected, bool current)
     {
-        _selected = selected;
-        _check.IsChecked = selected;
-        _frame.BorderThickness = new(selected ? _line ? 0 : 3 : current ? _line ? 1 : 2 : 0);
-        _frame.Style = !selected ? Focused : _line ? LineSelected : Chosen;
-        _frame.Opacity = selected && _line ? 0.22 : 1;
-        Visual();
+        if (_selected == selected && _current == current) return;
+        (_selected, _current) = (selected, current);
+        if (selected || current)
+        {
+            _frame ??= Under(new Border { CornerRadius = new(_line ? 4 : 6), IsHitTestVisible = false });
+            _frame.BorderThickness = new(selected ? _line ? 0 : 3 : _line ? 1 : 2);
+            _frame.Style = !selected ? Focused : _line ? LineSelected : Chosen;
+            _frame.Opacity = selected && _line ? 0.22 : 1;
+        }
+        else See(_frame, false);
+        if (_check != null) Check();
     }
 
-    void Visual()
+    /// <summary>In a line it is behind the text.</summary>
+    Border Under(Border b)
     {
-        _box.Style = Item?.IsFolder == true && !_over ? null : Tile;
-        _hover.Opacity = _over ? 1 : 0;
-        _check.Visibility = Item != null && !Plain && (_over || _selected) ? Visibility.Visible : Visibility.Collapsed;
+        b.Margin = _line ? new(0, 1, 0, 1) : Above(0);
+        if (_line) Canvas.SetZIndex(b, -1);
+        return Add(b, 0, 6);
+    }
+
+    /// <summary>The box for selecting is still to be made. It takes longer than the whole tile.</summary>
+    public bool Late => _over != Over || _selected && _check == null && !_plain && Item != null;
+
+    /// <summary>Shows the mouse and the box for selecting.</summary>
+    public void Visual()
+    {
+        if (_over != Over)
+        {
+            _over = Over;
+            if (_over)
+            {
+                _hover ??= Under(_line ? new Border { CornerRadius = new(4), IsHitTestVisible = false, Style = LineHover } : new Border { CornerRadius = new(6), IsHitTestVisible = false, Background = White(28) });
+                Tip();
+            }
+            See(_hover, _over);
+            if (Item?.IsFolder == true) _box.Style = _over ? Tile : null;
+        }
+        if (_check != null || !_plain && Item != null && (_over || _selected)) Check();
+    }
+
+    void Check()
+    {
+        if (_check == null)
+        {
+            _check = Add(new CheckBox
+            {
+                MinWidth = 0, Width = 20, Height = 20, MinHeight = 0, Padding = new(0), Margin = new(_line ? 6 : 8), IsTabStop = false, AllowFocusOnInteraction = false,
+                HorizontalAlignment = _line ? HorizontalAlignment.Left : HorizontalAlignment.Right, VerticalAlignment = _line ? VerticalAlignment.Center : VerticalAlignment.Top
+            });
+            _check.Click += (_, _) => Checked?.Invoke(this, _check.IsChecked == true);
+            // A tap on the box must not also open the photo.
+            _check.Tapped += (_, e) => e.Handled = true;
+            _check.DoubleTapped += (_, e) => e.Handled = true;
+        }
+        _check.IsChecked = _selected;
+        _check.Visibility = Item != null && (_over || _selected) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void Tip()
+    {
+        if (Item is not { } m) return;
+        _tip.Content = m.Name;
+        _tip.Visibility = _name != null && m.Name.Length < (_line ? 40 : 22) ? Visibility.Collapsed : Visibility.Visible;
     }
 }
