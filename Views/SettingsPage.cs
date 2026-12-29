@@ -58,6 +58,7 @@ sealed partial class SettingsPage : UserControl
         Switch(Tr("Play videos automatically"), null, S.AutoplayVideo, on => S.AutoplayVideo = on);
         Switch(Tr("Decode videos on the graphics card"), Tr("Faster and saves power. If Safelight crashes during a video, it switches this off itself at the next start"), S.VideoOnCard, on => S.VideoOnCard = on);
         Switch(Tr("Ask before deleting"), Tr("Files go to the Recycle Bin. Where there is none, Safelight always asks first"), S.ConfirmDelete, on => S.ConfirmDelete = on);
+        Switch(Tr("Own folder instead of the Recycle Bin"), Tr("Deleted files are moved to the folder “{0}” in the root of the same drive, with the same subfolders. There you can look at them like any others. To restore everything, move the contents of that folder back to the root. It never empties itself: the space is free only after you delete the files there", Trash.Name), S.OwnTrash, on => S.OwnTrash = on);
 
         Head("Windows");
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };

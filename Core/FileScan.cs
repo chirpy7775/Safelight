@@ -75,7 +75,7 @@ public static class FileScan
         {
             ShouldIncludePredicate = (ref FileSystemEntry f) => !f.IsDirectory && Formats.IsMedia(f.FileName.ToString()),
             // Junctions would list the same photos twice or loop forever.
-            ShouldRecursePredicate = (ref FileSystemEntry f) => Followed(f.Attributes)
+            ShouldRecursePredicate = (ref FileSystemEntry f) => Followed(f.Attributes) && !(f.FileName.Equals(Trash.Name, StringComparison.OrdinalIgnoreCase) && Trash.Is(f.ToFullPath()))
         };
         foreach (var m in e)
         {

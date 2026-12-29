@@ -211,7 +211,7 @@ public sealed class Library : IDisposable
         return false;
     }
 
-    /// <summary>Not in a hidden folder and not behind a link, the same as in a full scan.</summary>
+    /// <summary>Not in a hidden folder, not behind a link and not deleted, the same as in a full scan.</summary>
     static bool Visible(string path, string root, Dictionary<string, bool> seen)
     {
         for (var p = path; p != null && p.TrimEnd('\\').Length >= root.Length; p = Path.GetDirectoryName(p))
@@ -220,7 +220,7 @@ public sealed class Library : IDisposable
             {
                 try
                 {
-                    ok = FileScan.Listed(File.GetAttributes(p));
+                    ok = FileScan.Listed(File.GetAttributes(p)) && !Trash.Is(p);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ok = false; }
                 seen[p] = ok;

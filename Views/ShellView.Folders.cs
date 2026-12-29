@@ -112,6 +112,8 @@ public sealed partial class ShellView
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { return null; }
     }
 
+    public void Trashed(string trash) => Tree.Trashed(trash);
+
     /// <summary>A drive has been connected or removed.</summary>
     public async void DriveChanged(string path, bool there)
     {

@@ -123,10 +123,13 @@ public sealed partial class ShellView
     async Task Delete(IReadOnlyList<MediaItem> items, List<string> paths)
     {
         var question = items.Count == 1 ? Tr("Delete “{0}”?", items[0].Name) : Tr("Delete selected items ({0})?", items.Count);
-        if (S.ConfirmDelete && !await _win.Confirm(question, Tr("The files will be moved to the Recycle Bin."), Tr("Delete")))
+        var what = Trash.Instead(paths[0]) is { } trash ? Tr("The files will be moved to “{0}”.", trash) : Tr("The files will be moved to the Recycle Bin.");
+        if (S.ConfirmDelete && !await _win.Confirm(question, what, Tr("Delete")))
             return;
-        await _win.DeleteFiles(paths);
+        var left = await _win.DeleteFiles(paths);
         OnFilesGone([.. paths.Where(p => !Exists(p))]);
+        if (left.Count > 0)
+            Say(Tr("Could not be moved to “{0}” and is still in its place: {1}", Trash.Name, left.Count == 1 ? Path.GetFileName(left[0]) : left.Count), InfoBarSeverity.Error);
         ActiveGrid.FocusGrid();
     }
 

@@ -50,7 +50,8 @@ public sealed partial class ViewerView
     {
         if (Current is not { } m)
             return;
-        if (Settings.Current.ConfirmDelete && !await _win.Confirm(Tr("Delete this file?"), Tr("“{0}” will be moved to the Recycle Bin.", m.Name), Tr("Delete")))
+        var what = Trash.Instead(m.Path) is { } trash ? Tr("“{0}” will be moved to “{1}”.", m.Name, trash) : Tr("“{0}” will be moved to the Recycle Bin.", m.Name);
+        if (Settings.Current.ConfirmDelete && !await _win.Confirm(Tr("Delete this file?"), what, Tr("Delete")))
         {
             Focus(FocusState.Programmatic);
             return;

@@ -234,13 +234,13 @@ function Twice($h, [double]$X = 0.5, [double]$Y = 0.5, [int]$Times = 2, [int]$Sh
     [void][Win]::SetCursorPos($r.L + ($r.R - $r.L) * $X, $r.T + ($r.B - $r.T) * $Y); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 300
     foreach ($n in 1..$Times) { [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40; [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); [Win]::mouse_event(1, $Shake, $Shake, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 60 }
 }
-function TwiceOn($h, [string]$Name, [int]$Shake = 0) {
+function TwiceOn($h, [string]$Name, [int]$Shake = 0, [int]$Times = 2) {
     # The tile, not the line of the same name in the tree on the left
     $c = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $Name)
     $e = Wait { [Windows.Automation.AutomationElement]::FromHandle($h).FindAll('Descendants', $c) | ForEach-Object { $_.Current.BoundingRectangle } | Where-Object Width -gt 0 | Sort-Object X | Select-Object -Last 1 }
     Check $e "no $Name"
     $r = [Win]::Rect($h)
-    Twice $h (($e.X + $e.Width / 2 - $r.L) / ($r.R - $r.L)) (($e.Y + $e.Height / 2 - $r.T) / ($r.B - $r.T)) 2 $Shake
+    Twice $h (($e.X + $e.Width / 2 - $r.L) / ($r.R - $r.L)) (($e.Y + $e.Height / 2 - $r.T) / ($r.B - $r.T)) $Times $Shake
 }
 # One click shows the picture one to one at the place under the mouse, and there it can be moved. Another click shows the whole one again
 Test 'click' {
@@ -720,6 +720,70 @@ Test 'subfolders in the divided sidebar' {
     Check ([Win]::Title($h) -eq '05 Orange.jpg') 'the file has changed'
     Quit
     Remove-Item $dir -Recurse -Force
+}
+# Deleted files go to a folder in the root of the same drive and have the same way there
+Test 'own trash' {
+    $z = [char[]]'ZYXWVUTS' | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1
+    $dir = "$work\own trash"
+    New-Item -ItemType Directory "$dir\DOC\Camera\inner" | Out-Null
+    foreach ($n in '01 Red', '02 Blue', '03 Yellow', '04 Purple') { Copy-Item "$pics\$n.jpg" "$dir\DOC\Camera" }
+    Copy-Item "$pics\05 Orange.jpg" "$dir\DOC\Camera\inner"
+    subst "${z}:" $dir
+    try {
+        $there = "${z}:\DOC\Camera"; $trash = "${z}:\Safelight Trash\DOC\Camera"
+        Given @{ StartPage = 'Folders'; LastFolder = $there; OwnTrash = $true }
+        Start-Process $exe
+        $h = Titled 'Safelight'; Check $h 'no window'
+        Check (Find $h '01 Red.jpg') 'no tile'
+        Start-Sleep 1
+        # A file
+        Keys $h '{HOME}'; Keys $h '{RIGHT}'; Keys $h '{DEL}'
+        Check (Find $h ('The files will be moved to ' + [char]0x201C + "${z}:\Safelight Trash" + [char]0x201D + '.')) 'it is not said where the file goes'
+        [void](Shot $h 'own trash question')
+        Keys $h '{ENTER}'
+        Check (Wait { (Test-Path "$trash\01 Red.jpg") -and -not (Test-Path "$there\01 Red.jpg") }) 'the file is not moved'
+        Check (Gone $h '01 Red.jpg') 'the tile is still there'
+        # The one in the viewer
+        Start-Sleep 1
+        Keys $h '{HOME}'; Keys $h '{RIGHT}'; Keys $h '{ENTER}'
+        Check (Titled '02 Blue.jpg') 'the file does not open'
+        Check (Looks $h 'Blue') 'the picture is not on the screen'
+        Keys $h '{DEL}'; Check (Find $h 'Delete this file?') 'no question'; Start-Sleep 1
+        Keys $h '{ENTER}'
+        Check (Titled '03 Yellow.jpg') 'the next picture did not come'
+        Check (Wait { (Test-Path "$trash\02 Blue.jpg") -and -not (Test-Path "$there\02 Blue.jpg") }) 'the file is not moved out of the viewer'
+        Keys $h '{ESC}'
+        Check (Titled 'Safelight') 'the viewer does not close'
+        # A whole folder
+        Start-Sleep 1
+        Keys $h '{HOME}'; Keys $h '{DEL}'
+        Check (Find $h ('Delete ' + [char]0x201C + 'inner' + [char]0x201D + '?')) 'no question about the folder'; Start-Sleep 1
+        Keys $h '{ENTER}'
+        Check (Wait { (Test-Path "$trash\inner\05 Orange.jpg") -and -not (Test-Path "$there\inner") }) 'the folder is not moved'
+        # It is an ordinary folder, but not one of the subfolders of the drive
+        Start-Sleep 1
+        Keys $h '{BACKSPACE}'; Check (Find $h 'Camera') 'not one level up'; Start-Sleep 1
+        Keys $h '{BACKSPACE}'
+        Check (Wait { @([Windows.Automation.AutomationElement]::FromHandle($h).FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Safelight Trash')))).Count -ge 2 }) 'the folder is not in the tree and among the tiles'
+        Start-Sleep 1
+        [void](Shot $h 'own trash')
+        Subfolders $h
+        Check (Find $h '2 photos') 'deleted files are shown with the subfolders'
+        Subfolders $h; Start-Sleep 2
+        TwiceOn $h 'Safelight Trash'
+        Check (Find $h 'DOC') 'the folder does not open'
+        Subfolders $h
+        Check (Find $h '3 photos') 'the deleted files are not shown in their own folder'
+        # Out of it only the Recycle Bin remains
+        Start-Sleep 1
+        TwiceOn $h '01 Red.jpg' 0 1
+        Keys $h '{DEL}'
+        Check (Find $h 'The files will be moved to the Recycle Bin.') 'from the folder a file does not go to the Recycle Bin'
+        Keys $h '{ESC}'
+        Check ((Get-ChildItem "${z}:\Safelight Trash" -Recurse -File).Count -eq 3) 'a file is gone'
+        Quit
+    }
+    finally { subst "${z}:" /D }
 }
 Test 'only folders' {
     Nested

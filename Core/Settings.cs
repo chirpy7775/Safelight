@@ -28,6 +28,8 @@ public sealed class Settings
     /// <summary>The graphics card decodes the videos. Goes off by itself after a crash, see VideoCrash.</summary>
     public bool VideoOnCard { get; set; } = true;
     public bool ConfirmDelete { get; set; } = true;
+    /// <summary>Deleted files go to a folder on the same drive instead of the Recycle Bin, see <see cref="Trash"/>.</summary>
+    public bool OwnTrash { get; set; }
     public bool Mosaic { get; set; }
     public double Volume { get; set; } = 80;
     public bool Muted { get; set; }

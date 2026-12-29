@@ -282,8 +282,21 @@ public sealed partial class MainWindow : Window
 
     // ---- dialogs ----
 
-    /// <summary>To the Recycle Bin; where there is none, asks before deleting for good.</summary>
-    public async Task DeleteFiles(IReadOnlyList<string> paths)
+    /// <summary>To the Recycle Bin; where there is none, asks before deleting for good. Or to the folder that the user wants instead.</summary>
+    /// <returns>What could not be moved to that folder.</returns>
+    public async Task<List<string>> DeleteFiles(IReadOnlyList<string> paths)
+    {
+        var own = paths.ToLookup(p => Trash.Instead(p));
+        var left = await Task.Run(() => Trash.Move(own.Where(g => g.Key != null).SelectMany(g => g)));
+        foreach (var g in own)
+            if (g.Key != null && g.Except(left).Any())
+                _shell?.Trashed(g.Key);
+        if (own[null].Any())
+            await Recycle([.. own[null]]);
+        return left;
+    }
+
+    async Task Recycle(IReadOnlyList<string> paths)
     {
         var stuck = await Shell.Recycle(Hwnd, paths);
         if (stuck.Count == 0)

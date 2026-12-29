@@ -20,6 +20,8 @@ It covers three ways of looking at pictures in one app:
 
 Many files can be renamed at once after a template, for example by the date the photos were taken: `$Y$M$D_$H$N$S` gives `20250920_193800.jpg`. Files without such a date inside keep their names. The new names are shown before anything happens, nothing is ever overwritten, and the old names can be brought back with one click.
 
+Deleted files go to the Recycle Bin, or, if you switch it on in Settings, to the folder `Safelight Trash` in the root of the same drive. The folders inside it are the same as on the drive, so you can look through what you have deleted, and moving its contents back to the root restores everything. Files are only moved there, never copied or overwritten: a second file with the same name gets a number. The folder is not emptied automatically.
+
 There is no editor: the only change Safelight makes to the picture itself is lossless rotation of JPEG files.
 
 ## Formats
@@ -102,7 +104,7 @@ GitHub then publishes the archive that it has already built from this commit, wi
 | B | Show or hide the sidebar with the folders |
 | I | File info |
 | F5 | Slideshow |
-| Del | Delete to the Recycle Bin |
+| Del | Delete to the Recycle Bin or to `Safelight Trash` |
 | Shift+F2 | Batch rename, also on the pages with folders and the gallery |
 | Space | Play or pause a video; next file for photos |
 | Ctrl+← / Ctrl+→ | Seek 5 seconds in a video |
@@ -133,6 +135,7 @@ GitHub then publishes the archive that it has already built from this commit, wi
 | `Core/MetaReader.cs`, `BatchRename.cs`, `JpegRotate.cs` | Dates and details of a file, new names, rotation without loss |
 | `Core/Mpv*.cs` | Binding to libmpv |
 | `Core/Shell.cs`, `RecycleBin.cs`, `Thumbnails.cs` | What Windows does: clipboard, deleting, file associations, previews in Explorer |
+| `Core/Trash.cs` | The folder for deleted files that can be used instead of the Recycle Bin |
 | `Core/Loc.cs` | Translations. The English text in the code is the key |
 | `thumbnails/` | Thumbnail and icon handlers for Explorer, in C |
 | `Assets/` | The icon and `icon.py`, the script that draws it (Python with Pillow, Firefox) |

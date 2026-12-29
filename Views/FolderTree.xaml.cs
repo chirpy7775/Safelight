@@ -86,6 +86,18 @@ public sealed partial class FolderTree : UserControl
         return there && Place.Drive(new(path)) is var p ? Add(p, p.Order, true) : Task.CompletedTask;
     }
 
+    /// <summary>Something has been moved to this folder, which may be new: its line is made again.</summary>
+    public void Trashed(string trash)
+    {
+        if (RootOf(Path.GetPathRoot(trash)!) is not { HasUnrealizedChildren: false } drive)
+            return;
+        var lines = drive.Children;
+        if (lines.FirstOrDefault(n => Place.Same(((FolderNode)n.Content).Path, trash)) is { } old)
+            lines.Remove(old);
+        var at = lines.Count(n => NaturalComparer.Instance.Compare(((FolderNode)n.Content).Name, Trash.Name) < 0);
+        lines.Insert(at, new TreeViewNode { Content = new FolderNode(trash, Trash.Name, "\uE8B7"), HasUnrealizedChildren = true });
+    }
+
     /// <summary>What Windows has not told, such as a drive that has been unlocked.</summary>
     public Task CheckDrives()
     {
