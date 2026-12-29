@@ -57,6 +57,12 @@ public static class ThumbService
             try
             {
                 var thumb = Cache.GetThumb(job.Key);
+                if (thumb == null && job.Ahead)
+                {
+                    // The file is not read for what nobody may ever look at
+                    Answer(job, null);
+                    continue;
+                }
                 if (thumb == null && !job.Item.Offline)
                 {
                     if (job.Item.IsVideo && queue == Images)
@@ -136,7 +142,7 @@ public static class ThumbService
     public static BitmapImage? Near(MediaItem m) => Peek(m) ?? Peek(m, ThumbSize.Small) ?? Peek(m, ThumbSize.Large);
 
     /// <summary>Call on the UI thread. Null when the file cannot be decoded. When it is cancelled, the answer may never come.</summary>
-    /// <param name="ahead">Not in sight yet: after everything else.</param>
+    /// <param name="ahead">Not in sight yet: only if it has been made before, otherwise null.</param>
     public static async Task<BitmapImage?> GetAsync(MediaItem m, CancellationToken ct, ThumbSize size = ThumbSize.Usual, bool ahead = false)
     {
         if (Peek(m, size) is { } hit)
@@ -148,7 +154,7 @@ public static class ThumbService
                 return null;
         Start();
         var answer = new TaskCompletionSource<Thumb?>();   // comes on this thread
-        Images.Push(new ThumbJob(m, key, large, answer, ct) { Ahead = ahead });
+        Images.Push(new(m, key, large, answer, ct, ahead));
         var t = await answer.Task;
         if (t == null)
             return null;
@@ -187,14 +193,6 @@ public static class ThumbService
             _bytes -= Lru.Last!.Value.Bytes;
             Map.Remove(Lru.Last.Value.Key);
         }
-    }
-
-    /// <summary>What was asked for has come into sight, or has gone out of it.</summary>
-    /// <param name="ct">It was asked for with this.</param>
-    public static void Move(CancellationToken ct, bool ahead)
-    {
-        Images.Move(ct, ahead);
-        Videos.Move(ct, ahead);
     }
 
     public static void Reset()

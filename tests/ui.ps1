@@ -927,6 +927,38 @@ Test 'long list' {
         Quit
     }
 }
+Test 'only what is in sight is read' {
+    $dir = "$work\sight"
+    New-Item -ItemType Directory $dir | Out-Null
+    $b = New-Object Drawing.Bitmap 2400, 1600
+    $all = New-Object Drawing.Rectangle 0, 0, 2400, 1600
+    $d = $b.LockBits($all, 'WriteOnly', 'Format24bppRgb'); $noise = New-Object byte[] ($d.Stride * 1600); (New-Object Random 1).NextBytes($noise)
+    [Runtime.InteropServices.Marshal]::Copy($noise, 0, $d.Scan0, $noise.Length); $b.UnlockBits($d)
+    $b.Save("$dir\001.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $b.Dispose()
+    foreach ($n in 2..300) { New-Item -ItemType HardLink -Path ('{0}\{1:000}.jpg' -f $dir, $n) -Target "$dir\001.jpg" | Out-Null }
+    $size = (Get-Item "$dir\001.jpg").Length
+    # The second process does it
+    function Files { [int]((Get-CimInstance Win32_Process -Filter "Name='Safelight.exe'" | Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -like '*--helper*' }).ReadTransferCount / $size) }
+    Given @{ StartPage = 'Folders'; LastFolder = $dir; FolderPreview = $false; FolderTile = 200 }
+    Start-Process $exe
+    $h = Titled 'Safelight'; Check $h 'no window'
+    Check (Find $h '300 photos') 'not all of them are there'
+    $r = [Win]::Rect($h)
+    function Seen { @(foreach ($n in 1..100) { $q = (Find $h ('{0:000}.jpg' -f $n) 0); if ($q -and $q.Current.BoundingRectangle.Y -lt $r.B -and $q.Current.BoundingRectangle.Bottom -gt $r.T) { $n } }).Count }
+    Start-Sleep 6
+    $seen = Seen; $read = Files
+    Write-Host "      $seen in sight, $read read"
+    Check ($seen -gt 5 -and $read -ge $seen -and $read -le $seen + 5) "$seen are in sight, $read have been read"
+    Start-Sleep 3
+    Check ((Files) -eq $read) "it goes on reading: $(Files) after $read"
+    # The next ones come when they are scrolled to
+    $e = (Find $h '001.jpg').Current.BoundingRectangle
+    [void][Win]::SetForegroundWindow($h); [void][Win]::SetCursorPos($e.X + 50, $e.Y + 50); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero)
+    foreach ($n in 1..10) { [Win]::mouse_event(0x800, 0, 0, -120, [IntPtr]::Zero); Start-Sleep -Milliseconds 50 }
+    Check (Wait { (Files) -gt $read + 5 } 5) 'nothing comes after scrolling'
+    Start-Sleep 3
+    [void](Shot $h 'only what is in sight')
+}
 Test 'closing while busy' {
     $dir = "$work\many"
     New-Item -ItemType Directory $dir | Out-Null

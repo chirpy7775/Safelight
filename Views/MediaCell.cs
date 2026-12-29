@@ -200,7 +200,7 @@ sealed class MediaCell
     {
         _cts?.Cancel();
         _cts = null;
-        _asked = false;
+        _asked = _ahead = false;
     }
 
     // ---- file ----
@@ -224,7 +224,7 @@ sealed class MediaCell
         }
         Sharpen(pixels);
         if (!_shown && _cts == null)
-            _asked = false;   // it may work now
+            _asked = _ahead = false;   // it may work now
         Mark(selected, current);
         Badges();
         Details();
@@ -306,19 +306,17 @@ sealed class MediaCell
 
     // ---- picture ----
 
-    /// <param name="ahead">Not in sight yet.</param>
+    /// <param name="ahead">Not in sight yet: only what has been made before.</param>
     /// <param name="load">Otherwise only what is in the memory.</param>
     /// <returns>It is there or on its way.</returns>
     public bool Picture(bool ahead, bool load)
     {
         if (Item is not { IsFolder: false } m)
             return true;
+        if (_ahead != ahead && (_ahead || Loading))
+            Cancel();   // it has come into sight, or has gone out of it
         if (_asked)
-        {
-            if (_cts != null && _ahead != ahead)
-                ThumbService.Move(_cts.Token, _ahead = ahead);
             return true;
-        }
         if (ThumbService.Peek(m, _size) is { } img)
         {
             Show(img);
@@ -347,8 +345,11 @@ sealed class MediaCell
                 return;
             _cts = null;
             if (img != null)
+            {
                 Show(img);
-            else if (!_shown)
+                _ahead = false;
+            }
+            else if (!_shown && !ahead)
                 Icon(m.IsVideo ? "\uE714" : "\uE7BA");
             Badges();
         }
