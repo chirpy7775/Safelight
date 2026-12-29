@@ -52,6 +52,8 @@ public static class Program
     {
         if (args is ["--previews"])
             return Previews();
+        if (args is ["--helper"])
+            return Helper.Run();
         var path = args.FirstOrDefault(a => a.Length > 0);
         if (path != null)
             try

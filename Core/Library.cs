@@ -347,14 +347,7 @@ public sealed class Library : IDisposable
             Parallel.ForEachAsync(fresh.OrderByDescending(m => m.Modified), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (m, _) =>
             {
                 await Reading.Wait(ct);
-                var t = Thread.CurrentThread;
-                t.Priority = ThreadPriority.BelowNormal;   // scrolling comes first
-                try
-                {
-                    MetaReader.Fill(m);
-                }
-                catch (Exception e) { Paths.LogError(m.Path, e); }
-                finally { t.Priority = ThreadPriority.Normal; }
+                await Helper.Fill(m);
                 List<MediaItem>? full = null;
                 var show = false;
                 lock (batch)

@@ -39,29 +39,15 @@ public static class ThumbService
             return;
         _started = true;
         _ui = DispatcherQueue.GetForCurrentThread();
-        for (var i = 0; i < Math.Clamp(Environment.ProcessorCount / 2, 2, 8); i++)
-            Run(() => Work(Images, null), "thumb");
+        for (var i = 0; i < Math.Clamp(Environment.ProcessorCount, 2, 16); i++)
+            Run(Images, "thumb");
         for (var i = 0; i < Math.Clamp(Environment.ProcessorCount / 4, 2, 4); i++)
-            Run(() => Work(Videos, new(NewThumbnailer)), "video thumb");
+            Run(Videos, "video thumb");
     }
 
-    /// <summary>The player library is large: it is loaded only when there is a video.</summary>
-    static VideoThumbnailer? NewThumbnailer()
-    {
-        try
-        {
-            return new();
-        }
-        catch (Exception e)
-        {
-            Paths.LogError("mpv", e);
-            return null;
-        }
-    }
+    static void Run(ThumbQueue queue, string name) => new Thread(() => Work(queue)) { IsBackground = true, Name = name }.Start();
 
-    static void Run(ThreadStart work, string name) => new Thread(work) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = name }.Start();
-
-    static void Work(ThumbQueue queue, Lazy<VideoThumbnailer?>? thumbnailer)
+    static void Work(ThumbQueue queue)
     {
         while (true)
         {
@@ -78,8 +64,7 @@ public static class ThumbService
                         Videos.Push(job);
                         continue;
                     }
-                    var side = job.Large ? LargeSide : Side;
-                    thumb = job.Item.IsVideo ? MakeVideo(job.Item, thumbnailer?.Value, side) : MakeImage(job.Item, side);
+                    thumb = Helper.Make(job.Item, job.Large ? LargeSide : Side);
                     if (thumb != null)
                         Cache.PutThumb(job.Key, thumb);
                 }
@@ -127,34 +112,6 @@ public static class ThumbService
                 return;
         }
         _ui!.TryEnqueue(DispatcherQueuePriority.Low, Take);
-    }
-
-    static readonly Room Memory = new(Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8, 400L << 20, 1500L << 20));
-
-    static Thumb? MakeImage(MediaItem m, int side)
-    {
-        long taken = 0;
-        try
-        {
-            // Fills a square cell sharply without storing more than needed.
-            var image = ImageLoader.Load(m.Path, side * 5 / 2, default, side, n => Memory.Take(taken = n));
-            var thumb = new Thumb(ImageLoader.Encode(image.Pixels, image.Width, image.Height), image.FullWidth, image.FullHeight, 0);
-            Pixels.Done(image.Pixels);
-            return thumb;
-        }
-        finally
-        {
-            if (taken > 0)
-                Memory.Free(taken);
-        }
-    }
-
-    static Thumb? MakeVideo(MediaItem m, VideoThumbnailer? thumbnailer, int side)
-    {
-        if (thumbnailer?.Grab(m.Path, side) is not { } frame)
-            return null;
-        var picture = frame.Picture;
-        return new Thumb(ImageLoader.Encode(picture.Pixels, picture.Width, picture.Height), picture.FullWidth, picture.FullHeight, frame.Duration);
     }
 
     static void Describe(MediaItem m, int width, int height, double duration)

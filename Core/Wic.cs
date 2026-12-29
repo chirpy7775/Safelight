@@ -81,7 +81,7 @@ public static unsafe class Wic
         var k = fit(w, h);
         int tw = Math.Max(1, (int)Math.Round(w * k)), th = Math.Max(1, (int)Math.Round(h * k));
 
-        var px = Scaled(frame, w, h, k < 1 ? 1.6 * k : 1, out var sw, out var sh, ct) ?? Whole(fac, frame, w, h, out sw, out sh);
+        var px = Scaled(frame, w, h, k < 1 ? 1.25 * k : 1, out var sw, out var sh, ct) ?? Whole(fac, frame, w, h, out sw, out sh);
         if (px == null)
             return null;
         ct.ThrowIfCancellationRequested();
@@ -117,8 +117,10 @@ public static unsafe class Wic
             return null;
         try
         {
-            uint cw = (uint)Math.Min(w, Math.Ceiling(w * k)), ch = (uint)Math.Min(h, Math.Ceiling(h * k));
-            if (((delegate* unmanaged<nint, uint*, uint*, int>)V(t)[4])(t, &cw, &ch) < 0 || cw < w * Math.Min(1, k) * 0.99 || cw > w || ch > h)
+            // The smallest that is still large enough. If one only asks for a size in between, the answer may be too small a one
+            var part = k <= 1 / 8.0 ? 8 : k <= 1 / 4.0 ? 4 : k <= 1 / 2.0 ? 2 : 1;
+            uint cw = (uint)((w + part - 1) / part), ch = (uint)((h + part - 1) / part);
+            if (((delegate* unmanaged<nint, uint*, uint*, int>)V(t)[4])(t, &cw, &ch) < 0 || cw < w / part || ch < h / part || cw > w || ch > h)
                 (cw, ch) = ((uint)w, (uint)h);
             var f = Format(Bgra32);
             if (((delegate* unmanaged<nint, Guid*, int>)V(t)[5])(t, &f) < 0)

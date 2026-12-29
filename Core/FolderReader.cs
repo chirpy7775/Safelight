@@ -119,13 +119,8 @@ public static class FolderReader
                 {
                     if (gate != null)
                         await gate.Wait(ct);
-                    if (m.Read)
-                        return;   // somebody else has needed it meanwhile
-                    try
-                    {
-                        MetaReader.Fill(m);
-                    }
-                    catch (Exception e) { Paths.LogError(m.Path, e); }   // the others are not to blame
+                    if (!m.Read)   // somebody else may have needed it meanwhile
+                        await Helper.Fill(m);
                 });
             }
             finally { Cache.PutMeta([.. part.Where(m => m.Read)]); }

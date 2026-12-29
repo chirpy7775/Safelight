@@ -119,10 +119,61 @@ public class PreviewTests(ITestOutputHelper output) : Files
 
         var temp = Path.Combine(App!, @"Data\temp");
         Assert.Empty(Directory.Exists(temp) ? Directory.GetFiles(temp) : []);
+        await AllGone();   // and they leave by themselves
+        Assert.NotNull(Preview(At("a.psd"), 96));
+    }
+
+    static async Task AllGone()
+    {
         for (var i = 0; i < 100 && Helpers().Length > 0; i++)
             await Task.Delay(100);
-        Assert.Empty(Helpers());   // and they leave by themselves
-        Assert.NotNull(Preview(At("a.psd"), 96));
+        Assert.Empty(Helpers());
+    }
+
+    /// <summary>The second process of the window. It comes back when a file has ended it, and nothing that was asked for is lost.</summary>
+    [Fact]
+    public async Task TheHelper()
+    {
+        Assert.SkipWhen(App == null, "The app is not built");
+        using (var i = Quarters(900, 600))
+            i.Write(At("a.jpg"));
+        File.WriteAllBytes(At("broken.jpg"), new byte[5000]);
+        MediaItem Of(string file) => new() { Path = file, Kind = Formats.IsVideo(file) ? MediaKind.Video : MediaKind.Image };
+        await AllGone();   // those for Explorer, from the other tests
+        Helper.Exe = Path.Combine(App!, "Safelight.exe");
+        try
+        {
+            var t = Helper.Make(Of(At("a.jpg")), 288);
+            Assert.Equal((900, 600), (t!.Width, t.Height));
+            using (var small = new MagickImage(t.Data))
+                Assert.Equal((432u, 288u), (small.Width, small.Height));
+            Assert.Null(Helper.Make(Of(At("broken.jpg")), 288));
+            Assert.Throws<FileNotFoundException>(() => Helper.Make(Of(At("nothing.jpg")), 288));
+            Assert.InRange(Helper.Make(Of(Path.Combine(AppContext.BaseDirectory, @"samples\clip.mp4")), 288)!.Duration, 0.1, 100);
+            var m = Of(At("a.jpg"));
+            await Helper.Fill(m);
+            Assert.Equal((true, 900, 600), (m.Read, m.Width, m.Height));
+
+            var id = Assert.Single(Helpers()).Id;
+            var many = Enumerable.Range(0, 200).Select(_ => Task.Run(() => Helper.Make(Of(At("a.jpg")), 288))).ToList();
+            await Task.WhenAny(many);   // in the middle of the work
+            using (var first = Process.GetProcessById(id))
+            {
+                first.Kill();
+                first.WaitForExit(5000);
+            }
+            Assert.All(await Task.WhenAll(many), x => Assert.Equal((900, 600), (x!.Width, x.Height)));
+            Assert.NotEqual(id, Assert.Single(Helpers()).Id);
+        }
+        finally
+        {
+            Helper.Exe = null;
+            foreach (var p in Helpers())
+            {
+                p.Kill();
+                p.WaitForExit(5000);
+            }
+        }
     }
 
     [Fact]
