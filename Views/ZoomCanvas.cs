@@ -93,12 +93,12 @@ public sealed partial class ZoomCanvas : UserControl
         _clicks.Two += () => DoubleClicked?.Invoke();
         _clicks.Three += () => TripleClicked?.Invoke();
         _hold = new(180, Hold);
-        _single = new(280, Click);
+        _another = new(280, _clicks.Stop);
         Unloaded += (_, _) =>
         {
             StopAnimation();
             _hold.Stop();
-            _single.Stop();
+            _another.Stop();
             _clicks.Stop();
         };
     }
@@ -133,7 +133,7 @@ public sealed partial class ZoomCanvas : UserControl
             _height = fullH;
             if (!keepView)
                 _angle = _angleTo = 0;
-            _single.Stop();
+            _before = null;
             // The same place at the same size: two shots can be compared
             if (Held)
                 Magnify(_size);
@@ -167,7 +167,7 @@ public sealed partial class ZoomCanvas : UserControl
         ZoomChanged?.Invoke();
     }
 
-    public void ZoomTo(double zoom, Point? at = null)
+    public void ZoomTo(double zoom, Point? at = null, bool animate = true)
     {
         var z = Math.Clamp(zoom / Raster, MinZoom, MaxZoom);
         var p = at is { } q ? new Vector2((float)(q.X - ActualWidth / 2), (float)(q.Y - ActualHeight / 2)) : default;
@@ -177,7 +177,10 @@ public sealed partial class ZoomCanvas : UserControl
         Clamp();
         if (!Held)
             (_size, _place) = (z * Side, _offsetTo);
-        Animate();
+        if (animate)
+            Animate();
+        else
+            Snap();
         ZoomChanged?.Invoke();
     }
 
@@ -190,30 +193,43 @@ public sealed partial class ZoomCanvas : UserControl
         ZoomTo(to * Raster, at);
     }
 
-    public void ToggleFit(Point? at = null)
+    public void ToggleFit(Point? at = null, bool animate = true)
     {
         if (_fit)
-            ZoomTo(Closer, at);
+            ZoomTo(Closer, at, animate);
         else
-            Fit();
+            Fit(animate);
     }
 
     // ---- a click: closer at this place, then the mouse moves the picture. The next click shows the whole one again ----
 
-    /// <summary>Two and three clicks mean something else: only after a moment it is clear that no other one follows.</summary>
-    readonly Delay _single;
+    /// <summary>A click works at once. For a moment after it another one can still make it a double click, later that is a click of its own.</summary>
+    readonly Delay _another;
+    /// <summary>What was seen before the click. Two and three clicks mean something else, so the second one brings it back.</summary>
+    (bool fit, bool closer, double zoom, Vector2 offset, double size, Vector2 place)? _before;
     bool _closer;       // by a click: the pictures that come next are seen in the same way
     Vector2 _place;     // the offset that was chosen. A small picture may not allow it
     Point? _drag;       // where the mouse was when it moved the zoomed picture last
 
     void Click()
     {
-        _clicks.Stop();   // the next one is the first again
         if (_picture == null)
             return;
+        _before = (_fit, _closer, _zoomTo, _offsetTo, _size, _place);
         var closer = _fit;
-        ToggleFit(_mouse);
+        ToggleFit(_mouse, false);
         _closer = closer;
+        Cursor();
+    }
+
+    void TakeBack()
+    {
+        if (_before is not { } b)
+            return;
+        _before = null;
+        (_fit, _closer, _zoomTo, _offsetTo, _size, _place) = b;
+        Snap();
+        ZoomChanged?.Invoke();
         Cursor();
     }
 
@@ -295,7 +311,7 @@ public sealed partial class ZoomCanvas : UserControl
         var p = e.GetCurrentPoint(this);
         if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse || !p.Properties.IsLeftButtonPressed)
             return;
-        _single.Stop();
+        _another.Stop();
         _mouse = p.Position;
         if (_clicks.Down(p) == 3)
             return;
@@ -312,8 +328,16 @@ public sealed partial class ZoomCanvas : UserControl
         base.OnPointerReleased(e);
         var held = Held;
         LetGo();
-        if (_clicks.Up(e.GetCurrentPoint(this)) == 1 && !held)
-            _single.Start();
+        var click = _clicks.Up(e.GetCurrentPoint(this));
+        if (held)
+            return;
+        if (click == 1)
+        {
+            Click();
+            _another.Start();
+        }
+        else if (click == 2)
+            TakeBack();
     }
 
     protected override void OnPointerCanceled(PointerRoutedEventArgs e)

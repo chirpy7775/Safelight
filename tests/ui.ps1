@@ -260,6 +260,10 @@ Test 'click' {
     function Press([int]$Do) { [Win]::mouse_event($Do, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40 }
     function Whole { (Looks $h 'Yellow') -and (Wait { -not (Find $h '100%' 0) } 3) }
     At 0.12; Press 2; Press 4
+    # At once: no waiting for a second click and no animation
+    $clock = [Diagnostics.Stopwatch]::StartNew(); while (-not (Is-Now $h 'Red') -and $clock.ElapsedMilliseconds -lt 3000) { }
+    Write-Host "      a click zooms after $($clock.ElapsedMilliseconds) ms"
+    Check ($clock.ElapsedMilliseconds -lt 220) 'a click takes too long'
     Check (Find $h '100%' 3) 'a click does not zoom'
     Check (Looks $h 'Red') 'not the place under the mouse'
     Start-Sleep 1
@@ -343,6 +347,10 @@ Test 'double click on folders and videos' {
         }
     }
 }
+function Percent($h) {
+    $text = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text)
+    [Windows.Automation.AutomationElement]::FromHandle($h).FindAll('Descendants', $text) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^\d+%$' } | Select-Object -First 1
+}
 Test 'triple click' {
     Given @{ ShowFilmstrip = $false; AutoplayVideo = $false }
     $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -353,6 +361,7 @@ Test 'triple click' {
         $h = Titled $name; Check $h "no window with $name"
         Start-Sleep 3
         Check (Full $false) "$name is in full screen from the start"
+        $zoom = Percent $h
         foreach ($want in $true, $false) {
             Twice $h 0.5 0.5 3
             Check (Full $want) "${name}: three clicks, and the full screen is not $want"
@@ -360,6 +369,7 @@ Test 'triple click' {
             Check (Full $want) "${name}: the full screen does not stay $want"
             Check ([Win]::Title($h) -eq $name) "three clicks leave $name"
         }
+        Check ((Percent $h) -eq $zoom) "${name}: the zoom was $zoom, after three clicks it is $(Percent $h)"
         Quit
     }
 }
