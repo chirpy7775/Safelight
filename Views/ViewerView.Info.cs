@@ -61,9 +61,13 @@ public sealed partial class ViewerView
             return;
         var more = await Task.Run(() =>
         {
-            if (!m.Read && !m.Offline)
-                MetaReader.Fill(m);
-            return MetaReader.Details(m.Path);
+            try
+            {
+                if (!m.Read && !m.Offline)
+                    MetaReader.Fill(m);
+                return MetaReader.Details(m.Path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
         });
         if (ct.IsCancellationRequested || Current != m)
             return;

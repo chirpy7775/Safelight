@@ -114,7 +114,7 @@ public class SettingsTests : Files
 [Collection("cache")]
 public class CacheTests : Files
 {
-    MediaItem Item(string path) => new() { Path = path, Size = 5, Modified = new(2024, 1, 2, 3, 4, 5), Width = 40, Height = 30, Taken = new(2020, 5, 6) };
+    MediaItem Item(string path) => new() { Path = path, Size = 5, Modified = new(2024, 1, 2, 3, 4, 5), Width = 40, Height = 30, Taken = new(2020, 5, 6), Read = true };
 
     [Fact]
     public void RecordsOfOneFolderOnly()
@@ -489,20 +489,73 @@ public class OtherTests : Files
         Assert.Equal(new(2024, 1, 2), m.Date);
     }
 
-    /// <summary>Of a PNG everything but the pixels is read. The date may come after them.</summary>
-    [Fact]
-    public void DateOfAPng()
+    /// <summary>Everything but the pixels is read. The date may come after them, and the file may be called something else.</summary>
+    [Theory]
+    [InlineData(ImageMagick.MagickFormat.Png, "a.png")]
+    [InlineData(ImageMagick.MagickFormat.WebP, "a.webp")]
+    [InlineData(ImageMagick.MagickFormat.Jpeg, "a.jpg")]
+    [InlineData(ImageMagick.MagickFormat.Png, "a.jpg")]
+    [InlineData(ImageMagick.MagickFormat.Jpeg, "a.png")]
+    public void DateOfAPicture(ImageMagick.MagickFormat format, string name)
     {
-        using (var i = new ImageMagick.MagickImage(ImageMagick.MagickColors.Red, 30, 20) { Format = ImageMagick.MagickFormat.Png })
+        using (var i = new ImageMagick.MagickImage(ImageMagick.MagickColors.Red, 30, 20) { Format = format })
         {
             var exif = new ImageMagick.ExifProfile();
             exif.SetValue(ImageMagick.ExifTag.DateTimeOriginal, "2021:02:03 04:05:06");
             i.SetProfile(exif);
-            i.Write(At("a.png"));
+            File.WriteAllBytes(At(name), i.ToByteArray());
         }
-        var m = MediaItem.FromFile(At("a.png"))!;
+        var m = MediaItem.FromFile(At(name))!;
         MetaReader.Fill(m);
-        Assert.Equal((new DateTime(2021, 2, 3, 4, 5, 6), 30, 20), (m.Taken!.Value, m.Width, m.Height));
+        Assert.Equal((new DateTime(2021, 2, 3, 4, 5, 6), 30, 20), (m.Taken, m.Width, m.Height));
+    }
+
+    /// <summary>What a camera writes into a JPEG is a small TIFF itself.</summary>
+    [Fact]
+    public void DateOfATiff()
+    {
+        var exif = new ImageMagick.ExifProfile();
+        exif.SetValue(ImageMagick.ExifTag.DateTimeOriginal, "2021:02:03 04:05:06");
+        exif.SetValue(ImageMagick.ExifTag.ImageWidth, (ImageMagick.Number)30u);
+        exif.SetValue(ImageMagick.ExifTag.ImageLength, (ImageMagick.Number)20u);
+        var data = exif.ToByteArray()!;
+        File.WriteAllBytes(At("a.tif"), data[data.AsSpan().IndexOf("II*\0"u8)..]);
+        var m = MediaItem.FromFile(At("a.tif"))!;
+        MetaReader.Fill(m);
+        Assert.Equal((new DateTime(2021, 2, 3, 4, 5, 6), 30, 20), (m.Taken, m.Width, m.Height));
+    }
+
+    [Theory]
+    [InlineData("a.gif")]
+    [InlineData("a.webp")]
+    public void SizeOfAPictureWithoutADate(string name)
+    {
+        using (var i = new ImageMagick.MagickImage(ImageMagick.MagickColors.Red, 301, 200))
+        {
+            i.AddNoise(ImageMagick.NoiseType.Gaussian);
+            i.Write(At(name));
+        }
+        var m = MediaItem.FromFile(At(name))!;
+        MetaReader.Fill(m);
+        Assert.Equal((true, null, 301, 200), (m.Read, m.Taken, m.Width, m.Height));
+    }
+
+    /// <summary>Another program holds the file. That must not be remembered as a file without a date.</summary>
+    [Fact]
+    public async Task AFileThatCannotBeOpenedNow()
+    {
+        TakenOfVideo("a.mp4", new(2009, 1, 2, 12, 0, 0), []);
+        TakenOfVideo("b.mp4", new(2010, 1, 2, 12, 0, 0), []);
+        List<MediaItem> Read() => FolderReader.Read(Dir, SortBy.Date, false);
+        using (new FileStream(At("a.mp4"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var held = Read();
+            Assert.Equal([(false, null), (true, 2010)], held.OrderBy(m => m.Name).Select(m => (m.Read, m.Taken?.Year)));
+            Assert.Equal([At("b.mp4")], Cache.LoadMeta(Dir).Keys);
+        }
+        Assert.Equal(["a.mp4", "b.mp4"], Read().Select(m => m.Name));
+        Assert.Equal(2, Cache.LoadMeta(Dir).Count);
+        await FolderReader.ReadUnknown([new() { Path = At("nothing.jpg") }]);   // and one that is gone does not stop the others
     }
 }
 

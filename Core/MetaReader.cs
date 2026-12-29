@@ -1,9 +1,11 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Text;
 using MetadataExtractor;
 using MetadataExtractor.Formats.Avi;
 using MetadataExtractor.Formats.Exif;
 using MetadataExtractor.Formats.QuickTime;
+using MetadataExtractor.Formats.Tiff;
 using MDirectory = MetadataExtractor.Directory;
 using static Safelight.Core.Loc;
 
@@ -11,45 +13,66 @@ namespace Safelight.Core;
 
 public static class MetaReader
 {
+    /// <summary>Reads no more of the file than it has to. Throws when the file is not there or cannot be opened: that says nothing about what is in it.</summary>
     public static IReadOnlyList<MDirectory> Read(string path)
     {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
         try
         {
-            if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-            {
-                using var png = WithoutPixels(path);
-                return ImageMetadataReader.ReadMetadata(png);
-            }
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var begin = Encoding.Latin1.GetString(Start(file, 12));
+            file.Position = 0;
+            bool Is(string s) => begin.StartsWith(s, StringComparison.Ordinal);
+            if (Is("\u0089PNG"))
+                return ImageMetadataReader.ReadMetadata(WithoutPixels(file, true));
+            if (Is("RIFF") && begin.EndsWith("WEBP", StringComparison.Ordinal))
+                return ImageMetadataReader.ReadMetadata(WithoutPixels(file, false));
+            if (Is("GIF"))   // there is no date in it, and the size is at the beginning
+                return ImageMetadataReader.ReadMetadata(new MemoryStream(Start(file, 1000)));
+            if (Is("II*\0") || Is("MM\0*"))
+                return TiffMetadataReader.ReadMetadata(path);
+            var buffered = new BufferedStream(file);
             // The videos of old cameras do not begin like a video and would not be recognised
-            return path.EndsWith(".mov", StringComparison.OrdinalIgnoreCase) ? QuickTimeMetadataReader.ReadMetadata(file) : ImageMetadataReader.ReadMetadata(file);
+            return path.EndsWith(".mov", StringComparison.OrdinalIgnoreCase) ? QuickTimeMetadataReader.ReadMetadata(buffered) : ImageMetadataReader.ReadMetadata(buffered);
         }
-        catch { return []; }
+        catch when (File.Exists(path)) { return []; }   // damaged, or not what it is called
     }
 
-    /// <summary>A PNG would be read whole, pixels included. This leaves the pixels out.</summary>
-    static MemoryStream WithoutPixels(string path)
+    static byte[] Start(FileStream file, int length)
     {
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
+        var start = new byte[Math.Min(length, file.Length)];
+        file.ReadExactly(start);
+        return start;
+    }
+
+    /// <summary>A PNG or a WebP would be read whole, pixels included. This leaves the pixels out.</summary>
+    /// <param name="file">Without a buffer: the pixels can be in thousands of small parts, and it would be filled with each of them.</param>
+    static MemoryStream WithoutPixels(FileStream file, bool png)
+    {
         var rest = new MemoryStream();
+        rest.Write(Start(file, png ? 8 : 12));   // the signature
         var head = new byte[8];
-        file.ReadExactly(head);   // the signature
-        rest.Write(head);
-        // Each part: length, type, data, checksum
+        // Each part of a PNG: length, type, data, checksum. Of a WebP: type, length, data, and a zero if the length is odd
         while (file.ReadAtLeast(head, 8, throwOnEndOfStream: false) == 8)
         {
-            var length = BinaryPrimitives.ReadInt32BigEndian(head);
-            if (length < 0 || file.Position + length > file.Length)
+            var type = head.AsSpan(png ? 4 : 0, 4);
+            var length = png ? BinaryPrimitives.ReadUInt32BigEndian(head) + 4L : (BinaryPrimitives.ReadUInt32LittleEndian(head.AsSpan(4)) + 1L) & ~1L;
+            var next = file.Position + length;
+            if (next > file.Length)
                 break;
-            if (head.AsSpan(4).SequenceEqual("IDAT"u8))
+            if (!type.SequenceEqual("IDAT"u8) && !type.SequenceEqual("ANMF"u8) && !type.SequenceEqual("ALPH"u8))
             {
-                file.Seek(length + 4L, SeekOrigin.Current);
-                continue;
+                // The size of a simple WebP is where its pixels begin
+                if (type.StartsWith("VP8"u8) && length > 32)
+                    BinaryPrimitives.WriteUInt32LittleEndian(head.AsSpan(4), (uint)(length = 32));
+                rest.Write(head);
+                rest.Write(Start(file, (int)length));
             }
-            var part = new byte[length + 4];
-            file.ReadExactly(part);
-            rest.Write(head);
-            rest.Write(part);
+            file.Position = next;
+        }
+        if (!png)
+        {
+            rest.Position = 4;
+            rest.Write(BitConverter.GetBytes((int)rest.Length - 8));
         }
         rest.Position = 0;
         return rest;
@@ -72,35 +95,14 @@ public static class MetaReader
         return 1;
     }
 
-    /// <summary>Fills in the shooting date and the dimensions.</summary>
+    /// <summary>Fills in the shooting date and the dimensions. Throws when the file cannot be opened: then nothing is known yet.</summary>
     public static void Fill(MediaItem m)
     {
-        try
-        {
-            Fill(m, Read(m.Path));
-        }
-        finally { m.Read = true; }   // at the end: others may be waiting for it
-    }
-
-    static void Fill(MediaItem m, IReadOnlyList<MDirectory> dirs)
-    {
+        var dirs = Read(m.Path);
         m.Taken = DateOf(dirs);
-        var (w, h) = SizeOf(dirs);
-        if (w == 0 && !m.IsVideo)
-        {
-            try
-            {
-                ImageLoader.NeedMagick();
-                var i = new ImageMagick.MagickImageInfo(m.Path);
-                (w, h) = ((int)i.Width, (int)i.Height);
-            }
-            catch { }
-        }
-        if (w > 0 && h > 0)
-        {
-            m.Width = w;
-            m.Height = h;
-        }
+        if (SizeOf(dirs) is ( > 0, > 0) size)
+            (m.Width, m.Height) = size;
+        m.Read = true;   // at the end: others may be waiting for it
     }
 
     /// <summary>The date the file itself gives: when it was shot, by the clock of the camera.</summary>
@@ -128,13 +130,23 @@ public static class MetaReader
 
     static (int, int) SizeOf(IReadOnlyList<MDirectory> dirs)
     {
-        int w = 0, h = 0, o = 1;
+        // What a camera has noted about a JPEG may be wrong after an editor. Only a TIFF has nothing else
+        var (w, h) = Largest(dirs.Where(d => d is not (ExifDirectoryBase or QuickTimeMovieHeaderDirectory)));
+        if (w == 0)
+            (w, h) = Largest(dirs.OfType<ExifDirectoryBase>());
+        var o = 1;
+        foreach (var d in dirs.OfType<ExifIfd0Directory>())
+            if (d.TryGetInt32(ExifDirectoryBase.TagOrientation, out var v))
+                o = v;
+        // HEIC/AVIF report the size before their own rotation box; the thumbnail corrects it later.
+        return o is >= 5 and <= 8 ? (h, w) : (w, h);
+    }
+
+    static (int w, int h) Largest(IEnumerable<MDirectory> dirs)
+    {
+        int w = 0, h = 0;
         foreach (var d in dirs)
         {
-            if (d is ExifIfd0Directory && d.TryGetInt32(ExifDirectoryBase.TagOrientation, out var v))
-                o = v;
-            if (d is ExifDirectoryBase or QuickTimeMovieHeaderDirectory)
-                continue;
             int dw = 0, dh = 0;
             foreach (var t in d.Tags)
             {
@@ -146,8 +158,7 @@ public static class MetaReader
             if ((long)dw * dh > (long)w * h)
                 (w, h) = (dw, dh);
         }
-        // HEIC/AVIF report the size before their own rotation box; the thumbnail corrects it later.
-        return o is >= 5 and <= 8 ? (h, w) : (w, h);
+        return (w, h);
     }
 
     /// <summary>Label/value pairs for the info pane.</summary>

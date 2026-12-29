@@ -29,17 +29,20 @@ public static class Helper
     /// <summary>Null: the work is done here, as in the unit tests.</summary>
     internal static string? Exe = File.Exists(Paths.Exe) ? Paths.Exe : null;
 
-    /// <summary>Fills in the shooting date and the dimensions.</summary>
+    /// <summary>Fills in the shooting date and the dimensions, unless the file cannot be opened: then nothing is known yet.</summary>
     public static async Task Fill(MediaItem m)
     {
-        using var r = new BinaryReader(new MemoryStream(await Ask(Job.Dates, m.Path, 0)));
-        if (r.ReadByte() == (byte)Result.Done)
+        try
         {
+            using var r = new BinaryReader(new MemoryStream(await Ask(Job.Dates, m.Path, 0)));
+            if (r.ReadByte() != (byte)Result.Done)
+                return;
             m.Taken = r.ReadInt64() is > 0 and var t ? new DateTime(t) : null;
             if (r.ReadInt32() is > 0 and var w)
                 (m.Width, m.Height) = (w, r.ReadInt32());
+            m.Read = true;   // at the end: others may be waiting for it
         }
-        m.Read = true;   // at the end: others may be waiting for it
+        catch (Exception e) { Paths.LogError("dates", e); }   // all the others still need theirs
     }
 
     /// <param name="side">The shorter side need not be larger than this.</param>
@@ -92,7 +95,9 @@ public static class Helper
                 _to.Write(_last);
                 _to.Write((byte)what);
                 _to.Write(side);
-                _to.Write(path);
+                // Not as a text: a name may have half a character in it, and a text cannot
+                _to.Write(path.Length);
+                _to.Write(MemoryMarshal.AsBytes(path.AsSpan()));
                 _to.Flush();
             }
             catch (IOException) { }   // it has just ended, and Listen tells everybody
@@ -169,7 +174,8 @@ public static class Helper
         {
             while (true)
             {
-                var (id, what, side, path) = (from.ReadInt32(), (Job)from.ReadByte(), from.ReadInt32(), from.ReadString());
+                var (id, what, side) = (from.ReadInt32(), (Job)from.ReadByte(), from.ReadInt32());
+                var path = new string(MemoryMarshal.Cast<byte, char>(from.ReadBytes(from.ReadInt32() * 2)));
                 Interlocked.Increment(ref _busy);
                 ThreadPool.QueueUserWorkItem(_ =>
                 {

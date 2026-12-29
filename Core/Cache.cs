@@ -31,7 +31,10 @@ public static class Cache
                     Exec(c, "DELETE FROM meta; DELETE FROM thumb WHERE dur>0; DELETE FROM seen WHERE key NOT IN (SELECT key FROM thumb)");
                 // Before version 3 the day and the month of a video could be the wrong way round, and some videos had no date
                 if (version < 3)
-                    Exec(c, $"DELETE FROM meta WHERE {string.Join(" OR ", Formats.VideoExtensions.Select(e => $"path LIKE '%{e}'"))}; PRAGMA user_version=3");
+                    Exec(c, $"DELETE FROM meta WHERE {string.Join(" OR ", Formats.VideoExtensions.Select(e => $"path LIKE '%{e}'"))}");
+                // Before version 4 a file that could not be opened at that moment had no date for ever
+                if (version < 4)
+                    Exec(c, "DELETE FROM meta WHERE taken IS NULL; PRAGMA user_version=4");
                 return true;
             }
             catch (SqliteException e) when (e.SqliteErrorCode is 11 or 26) // damaged: it is only a cache
@@ -253,6 +256,7 @@ public static class Cache
         return d;
     }
 
+    /// <summary>Only of those that have been read.</summary>
     public static void PutMeta(IReadOnlyCollection<MediaItem> items)
     {
         if (!Ok || items.Count == 0)
@@ -268,7 +272,7 @@ public static class Cache
                 q.CommandText = "INSERT OR REPLACE INTO meta VALUES($p,$s,$m,$t,$w,$h,$d)";
                 foreach (var n in new[] { "$p", "$s", "$m", "$t", "$w", "$h", "$d" })
                     q.Parameters.Add(new SqliteParameter(n, null));
-                foreach (var i in items)
+                foreach (var i in items.Where(i => i.Read))
                 {
                     q.Parameters[0].Value = i.Path;
                     q.Parameters[1].Value = i.Size;
@@ -311,7 +315,7 @@ public static class Cache
                 tx.Commit();
             }
             DropMeta([.. files.Select(x => x.from.Path)]);
-            PutMeta([.. files.Where(x => x.to.Read).Select(x => x.to)]);
+            PutMeta([.. files.Select(x => x.to)]);
         }
         catch (Exception e) { Paths.LogError("cache", e); }
     }

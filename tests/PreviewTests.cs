@@ -153,6 +153,14 @@ public class PreviewTests(ITestOutputHelper output) : Files
             var m = Of(At("a.jpg"));
             await Helper.Fill(m);
             Assert.Equal((true, 900, 600), (m.Read, m.Width, m.Height));
+            // Windows allows half a character in a name
+            File.Copy(At("a.jpg"), At("half \ud83d.jpg"));
+            m = Of(At("half \ud83d.jpg"));
+            await Helper.Fill(m);
+            Assert.Equal((true, 900, 600), (m.Read, m.Width, m.Height));
+            m = Of(At("nothing.jpg"));
+            await Helper.Fill(m);
+            Assert.False(m.Read);
 
             var id = Assert.Single(Helpers()).Id;
             var many = Enumerable.Range(0, 200).Select(_ => Task.Run(() => Helper.Make(Of(At("a.jpg")), 288))).ToList();
@@ -163,6 +171,7 @@ public class PreviewTests(ITestOutputHelper output) : Files
                 first.WaitForExit(5000);
             }
             Assert.All(await Task.WhenAll(many), x => Assert.Equal((900, 600), (x!.Width, x.Height)));
+            Assert.NotNull(Helper.Make(Of(At("a.jpg")), 288));   // all of them may have been done before the end
             Assert.NotEqual(id, Assert.Single(Helpers()).Id);
         }
         finally
