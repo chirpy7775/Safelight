@@ -74,6 +74,9 @@ public class PreviewTests(ITestOutputHelper output) : Files
         }
     }
 
+    /// <summary>In a thread of its own. Many that wait in the threads of the pool would hold up the tests that run at the same time.</summary>
+    static Task<T> Apart<T>(Func<T> work) => Task.Factory.StartNew(work, default, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
     static Process[] Helpers() => Process.GetProcessesByName("Safelight").Where(p =>
     {
         try
@@ -113,7 +116,7 @@ public class PreviewTests(ITestOutputHelper output) : Files
         Assert.Equal(ids.Single(), Assert.Single(Helpers()).Id);   // it survives a damaged file
 
         // From several threads at once
-        var all = await Task.WhenAll(Enumerable.Range(0, 24).Select(i => Task.Run(() => Preview(At(names[i % 3]), 96))));
+        var all = await Task.WhenAll(Enumerable.Range(0, 24).Select(i => Apart(() => Preview(At(names[i % 3]), 96))));
         Assert.All(all, d => Assert.Equal("red green blue white", Corners(d!)));
         Assert.InRange(Helpers().Length, 1, 4);
 
@@ -163,7 +166,7 @@ public class PreviewTests(ITestOutputHelper output) : Files
             Assert.False(m.Read);
 
             var id = Assert.Single(Helpers()).Id;
-            var many = Enumerable.Range(0, 200).Select(_ => Task.Run(() => Helper.Make(Of(At("a.jpg")), 288))).ToList();
+            var many = Enumerable.Range(0, 200).Select(_ => Apart(() => Helper.Make(Of(At("a.jpg")), 288))).ToList();
             await Task.WhenAny(many);   // in the middle of the work
             using (var first = Process.GetProcessById(id))
             {
