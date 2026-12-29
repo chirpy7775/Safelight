@@ -120,6 +120,7 @@ public sealed partial class MediaGrid : UserControl
         };
         Dates.DetailLabelRequested += (_, e) =>
         {
+            WatchLabel();
             var i = _layout.IndexAt(e.ScrollOffset);
             if (i >= 0 && i < _items.Count)
                 e.Content = Month(_items[i] is DateHeader h ? h.Date : ((MediaItem)_items[i]).Date);
@@ -332,6 +333,8 @@ public sealed partial class MediaGrid : UserControl
         Fit();
         ShowEmpty();
         Dates.Visibility = Dated && _items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (Dates.Visibility == Visibility.Collapsed)
+            HideLabel();
         AttachDates();
         DispatcherQueue.TryEnqueue(Labels);
     }
@@ -419,6 +422,36 @@ public sealed partial class MediaGrid : UserControl
         }
     }
 
+    ToolTip? _label;
+    bool _atDates;
+
+    /// <summary>The month next to the date scale is a tooltip, above everything in the window, and the scale leaves it there when the mouse is let go somewhere else.</summary>
+    void WatchLabel()
+    {
+        if (_label != null || FolderTree.Inner<Border>(Dates, "PART_ToolTipRail") is not { } rail || ToolTipService.GetToolTip(rail) is not ToolTip label)
+            return;
+        _label = label;
+        _atDates = true;   // it is asked for by the mouse
+        label.Opened += (_, _) => { if (!_atDates) HideLabel(); };
+        PointerEventHandler over = (_, _) => _atDates = true, away = (_, e) =>
+        {
+            var p = e.GetCurrentPoint(Dates).Position;
+            if (p.X < 0 || p.Y < 0 || p.X >= Dates.ActualWidth || p.Y >= Dates.ActualHeight)
+                HideLabel();
+        };
+        foreach (var e in new[] { PointerEnteredEvent, PointerMovedEvent })
+            Dates.AddHandler(e, over, true);
+        foreach (var e in new[] { PointerReleasedEvent, PointerCaptureLostEvent, PointerExitedEvent })
+            Dates.AddHandler(e, away, true);
+    }
+
+    void HideLabel()
+    {
+        _atDates = false;
+        if (_label != null)
+            _label.IsOpen = false;
+    }
+
     // ---- selection ----
 
     public void Repaint()
@@ -442,6 +475,7 @@ public sealed partial class MediaGrid : UserControl
     /// <summary>The viewer covers the list: no pictures are made for it until <see cref="Repaint"/>.</summary>
     public void Pause()
     {
+        HideLabel();
         foreach (var c in _live.Values)
             c.Cancel();
     }

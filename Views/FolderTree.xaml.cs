@@ -186,7 +186,7 @@ public sealed partial class FolderTree : UserControl
         v.AddHandler(PointerPressedEvent, who, true);
     }
 
-    static T? Inner<T>(DependencyObject o, string? name = null) where T : class
+    internal static T? Inner<T>(DependencyObject o, string? name = null) where T : class
     {
         for (int i = 0, n = VisualTreeHelper.GetChildrenCount(o); i < n; i++)
         {
