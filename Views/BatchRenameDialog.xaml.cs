@@ -196,20 +196,18 @@ public sealed partial class BatchRenameDialog : ContentDialog
             Say(wrong);
             return;
         }
-        var dated = BatchRename.HasDate(template);
         var (plan, rows) = await Task.Run(() =>
         {
             var p = BatchRename.Plan(files, template, start, ext, there);
-            return (p, p.Select(x => new RenameRow(Path.GetFileName(x.From), Path.GetFileName(x.To), x.From == x.To ? Tr("no change")
-                : !dated || x.Date == DateFrom.Picture ? "" : x.Date == DateFrom.Name ? Tr("date from the old name") : Tr("date of the file"))).ToList());
+            return (p, p.Select(x => new RenameRow(Path.GetFileName(x.From), Path.GetFileName(x.To), x.NoDate ? Tr("no date taken") : x.From == x.To ? Tr("no change") : "")).ToList());
         });
         if (ticket != _planning || _busy || _done)
             return;
         _plan = plan;
         List.ItemsSource = rows;
         var n = plan.Count(x => x.From != x.To);
-        var old = dated ? plan.Count(x => x.From != x.To && x.Date == DateFrom.File) : 0;
-        Say(n == 0 ? Tr("All files are called so already") : old == 0 ? "" : Tr("No date taken: {0:N0}. The date of the file is used for them", old));
+        var old = plan.Count(x => x.NoDate);
+        Say(old > 0 ? Tr("No date taken: {0:N0}. These files keep their names", old) : n == 0 ? Tr("All files are called so already") : "");
         Allow(n > 0, n);
     }
 

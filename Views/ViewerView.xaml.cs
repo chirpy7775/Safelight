@@ -52,6 +52,7 @@ public sealed partial class ViewerView : UserControl
         ToolTipService.SetToolTip(GalleryBtn, Standalone ? Tr("All photos") : Tr("Back (Esc)"));
         StripBtn.IsChecked = Settings.Current.ShowFilmstrip;
         InfoBtn.IsChecked = Settings.Current.ShowInfo;
+        InfoVisible();
         SideBtn.IsChecked = Settings.Current.ShowSidebar;
         SideVisible();
         Strip.Picked += m => GoTo(_list.IndexOf(m));
@@ -199,6 +200,7 @@ public sealed partial class ViewerView : UserControl
         EnableCommands(true);
         UpdateArrows();
         Status();
+        _ = BeginInfo(m, ct);
         Strip.Point(_list, index);
         PointSide();
         if (_slides.IsEnabled)
@@ -343,6 +345,7 @@ public sealed partial class ViewerView : UserControl
         Ring.IsActive = wait;
         ZoomTools.Visibility = Visibility.Visible;
         InfoList.Children.Clear();
+        _told = null;
         EnableCommands(false);
         ListChanged();
         if (Deep && !wait && Side)
@@ -425,8 +428,7 @@ public sealed partial class ViewerView : UserControl
         Bottom.Background = bar ?? new SolidColorBrush(Colors.Transparent);
         StripVisible();
         SideVisible();
-        if (Current is { } m)
-            _ = FillInfo(m, _open.Token);
+        InfoVisible();
         _video?.LiftBar(on);
         if (on)
             Bars(false, false);

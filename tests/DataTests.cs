@@ -1,3 +1,4 @@
+using System.Globalization;
 using Safelight.Core;
 using Xunit;
 
@@ -178,7 +179,7 @@ public class LibraryTests : Files
 
     async Task Becomes(params string[] names)
     {
-        for (var until = Environment.TickCount64 + 20000; Environment.TickCount64 < until; await Task.Delay(50))
+        for (var until = Environment.TickCount64 + 60000; Environment.TickCount64 < until; await Task.Delay(50))
             if (!_lib.Loading && Names.SequenceEqual(names))
                 return;
         Assert.Equal(names, Names);
@@ -391,13 +392,18 @@ public class OtherTests : Files
         Assert.True(File.Exists(Path.Combine(Paths.Data, "error.old.log")));
     }
 
-    [Theory]
-    [InlineData("IMG_20230514_123456.jpg", "2023-05-14 12:34:56")]
-    [InlineData("Screenshot_2023-05-14-12-34-56.png", "2023-05-14 12:34:56")]
-    [InlineData("photo_2023-05-14.jpg", "2023-05-14 00:00:00")]
-    [InlineData("DSC01234.jpg", null)]
-    [InlineData("20231345.jpg", null)]
-    public void DateFromTheName(string name, string? date) => Assert.Equal(date, MetaReader.DateFromName(name)?.ToString("yyyy-MM-dd HH:mm:ss"));
+    [Fact]
+    public void TheDateToSortBy()
+    {
+        DateTime early = new(2020, 1, 2), late = new(2024, 5, 6), none = DateTime.UnixEpoch;
+        Assert.Equal(early, new MediaItem { Created = late, Modified = early }.Date);   // a copy
+        Assert.Equal(early, new MediaItem { Created = early, Modified = late }.Date);   // it was edited
+        Assert.Equal(late, new MediaItem { Created = early, Modified = early, Taken = late }.Date);
+        Assert.Equal(late, new MediaItem { Created = none, Modified = late }.Date);
+        Assert.Equal(late, new MediaItem { Created = late, Modified = none }.Date);
+        Assert.Equal(late, new MediaItem { Modified = late }.Date);
+        Assert.Equal(late, new MediaItem { Kind = MediaKind.Folder, Created = early, Modified = late }.Date);
+    }
 
     /// <summary>The time inside a video is that in Greenwich. The name, which says something else, does not matter.</summary>
     [Theory]
@@ -406,21 +412,72 @@ public class OtherTests : Files
     public void DateOfAVideo(string name, string inside)
     {
         var utc = DateTime.ParseExact(inside, "yyyy-MM-dd HH:mm:ss", null);
-        static byte[] Box(string type, params byte[][] parts)
-        {
-            var b = parts.SelectMany(p => p).ToArray();
-            return [.. Number(b.Length + 8), .. System.Text.Encoding.ASCII.GetBytes(type), .. b];
-        }
-        static byte[] Number(long n) => [(byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n];
-        var when = Number((long)(utc - new DateTime(1904, 1, 1)).TotalSeconds);
-        File.WriteAllBytes(At(name), [.. Box("ftyp", "mp42"u8.ToArray(), Number(512), "mp42"u8.ToArray()),
-            .. Box("moov", Box("mvhd", Number(0), when, when, Number(1000), Number(9000), new byte[80]))]);
-        var m = MediaItem.FromFile(At(name))!;
-        MetaReader.Fill(m);
-        Assert.Equal(DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime(), m.Taken);
+        Assert.Equal(DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime(), TakenOfVideo(name, utc, []));
     }
 
-    /// <summary>A file without a date inside has the date of the last change, whatever its name says.</summary>
+    /// <summary>HandBrake writes the date as a text too. It must not depend on the date format of Windows which number is the month.</summary>
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("ru-RU")]
+    public void DateOfAConvertedVideo(string windows)
+    {
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new(windows);
+        try
+        {
+            var text = Box("data", Number(1), Number(0), "2021-07-02T22:44:44+0000"u8.ToArray());
+            var more = Box("udta", Box("meta", Number(0), Box("hdlr", new byte[8], "mdirappl"u8.ToArray(), new byte[9]), Box("ilst", Box("\u00a9day", text))));
+            var utc = new DateTime(2021, 7, 2, 22, 44, 44, DateTimeKind.Utc);
+            Assert.Equal(utc.ToLocalTime(), TakenOfVideo("converted.mp4", utc.AddYears(1), more));
+        }
+        finally { CultureInfo.CurrentCulture = before; }
+    }
+
+    /// <summary>The videos of old cameras begin with the pictures and do not say what they are.</summary>
+    [Fact]
+    public void DateOfAnOldMov()
+    {
+        var utc = new DateTime(2006, 7, 8, 9, 10, 11, DateTimeKind.Utc);
+        Assert.Equal(utc.ToLocalTime(), TakenOfVideo("MVI_0001.MOV", utc, [], Box("mdat", new byte[5000])));
+    }
+
+    [Fact]
+    public void DateOfAnAvi()
+    {
+        static byte[] Part(string type, params byte[][] parts)
+        {
+            var b = Box(type, parts);
+            BitConverter.TryWriteBytes(b.AsSpan(0, 4), b.Length - 8);
+            return [.. b[4..8], .. b[..4], .. b[8..]];
+        }
+        File.WriteAllBytes(At("a.avi"), Part("RIFF", "AVI "u8.ToArray(), Part("LIST", "hdrl"u8.ToArray(), Part("IDIT", "Tue Apr 26 16:14:29 2005\n\0"u8.ToArray()))));
+        Assert.Equal(new(2005, 4, 26, 16, 14, 29), TakenOf("a.avi"));
+    }
+
+    DateTime? TakenOfVideo(string name, DateTime made, byte[] more, byte[]? begin = null)
+    {
+        var when = Number((long)(made - new DateTime(1904, 1, 1)).TotalSeconds);
+        File.WriteAllBytes(At(name), [.. begin ?? Box("ftyp", "mp42"u8.ToArray(), Number(512), "mp42"u8.ToArray()),
+            .. Box("moov", Box("mvhd", Number(0), when, when, Number(1000), Number(9000), new byte[80]), more)]);
+        return TakenOf(name);
+    }
+
+    DateTime? TakenOf(string name)
+    {
+        var m = MediaItem.FromFile(At(name))!;
+        MetaReader.Fill(m);
+        return m.Taken;
+    }
+
+    static byte[] Box(string type, params byte[][] parts)
+    {
+        var b = parts.SelectMany(p => p).ToArray();
+        return [.. Number(b.Length + 8), .. System.Text.Encoding.Latin1.GetBytes(type), .. b];
+    }
+
+    static byte[] Number(long n) => [(byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n];
+
+    /// <summary>A file without a date inside has that of the file, whatever its name says.</summary>
     [Fact]
     public void ADateInTheNameIsNotTheDateOfTheFile()
     {

@@ -32,10 +32,32 @@ public sealed partial class ViewerView
         _ => $"{bytes / 1073741824.0:0.00} {Tr("GB")}"
     };
 
-    async Task FillInfo(MediaItem m, CancellationToken ct)
+    /// <summary>The file that the pane tells about.</summary>
+    MediaItem? _told;
+    bool Info => InfoPane.Visibility == Visibility.Visible;
+
+    void InfoVisible()
     {
         InfoPane.Visibility = InfoBtn.IsChecked == true && !_full ? Visibility.Visible : Visibility.Collapsed;
-        if (InfoPane.Visibility == Visibility.Collapsed)
+        if (!Info || Current is not { } m)
+            return;
+        if (_told != m)
+            WriteInfo(m, []);
+        _ = FillInfo(m, _open.Token);
+    }
+
+    /// <summary>What is known without opening the file. When another file was open, its details stay for a moment: mostly the new ones come at once, and nothing flickers.</summary>
+    async Task BeginInfo(MediaItem m, CancellationToken ct)
+    {
+        if (_told != null)
+            await Task.Delay(250);
+        if (Info && !ct.IsCancellationRequested && _told != m)
+            WriteInfo(m, []);
+    }
+
+    async Task FillInfo(MediaItem m, CancellationToken ct)
+    {
+        if (!Info)
             return;
         var more = await Task.Run(() =>
         {
@@ -45,7 +67,7 @@ public sealed partial class ViewerView
         });
         if (ct.IsCancellationRequested || Current != m)
             return;
-        Show();
+        WriteInfo(m, more);
         if (!m.IsVideo || _video is not { } video)
             return;
         // The rest is known when the video plays
@@ -57,7 +79,27 @@ public sealed partial class ViewerView
         if (ct.IsCancellationRequested || Current != m || inside.Count == 0)
             return;
         more.InsertRange(0, inside);
-        Show();
+        WriteInfo(m, more);
+    }
+
+    /// <param name="more">What is written inside the file.</param>
+    void WriteInfo(MediaItem m, List<(string, string)> more)
+    {
+        _told = m;
+        InfoList.Children.Clear();
+        Add(Tr("File name"), m.Name);
+        if (m.Taken is { } taken)
+            AddDate(Tr("Date taken"), taken);
+        AddDate(Tr("Date created"), m.Created);
+        AddDate(Tr("Date modified"), m.Modified);
+        if (m.Width > 0)
+            Add(Tr("Size"), $"{m.Width} × {m.Height}  ·  {(double)m.Width * m.Height / 1e6:0.0} {Tr("MP")}  ·  {SizeText(m.Size)}");
+        else
+            Add(Tr("Size"), SizeText(m.Size));
+        foreach (var (label, value) in more)
+            Add(label, value, label == Tr("Location") ? () => ShowOnMap(value) : null);
+        Add(Tr("Folder"), FolderOf(m), () => Shell.Reveal(m.Path));
+        Status();
 
         static void ShowOnMap(string place) =>
             Shell.OpenUri("https://www.openstreetmap.org/?mlat=" + place.Replace(", ", "&mlon=") + "#map=15/" + place.Replace(", ", "/"));
@@ -77,26 +119,10 @@ public sealed partial class ViewerView
             InfoList.Children.Add(p);
         }
 
-        static string When(DateTime d) => d.ToString("d MMMM yyyy, HH:mm", Culture);
-
-        void Show()
+        void AddDate(string label, DateTime d)
         {
-            InfoList.Children.Clear();
-            Add(Tr("File name"), m.Name);
-            if (m.Taken is { } taken)
-                Add(Tr("Date taken"), When(taken));
-            if (MetaReader.DateFromName(m.Name) is { } named && (m.Taken == null || When(named) != When(m.Taken.Value)))
-                Add(Tr("Date in the file name"), named.TimeOfDay == TimeSpan.Zero ? named.ToString("d MMMM yyyy", Culture) : When(named));
-            if (m.Taken == null || When(m.Modified) != When(m.Taken.Value))
-                Add(Tr("Date modified"), When(m.Modified));
-            if (m.Width > 0)
-                Add(Tr("Size"), $"{m.Width} × {m.Height}  ·  {(double)m.Width * m.Height / 1e6:0.0} {Tr("MP")}  ·  {SizeText(m.Size)}");
-            else
-                Add(Tr("Size"), SizeText(m.Size));
-            foreach (var (label, value) in more)
-                Add(label, value, label == Tr("Location") ? () => ShowOnMap(value) : null);
-            Add(Tr("Folder"), FolderOf(m), () => Shell.Reveal(m.Path));
-            Status();
+            if (MediaItem.Known(d))
+                Add(label, d.ToString("d MMMM yyyy, HH:mm", Culture));
         }
     }
 }

@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
-using System.Text.RegularExpressions;
 using MetadataExtractor;
+using MetadataExtractor.Formats.Avi;
 using MetadataExtractor.Formats.Exif;
 using MetadataExtractor.Formats.QuickTime;
 using MDirectory = MetadataExtractor.Directory;
@@ -9,20 +9,20 @@ using static Safelight.Core.Loc;
 
 namespace Safelight.Core;
 
-public static partial class MetaReader
+public static class MetaReader
 {
-    // IMG_20230514_123456, PXL_20230514_..., Screenshot_2023-05-14-12-34-56, photo_2023-05-14_12-34-56
-    [GeneratedRegex(@"(?<!\d)(20[0-3]\d|19[89]\d)[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:[-_. T]{0,3}([01]\d|2[0-3])[-_.:]?([0-5]\d)[-_.:]?([0-5]\d))?(?!\d{4})")]
-    private static partial Regex NameDate();
-
     public static IReadOnlyList<MDirectory> Read(string path)
     {
         try
         {
-            if (!path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-                return ImageMetadataReader.ReadMetadata(path);
-            using var png = WithoutPixels(path);
-            return ImageMetadataReader.ReadMetadata(png);
+            if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            {
+                using var png = WithoutPixels(path);
+                return ImageMetadataReader.ReadMetadata(png);
+            }
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            // The videos of old cameras do not begin like a video and would not be recognised
+            return path.EndsWith(".mov", StringComparison.OrdinalIgnoreCase) ? QuickTimeMetadataReader.ReadMetadata(file) : ImageMetadataReader.ReadMetadata(file);
         }
         catch { return []; }
     }
@@ -112,30 +112,19 @@ public static partial class MetaReader
                     return t;
         foreach (var d in dirs.OfType<QuickTimeMetadataHeaderDirectory>())
             foreach (var t in d.Tags)
-                if (t.Name.Contains("Creation Date") && DateTimeOffset.TryParse(t.Description, CultureInfo.InvariantCulture, out var o) && Sane(o.LocalDateTime))
+                // Not from the description: there the day and the month have the order that is set in Windows
+                if (t.Name.Contains("Creation Date") && d.GetObject(t.Type) is DateTimeOffset o && Sane(o.LocalDateTime))
                     return o.Offset == TimeSpan.Zero ? o.LocalDateTime : o.DateTime;
         foreach (var d in dirs.OfType<QuickTimeMovieHeaderDirectory>())
             if (d.TryGetDateTime(QuickTimeMovieHeaderDirectory.TagCreated, out var t) && Sane(t))
                 return DateTime.SpecifyKind(t, DateTimeKind.Utc).ToLocalTime();   // videos have the time in Greenwich inside
+        foreach (var d in dirs.OfType<AviDirectory>())
+            if (DateTime.TryParseExact(d.GetString(AviDirectory.TagDateTimeOriginal), "ddd MMM d HH:mm:ss yyyy", CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var t) && Sane(t))
+                return t;
         return null;
     }
 
-    static bool Sane(DateTime t) => t.Year >= 1980 && t < DateTime.Now.AddDays(2);
-
-    /// <summary>The date in the name of a file. It is only shown next to the date of the file and never used in its place.</summary>
-    public static DateTime? DateFromName(string name)
-    {
-        var m = NameDate().Match(name);
-        if (!m.Success)
-            return null;
-        int G(int i) => m.Groups[i].Success ? int.Parse(m.Groups[i].Value) : 0;
-        try
-        {
-            var t = new DateTime(G(1), G(2), G(3), G(4), G(5), G(6));
-            return Sane(t) ? t : null;
-        }
-        catch { return null; }
-    }
+    static bool Sane(DateTime t) => MediaItem.Known(t) && t < DateTime.Now.AddDays(2);
 
     static (int, int) SizeOf(IReadOnlyList<MDirectory> dirs)
     {

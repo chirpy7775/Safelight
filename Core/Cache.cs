@@ -25,9 +25,13 @@ public static class Cache
                 Exec(c, "CREATE TABLE IF NOT EXISTS thumb(key INTEGER PRIMARY KEY, w INT, h INT, dur REAL, data BLOB)");
                 Exec(c, "CREATE TABLE IF NOT EXISTS seen(key INTEGER PRIMARY KEY, day INT)");   // when a thumbnail was used last
                 Exec(c, "CREATE TABLE IF NOT EXISTS meta(path TEXT PRIMARY KEY COLLATE NOCASE, size INT, mtime INT, taken INT, w INT, h INT, dur REAL)");
+                var version = Ask(c, "PRAGMA user_version");
                 // Before version 2 a date could come from the name of the file, and a video could have the thumbnail of another one
-                if (Ask(c, "PRAGMA user_version") < 2)
-                    Exec(c, "DELETE FROM meta; DELETE FROM thumb WHERE dur>0; DELETE FROM seen WHERE key NOT IN (SELECT key FROM thumb); PRAGMA user_version=2");
+                if (version < 2)
+                    Exec(c, "DELETE FROM meta; DELETE FROM thumb WHERE dur>0; DELETE FROM seen WHERE key NOT IN (SELECT key FROM thumb)");
+                // Before version 3 the day and the month of a video could be the wrong way round, and some videos had no date
+                if (version < 3)
+                    Exec(c, $"DELETE FROM meta WHERE {string.Join(" OR ", Formats.VideoExtensions.Select(e => $"path LIKE '%{e}'"))}; PRAGMA user_version=3");
                 return true;
             }
             catch (SqliteException e) when (e.SqliteErrorCode is 11 or 26) // damaged: it is only a cache

@@ -245,8 +245,7 @@ public sealed partial class ViewerView
     void ShowInfo(bool on)
     {
         InfoBtn.IsChecked = Settings.Current.ShowInfo = on;
-        if (Current is { } m)
-            _ = FillInfo(m, _open.Token);
+        InfoVisible();
         FitSide();
     }
 

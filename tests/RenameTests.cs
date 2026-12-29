@@ -55,16 +55,15 @@ public class RenameTests : Files
     public void CharactersThatAreNotAllowed(string template, bool ok) => Assert.Equal(ok, BatchRename.Allowed(template));
 
     [Fact]
-    public void WhereTheDateComesFrom()
+    public void WithoutTheDateTaken()
     {
-        Assert.Equal((Shot, DateFrom.Picture), BatchRename.DateOf(Item("a.jpg", Shot)));
-        Assert.Equal((Written, DateFrom.File), BatchRename.DateOf(Item("a.jpg")));
-        // The date inside always goes before the one in the name
-        Assert.Equal((Shot, DateFrom.Picture), BatchRename.DateOf(Item("20200101_000000.jpg", Shot)));
-        Assert.Equal((new(2020, 1, 2, 3, 4, 5), DateFrom.Name), BatchRename.DateOf(Item("Screenshot_2020-01-02-03-04-05.png")));
-        // Only the day is in the name. The time is taken from the file when it was written on the same day
-        Assert.Equal((Shot.Date, DateFrom.Name), BatchRename.DateOf(Item("IMG-20250920-WA0001.jpg")));
-        Assert.Equal((Written, DateFrom.Name), BatchRename.DateOf(Item("IMG-20251001-WA0001.jpg")));
+        MediaItem[] files = [Item("a.JPG"), Item("20200101_000000.jpg", Shot), Item("20250920_193800.jpg"), Item("Screenshot_2020-01-02-03-04-05.png")];
+        var plan = BatchRename.Plan(files, BatchRename.ByDate, 1, NewExtension.Lower, BatchRename.Names(files));
+        Assert.Equal(["a.JPG", "20250920_193800_2.jpg", "20250920_193800.jpg", "Screenshot_2020-01-02-03-04-05.png"], Names(plan));
+        Assert.Equal([true, false, true, true], plan.Select(x => x.NoDate));
+        // It is only missing where the template asks for it
+        Assert.Equal(["Image1.JPG", "Image2.jpg", "Image3.jpg", "Image4.png"], Plan("Image#", files));
+        Assert.DoesNotContain(BatchRename.Plan(files, "Image#", 1, NewExtension.Same, BatchRename.Names(files)), x => x.NoDate);
     }
 
     [Fact]

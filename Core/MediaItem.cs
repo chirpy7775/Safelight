@@ -18,7 +18,10 @@ public sealed class MediaItem
     public bool Read { get; set; }
 
     public string Name => System.IO.Path.GetFileName(Path) is { Length: > 0 } n ? n : Path;
-    public DateTime Date => Taken ?? Modified;
+    /// <summary>What files are sorted by. Without a date inside it is the earlier one of the two dates of the file: a copy is created later than it was changed.</summary>
+    public DateTime Date => Taken ?? (!IsFolder && Known(Created) && (Created < Modified || !Known(Modified)) ? Created : Modified);
+    /// <summary>Not every disk keeps every date.</summary>
+    public static bool Known(DateTime t) => t.Year >= 1980;
     public bool IsVideo => Kind == MediaKind.Video;
     public bool IsFolder => Kind == MediaKind.Folder;
     public double Aspect => Width > 0 && Height > 0 ? Math.Clamp((double)Width / Height, 0.4, 3.2) : 1.0;
