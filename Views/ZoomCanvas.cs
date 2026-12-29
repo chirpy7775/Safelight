@@ -92,11 +92,13 @@ public sealed partial class ZoomCanvas : UserControl
         };
         _clicks.Two += () => DoubleClicked?.Invoke();
         _clicks.Three += () => TripleClicked?.Invoke();
-        _hold = new(120, Hold);
+        _hold = new(180, Hold);
+        _single = new(280, Click);
         Unloaded += (_, _) =>
         {
             StopAnimation();
             _hold.Stop();
+            _single.Stop();
             _clicks.Stop();
         };
     }
@@ -131,10 +133,14 @@ public sealed partial class ZoomCanvas : UserControl
             _height = fullH;
             if (!keepView)
                 _angle = _angleTo = 0;
+            _single.Stop();
+            // The same place at the same size: two shots can be compared
             if (Held)
                 Magnify(_size);
+            else if (_closer && bmp != null)
+                Stay();
             else
-                Fit(false);   // the same place at the same size: two shots can be compared
+                Fit(false);
         }
         _canvas.Invalidate();
     }
@@ -151,6 +157,7 @@ public sealed partial class ZoomCanvas : UserControl
     public void Fit(bool animate = true)
     {
         _fit = true;
+        _closer = false;
         _zoomTo = FitZoom;
         _offsetTo = default;
         if (animate)
@@ -168,6 +175,8 @@ public sealed partial class ZoomCanvas : UserControl
         _zoomTo = z;
         _fit = Math.Abs(z - FitZoom) < 1e-4;
         Clamp();
+        if (!Held)
+            (_size, _place) = (z * Side, _offsetTo);
         Animate();
         ZoomChanged?.Invoke();
     }
@@ -189,12 +198,41 @@ public sealed partial class ZoomCanvas : UserControl
             Fit();
     }
 
+    // ---- a click: closer at this place, then the mouse moves the picture. The next click shows the whole one again ----
+
+    /// <summary>Two and three clicks mean something else: only after a moment it is clear that no other one follows.</summary>
+    readonly Delay _single;
+    bool _closer;       // by a click: the pictures that come next are seen in the same way
+    Vector2 _place;     // the offset that was chosen. A small picture may not allow it
+    Point? _drag;       // where the mouse was when it moved the zoomed picture last
+
+    void Click()
+    {
+        _clicks.Stop();   // the next one is the first again
+        if (_picture == null)
+            return;
+        var closer = _fit;
+        ToggleFit(_mouse);
+        _closer = closer;
+        Cursor();
+    }
+
+    void Stay()
+    {
+        _zoomTo = Math.Clamp(_size / Side, FitZoom, MaxZoom);
+        _fit = Math.Abs(_zoomTo - FitZoom) < 1e-4;
+        _offsetTo = _place;
+        Clamp();
+        Snap();
+        ZoomChanged?.Invoke();
+    }
+
     // ---- the magnifier: only while the left button is held down, and without animation ----
 
     /// <summary>A click is shorter than this: the picture must not jump at every one.</summary>
     readonly Delay _hold;
 
-    // Both stay the same for all pictures that are seen until the button is released. So a copy in another size shows the same details
+    // Both stay the same for all pictures that are seen until the button is released or clicked again. So a copy in another size shows the same details
     // in the same size on the screen, and after any other pictures the first one looks as before
     double _size;       // of the magnified picture on the screen: the side of a square as large as it
     double _part = 1;   // of the view that the whole picture takes. A small one does not fill it
@@ -236,8 +274,9 @@ public sealed partial class ZoomCanvas : UserControl
 
     void LetGo()
     {
-        var waiting = _hold.Waiting;
+        var waiting = _hold.Waiting || _drag != null;
         _hold.Stop();
+        _drag = null;
         if (!Held)
         {
             if (waiting)
@@ -256,20 +295,25 @@ public sealed partial class ZoomCanvas : UserControl
         var p = e.GetCurrentPoint(this);
         if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse || !p.Properties.IsLeftButtonPressed)
             return;
+        _single.Stop();
+        _mouse = p.Position;
         if (_clicks.Down(p) == 3)
             return;
-        // A picture that is zoomed already is moved with the mouse instead
-        if (!_fit || _picture == null || !CapturePointer(e.Pointer))
+        if (_picture == null || !CapturePointer(e.Pointer))
             return;
-        _mouse = p.Position;
-        _hold.Start();
+        if (_fit)
+            _hold.Start();
+        else
+            _drag = p.Position;
     }
 
     protected override void OnPointerReleased(PointerRoutedEventArgs e)
     {
         base.OnPointerReleased(e);
+        var held = Held;
         LetGo();
-        _clicks.Up(e.GetCurrentPoint(this));
+        if (_clicks.Up(e.GetCurrentPoint(this)) == 1 && !held)
+            _single.Start();
     }
 
     protected override void OnPointerCanceled(PointerRoutedEventArgs e)
@@ -299,9 +343,21 @@ public sealed partial class ZoomCanvas : UserControl
         _offsetTo = new(Math.Clamp(_offsetTo.X, -mx, mx), Math.Clamp(_offsetTo.Y, -my, my));
     }
 
+    /// <summary>The picture goes exactly as far as the mouse or the finger.</summary>
+    void MoveBy(Point d)
+    {
+        var from = _offsetTo;
+        _offsetTo += new Vector2((float)d.X, (float)d.Y);
+        Clamp();
+        _offset += _offsetTo - from;
+        _place = _offsetTo;
+        _canvas.Invalidate();
+    }
+
+    /// <summary>Fingers. The mouse would go on moving the picture after it is let go.</summary>
     void OnManipulation(object s, ManipulationDeltaRoutedEventArgs e)
     {
-        if (Held)
+        if (Held || e.PointerDeviceType == PointerDeviceType.Mouse)
             return;
         if (e.Delta.Scale != 1)
         {
@@ -310,11 +366,7 @@ public sealed partial class ZoomCanvas : UserControl
             _offset = _offsetTo;
         }
         if (!_fit)
-        {
-            _offsetTo += new Vector2((float)e.Delta.Translation.X, (float)e.Delta.Translation.Y);
-            Clamp();
-            _offset = _offsetTo;
-        }
+            MoveBy(e.Delta.Translation);
         else if (e.IsInertial)
             e.Complete();
         _canvas.Invalidate();
@@ -323,7 +375,18 @@ public sealed partial class ZoomCanvas : UserControl
     protected override void OnPointerMoved(PointerRoutedEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (Held || _hold.Waiting)
+        if (_drag is { } from)
+        {
+            var p = e.GetCurrentPoint(this);
+            if (p.Properties.IsLeftButtonPressed)
+            {
+                _drag = p.Position;
+                MoveBy(new(p.Position.X - from.X, p.Position.Y - from.Y));
+            }
+            else
+                LetGo();   // another button is still down
+        }
+        else if (Held || _hold.Waiting)
         {
             var p = e.GetCurrentPoint(this);
             if (!Held && p.Properties.IsLeftButtonPressed)

@@ -43,13 +43,11 @@ sealed class Clicks
     }
 
     /// <summary>The button goes up. It was no click if it was held down longer or the mouse has moved.</summary>
-    public void Up(PointerPoint p)
+    /// <returns>Which click in a row it was, or 0.</returns>
+    public int Up(PointerPoint p)
     {
         if (_now == 0 || Environment.TickCount64 - _down > Quick || !IsNear(p))
-        {
-            _now = 0;
-            return;
-        }
+            return _now = 0;
         (_done, _now) = (_now, 0);
         if (_done == 1)
             One?.Invoke();
@@ -59,6 +57,7 @@ sealed class Clicks
             _third.Start();
         else
             Two?.Invoke();
+        return _done;
     }
 
     public void Stop()
