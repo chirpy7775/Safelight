@@ -33,7 +33,7 @@
               <BreadcrumbBar x:Name="Crumbs" Grid.Column="2" VerticalAlignment="Center" Margin="8,0" ItemClicked="Crumbs_ItemClicked" />
             </Grid>
             <StackPanel x:Name="ViewTools" Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-              <ToggleButton x:Name="DeepBtn" AutomationProperties.Name="{c:T S='Include subfolders'}" Style="{StaticResource IconToggle}" Width="Auto" Padding="10,0" Click="Deep_Click" ToolTipService.ToolTip="{c:T S='All photos and videos from subfolders in one timeline, by date'}"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE81E;" FontSize="16" /><TextBlock Text="{c:T S='Include subfolders'}" /></StackPanel></ToggleButton>
+              <ToggleButton x:Name="DeepBtn" AutomationProperties.Name="{c:T S='Include subfolders'}" Style="{StaticResource IconToggle}" Width="Auto" Padding="10,0" Click="Deep_Click" ToolTipService.ToolTip="{c:T S='All photos and videos from subfolders together'}"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE81E;" FontSize="16" /><TextBlock Text="{c:T S='Include subfolders'}" /></StackPanel></ToggleButton>
               <DropDownButton x:Name="FilterBtn" Content="{c:T S='All'}" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="{c:T S='What to show'}">
                 <DropDownButton.Flyout><MenuFlyout Placement="Bottom">
                   <RadioMenuFlyoutItem Text="{c:T S='All'}" Tag="0" IsChecked="True" GroupName="filter" Click="Filter_Click" /><RadioMenuFlyoutItem Text="{c:T S='Photos'}" Tag="1" GroupName="filter" Click="Filter_Click" /><RadioMenuFlyoutItem Text="{c:T S='Videos'}" Tag="2" GroupName="filter" Click="Filter_Click" />

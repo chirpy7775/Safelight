@@ -135,12 +135,12 @@ public static class FileScan
         var n = NaturalComparer.Instance;
         // The dates may still be coming in on another thread, and an order that changes meanwhile is an error
         var dates = new Dictionary<MediaItem, DateTime>();
-        if (by == SortBy.Date)
+        if (MediaItem.IsDate(by))
             foreach (var m in list)
-                dates[m] = m.Date;
+                dates[m] = m.DateFor(by);
         Comparison<MediaItem> c = by switch
         {
-            SortBy.Date => (a, b) => dates[a].CompareTo(dates[b]),
+            SortBy.Date or SortBy.Created or SortBy.Modified => (a, b) => dates[a].CompareTo(dates[b]),
             SortBy.Size => (a, b) => a.Size.CompareTo(b.Size),
             SortBy.Type => (a, b) => string.Compare(Path.GetExtension(a.Path), Path.GetExtension(b.Path), StringComparison.OrdinalIgnoreCase),
             _ => (a, b) => 0

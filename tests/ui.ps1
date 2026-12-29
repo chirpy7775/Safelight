@@ -927,6 +927,58 @@ Test 'long list' {
         Quit
     }
 }
+# The menu is a window of its own
+function Choose($h, [string]$Button, [string]$Line) {
+    $any = [Windows.Automation.AutomationElement]
+    (As (Find $h $Button) ([Windows.Automation.InvokePattern])).Invoke()
+    $mine = New-Object Windows.Automation.PropertyCondition($any::ProcessIdProperty, (Shown)[0].Id)
+    $c = New-Object Windows.Automation.AndCondition((New-Object Windows.Automation.PropertyCondition($any::NameProperty, $Line)),
+        (New-Object Windows.Automation.PropertyCondition($any::ControlTypeProperty, [Windows.Automation.ControlType]::MenuItem)))
+    $e = Wait { foreach ($w in $any::RootElement.FindAll('Children', $mine)) { $w.FindFirst('Descendants', $c) } }
+    Check $e "no $Line in the menu"
+    Start-Sleep -Milliseconds 500   # it opens slowly
+    $q = $e.Current.BoundingRectangle
+    [void][Win]::SetCursorPos($q.X + $q.Width / 2, $q.Y + $q.Height / 2); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150
+    [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40; [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep 1
+}
+Test 'sorting' {
+    $dir = "$work\sorting"
+    New-Item -ItemType Directory $dir | Out-Null
+    # taken, created, modified
+    $dates = @{ '1' = 2015, 2022, 2019; '2' = 2009, 2023, 2021; '3' = 2012, 2021, 2020 }
+    foreach ($n in '1', '2', '3') {
+        $f = "$dir\$n.mp4"; $d = $dates[$n]
+        Copy-Item "$PSScriptRoot\samples\clip.mp4" $f; Film $f "$($d[0])-06-07 08:09:10"
+        (Get-Item $f).CreationTime = "$($d[1])-02-03"; (Get-Item $f).LastWriteTime = "$($d[2])-04-05"
+    }
+    function Order {
+        (1..3 | ForEach-Object { [pscustomobject]@{ N = $_; R = (Find $h "$_.mp4").Current.BoundingRectangle } } | Sort-Object { $_.R.Y }, { $_.R.X } | ForEach-Object N) -join ' '
+    }
+    function Is([string]$Want, [string]$What) { Check (Wait { (Order) -eq $Want } 5) "$What`: $(Order), not $Want" }
+    Given @{ StartPage = 'Folders'; LastFolder = $dir }
+    Start-Process $exe
+    $h = Titled 'Safelight'; Check $h 'no window'
+    Is '1 2 3' 'by name'
+    foreach ($s in ('Date taken', '2 3 1'), ('Date created', '3 1 2'), ('Date modified', '1 3 2')) { Choose $h 'Sort' $s[0]; Is $s[1] $s[0] }
+    Choose $h 'Sort' 'Descending'; Is '2 3 1' 'the other way round'
+    # All subfolders together: by the date taken at first, and the choice counts there too
+    (As (Find $h 'Include subfolders') ([Windows.Automation.TogglePattern])).Toggle()
+    Is '1 3 2' 'with the subfolders'
+    Check (Find $h '7 June 2009') 'no title above the day'
+    Choose $h 'Sort' 'Date created'; Is '2 1 3' 'with the subfolders by the date created'
+    Check (Find $h '3 February 2023') 'no title above the day it was created'
+    [void](Shot $h 'sorting')
+    Choose $h 'Sort' 'Name'; Is '3 2 1' 'with the subfolders by name'
+    Check (Gone $h '3 February 2023') 'titles with dates in an order by name'
+    (As (Find $h 'List') ([Windows.Automation.TogglePattern])).Toggle()
+    Is '3 2 1' 'the list'
+    Choose $h 'Sort' 'Date modified'; Is '2 3 1' 'the list by the date modified'
+    Check (Find $h '05.04.2021 00:00') 'the list shows another date'
+    [void](Shot $h 'sorting list')
+    (As (Find $h 'Include subfolders') ([Windows.Automation.TogglePattern])).Toggle()
+    Is '2 3 1' 'without the subfolders again'
+}
 Test 'only what is in sight is read' {
     $dir = "$work\sight"
     New-Item -ItemType Directory $dir | Out-Null

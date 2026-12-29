@@ -262,7 +262,7 @@ public sealed partial class MediaGrid
         }
         else if (_late.Count > 0)
             done = false;
-        if (done && pictures && Lines)
+        if (done && pictures && Lines && _by is not (SortBy.Created or SortBy.Modified))
             ReadDates(first, last);
         return done && pictures;
     }
@@ -347,7 +347,7 @@ public sealed partial class MediaGrid
             return true;
         if (spent)
             return false;
-        c.Bind(m, _selected.Contains(m.Path), i == _current, pixels);
+        c.Bind(m, _selected.Contains(m.Path), i == _current, pixels, _by);
         return true;
     }
 

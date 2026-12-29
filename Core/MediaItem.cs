@@ -20,6 +20,9 @@ public sealed class MediaItem
     public string Name => System.IO.Path.GetFileName(Path) is { Length: > 0 } n ? n : Path;
     /// <summary>What files are sorted by. Without a date inside it is the earlier one of the two dates of the file: a copy is created later than it was changed.</summary>
     public DateTime Date => Taken ?? (!IsFolder && Known(Created) && (Created < Modified || !Known(Modified)) ? Created : Modified);
+    /// <summary>The date that a list in this order goes by, or shows.</summary>
+    public DateTime DateFor(SortBy by) => by == SortBy.Created ? Created : by == SortBy.Modified ? Modified : Date;
+    public static bool IsDate(SortBy by) => by is SortBy.Date or SortBy.Created or SortBy.Modified;
     /// <summary>Not every disk keeps every date.</summary>
     public static bool Known(DateTime t) => t.Year >= 1980;
     public bool IsVideo => Kind == MediaKind.Video;

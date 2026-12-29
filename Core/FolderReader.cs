@@ -40,7 +40,7 @@ public static class FolderReader
             List<MediaItem> dated = [];
             if (sorts != null)
                 dated = [.. list.Where(m => SortOf(m, sorts).by == SortBy.Date)];
-            else if (!Settings.Current.FolderList || Settings.Current.FolderSort == SortBy.Date)
+            else if (Settings.Current.DeepSort == SortBy.Date)
                 dated = list;
             List<MediaItem> unread = [];
             if (dated.Count > 0)
@@ -62,13 +62,10 @@ public static class FolderReader
     public static List<MediaItem> Order(IEnumerable<MediaItem> files, Dictionary<string, Sorting>? sorts) =>
         sorts == null ? Together(files) : AsInTree(files, sorts);
 
-    /// <summary>The order of files from many folders: the newest first, but on the page with the folders the list can be sorted in another way.</summary>
-    public static List<MediaItem> Together(IEnumerable<MediaItem> files)
+    static List<MediaItem> Together(IEnumerable<MediaItem> files)
     {
-        if (!Settings.Current.FolderList)
-            return [.. files.OrderByDescending(m => m.Date)];
         List<MediaItem> list = [.. files];
-        FileScan.Sort(list, Settings.Current.FolderSort, Settings.Current.FolderSortDesc);
+        FileScan.Sort(list, Settings.Current.DeepSort, Settings.Current.DeepSortDesc);
         return list;
     }
 
@@ -123,7 +120,7 @@ public static class FolderReader
                         await Helper.Fill(m);
                 });
             }
-            finally { Cache.PutMeta([.. part.Where(m => m.Read)]); }
+            finally { Cache.PutMeta(part); }
         }
     }
 }

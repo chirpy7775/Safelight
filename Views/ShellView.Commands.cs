@@ -251,7 +251,7 @@ public sealed partial class ShellView
     {
         S.FolderList = ListBtn.IsChecked == true;
         TileSlider.IsEnabled = !S.FolderList;
-        FolderGrid.Dated = _deep && !S.FolderList;
+        FolderGrid.Dated = _deep && !S.FolderList && MediaItem.IsDate(Order.by);
         FolderGrid.Lines = S.FolderList;
         _ = LoadFolder(false);
         FolderGrid.FocusGrid();
@@ -296,11 +296,12 @@ public sealed partial class ShellView
             };
             menu.Items.Add(item);
         }
-        foreach (var (by, text) in new[] { (SortBy.Name, Tr("Name")), (SortBy.Date, Tr("Date taken")), (SortBy.Size, Tr("Size")), (SortBy.Type, Tr("Type")) })
-            Add(text, "by", S.FolderSort == by, () => S.FolderSort = by);
+        foreach (var (by, text) in new[] { (SortBy.Name, Tr("Name")), (SortBy.Date, Tr("Date taken")), (SortBy.Created, Tr("Date created")),
+            (SortBy.Modified, Tr("Date modified")), (SortBy.Size, Tr("Size")), (SortBy.Type, Tr("Type")) })
+            Add(text, "by", Order.by == by, () => Order = (by, Order.desc));
         menu.Items.Add(new MenuFlyoutSeparator());
-        Add(Tr("Ascending"), "dir", !S.FolderSortDesc, () => S.FolderSortDesc = false);
-        Add(Tr("Descending"), "dir", S.FolderSortDesc, () => S.FolderSortDesc = true);
+        Add(Tr("Ascending"), "dir", !Order.desc, () => Order = (Order.by, false));
+        Add(Tr("Descending"), "dir", Order.desc, () => Order = (Order.by, true));
         menu.ShowAt(SortBtn);
     }
 

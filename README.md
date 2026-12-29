@@ -7,7 +7,7 @@ A portable photo and video viewer for Windows with a native Windows 11 look.
 It covers three ways of looking at pictures in one app:
 
 - **Viewer.** Open a file, flip through the rest of the folder with the arrow keys, press Esc to close. If the folder is open in File Explorer, the order of files is the same as there. A sidebar next to the picture shows the folder tree: click a folder to look through it. With “Include subfolders” switched on, that goes through everything inside it. Settings can also show the files in the sidebar, inside their folders or below them. A double click on the picture leads back to its folder.
-- **Folders.** A folder tree, thumbnails with file names or a list with dates and sizes, and a preview pane, plus copy, move, rename and delete to the Recycle Bin.
+- **Folders.** A folder tree, thumbnails with file names or a list with dates and sizes, and a preview pane. The files can be sorted by name, size, type, and by the date they were taken, created or modified, also those of all subfolders together. Plus copy, move, rename and delete to the Recycle Bin.
 - **Gallery.** All photos and videos from the chosen folders and their subfolders in one timeline, sorted by the date they were taken, like the gallery on a phone.
 
 | Viewer | Video |

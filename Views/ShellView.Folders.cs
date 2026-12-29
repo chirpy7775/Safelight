@@ -23,6 +23,19 @@ public sealed partial class ShellView
     readonly Delay _changed;            // the folder, on the disk
     long _firstChange;
 
+    /// <summary>How the files are sorted. All subfolders together have their own order.</summary>
+    Sorting Order
+    {
+        get => _deep ? (S.DeepSort, S.DeepSortDesc) : (S.FolderSort, S.FolderSortDesc);
+        set
+        {
+            if (_deep)
+                (S.DeepSort, S.DeepSortDesc) = value;
+            else
+                (S.FolderSort, S.FolderSortDesc) = value;
+        }
+    }
+
     void Back()
     {
         if (_page == "Folders" && _back.Count > 0)
@@ -112,10 +125,7 @@ public sealed partial class ShellView
     }
 
     /// <summary>What the list is to show. The buttons may change while the folder is being read.</summary>
-    sealed record Request(string Folder, bool Deep, string Search, bool Lines, SortBy By, bool Desc)
-    {
-        public bool ByDate => Deep && !Lines || By == SortBy.Date;
-    }
+    sealed record Request(string Folder, bool Deep, string Search, bool Lines, SortBy By, bool Desc);
 
     /// <param name="reset">From the top. Otherwise the list stays where it is.</param>
     /// <param name="cameFrom">Selected then.</param>
@@ -135,7 +145,7 @@ public sealed partial class ShellView
         _listing = true;
         _again = false;
         DatesBusy.IsActive = false;
-        var what = new Request(_folder, _deep, Search.Text.Trim(), S.FolderList, S.FolderSort, S.FolderSortDesc);
+        var what = new Request(_folder, _deep, Search.Text.Trim(), S.FolderList, Order.by, Order.desc);
         try
         {
             var (files, unread) = await ReadFolder(what, ct);
@@ -149,7 +159,7 @@ public sealed partial class ShellView
             if (_again)
                 _changed.Start();
             if (!dates.IsCompleted)
-                await ShowDates(dates, what, ct);
+                await ShowDates(dates, unread, what, ct);
         }
         catch (Exception) when (ct.IsCancellationRequested) { }
         catch (Exception e) { ShowFailure(e); }
@@ -170,13 +180,13 @@ public sealed partial class ShellView
             files.AddRange(FileScan.Media(what.Folder, what.Deep || search, ct, n => found = n).Where(m => Match(m, what.Search)));
             MediaItem.Keep(files, before);
             List<MediaItem> unread = [];
-            if (what.ByDate || what.Lines)
+            if (what.By == SortBy.Date || what.Lines)
             {
                 var known = Cache.LoadMeta(what.Folder);
                 unread = [.. files.Where(m => !m.IsFolder && !m.Read && !Cache.Fill(m, known) && !m.Offline)];
             }
             // Without the order by date nobody needs all of them. A list reads them for the lines in sight
-            return (Sorted(files, what), what.ByDate ? unread : []);
+            return (Sorted(files, what), what.By == SortBy.Date ? unread : []);
         }, ct);
         while (await Task.WhenAny(reading, Task.Delay(300, ct)) != reading)
         {
@@ -193,10 +203,7 @@ public sealed partial class ShellView
     static List<MediaItem> Sorted(List<MediaItem> all, Request what)
     {
         var files = all.Where(m => !m.IsFolder).ToList();
-        if (what.Deep)
-            files = FolderReader.Together(files);
-        else
-            FileScan.Sort(files, what.By, what.Desc);
+        FileScan.Sort(files, what.By, what.Desc);
         return [.. all.Where(m => m.IsFolder), .. files];
     }
 
@@ -207,7 +214,7 @@ public sealed partial class ShellView
         _listed = what.Folder;
         _fresh = false;
         FolderBusy.IsActive = FolderGrid.Waiting = false;
-        FolderGrid.Dated = what.Deep && !what.Lines;
+        FolderGrid.Dated = what.Deep && !what.Lines && MediaItem.IsDate(what.By);
         FolderGrid.ShowNames = !what.Deep;
         FolderGrid.ShowSort(what.By, what.Desc);
         FolderGrid.EmptyMessage = what.Search.Length > 0 ? Tr("Nothing found") : Tr("No photos or videos here");
@@ -236,12 +243,13 @@ public sealed partial class ShellView
     }
 
     /// <summary>The files are there already, now their dates come and with them the right order.</summary>
-    async Task ShowDates(Task dates, Request what, CancellationToken ct)
+    async Task ShowDates(Task dates, List<MediaItem> unread, Request what, CancellationToken ct)
     {
         DatesBusy.IsActive = true;
         while (await Task.WhenAny(dates, Task.Delay(500, ct)) != dates)
         {
             ct.ThrowIfCancellationRequested();
+            FolderCount.Text = Tr("Reading the dates…") + $"  {unread.Count(m => m.Read):N0} / {unread.Count:N0}";
             if (what.Lines)
                 FolderGrid.ShowDetails();
         }
@@ -259,7 +267,9 @@ public sealed partial class ShellView
         }
         while (before != _files);   // renamed meanwhile
         _files = sorted;
-        FolderGrid.Reorder([.. _files.Where(Pass)]);
+        List<MediaItem> shown = [.. _files.Where(Pass)];
+        FolderGrid.Reorder(shown);
+        FolderCount.Text = Count(shown);
     }
 
     void ShowFailure(Exception e)

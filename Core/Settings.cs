@@ -3,9 +3,10 @@ using System.Text.Json.Serialization;
 
 namespace Safelight.Core;
 
+/// <summary>Date is that of the shot, see <see cref="MediaItem.Date"/>.</summary>
 public enum SortBy
 {
-    Name, Date, Size, Type
+    Name, Date, Size, Type, Created, Modified
 }
 
 /// <summary>What the sidebar of the viewer shows: only the folders, also the files inside of them, or the files below all folders.</summary>
@@ -34,6 +35,9 @@ public sealed class Settings
     public double FolderTile { get; set; } = 168;
     public SortBy FolderSort { get; set; } = SortBy.Name;
     public bool FolderSortDesc { get; set; }
+    /// <summary>The same for the files of all subfolders together: the newest first, unless it is chosen otherwise.</summary>
+    public SortBy DeepSort { get; set; } = SortBy.Date;
+    public bool DeepSortDesc { get; set; } = true;
     /// <summary>Lines with the date and the size instead of tiles.</summary>
     public bool FolderList { get; set; }
     public bool FolderPreview { get; set; } = true;

@@ -422,17 +422,17 @@ public class TreeTests : Files
         Assert.Equal("a.jpg", FolderReader.Order(files, sorts)[0].Name);
         Assert.Empty(FolderReader.ReadDeep(At("nowhere"), false, default).files);
         Assert.Empty(FolderReader.ReadDeep(Dir, true, new(true)).files);   // nobody waits for it any more
-        // The list there can be sorted in another way
+        // It can be sorted in another way there
         var s = Settings.Current;
-        var before = (s.FolderList, s.FolderSort, s.FolderSortDesc);
+        var before = (s.DeepSort, s.DeepSortDesc);
         try
         {
-            (s.FolderList, s.FolderSort, s.FolderSortDesc) = (true, SortBy.Name, true);
+            (s.DeepSort, s.DeepSortDesc) = (SortBy.Name, true);
             (files, _, unread) = FolderReader.ReadDeep(Dir, false, default);
             Assert.Equal(["z.mp4", "y.jpg", "x.jpg", "o.jpg", "b.jpg", "a.jpg"], files.Select(m => m.Name));
             Assert.Empty(unread);
         }
-        finally { (s.FolderList, s.FolderSort, s.FolderSortDesc) = before; }
+        finally { (s.DeepSort, s.DeepSortDesc) = before; }
     }
 
     [Fact]

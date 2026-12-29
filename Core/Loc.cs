@@ -40,7 +40,7 @@ public static class Loc
         ["Include subfolders"] = "С подпапками",
         ["Go through the files of the chosen folder and of all its subfolders"] = "Листать файлы выбранной папки вместе со всеми подпапками",
         ["With all subfolders ({0:N0})"] = "Вместе с подпапками ({0:N0})",
-        ["All photos and videos from subfolders in one timeline, by date"] = "Все фото и видео из вложенных папок одной лентой по дате",
+        ["All photos and videos from subfolders together"] = "Все фото и видео из вложенных папок вместе",
         ["All"] = "Всё",
         ["What to show"] = "Что показывать",
         ["Photos"] = "Фото",

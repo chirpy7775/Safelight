@@ -72,7 +72,8 @@ public sealed partial class MediaGrid : UserControl
 
     readonly Wheel _wheel;
     readonly Clicks _clicks = new(three: false);
-    readonly Dictionary<SortBy, FontIcon> _arrows = [];
+    readonly Dictionary<SortBy, (TextBlock text, FontIcon arrow)> _heading = [];
+    SortBy _by = SortBy.Date;
 
     public MediaGrid()
     {
@@ -123,7 +124,7 @@ public sealed partial class MediaGrid : UserControl
             WatchLabel();
             var i = _layout.IndexAt(e.ScrollOffset);
             if (i >= 0 && i < _items.Count)
-                e.Content = Month(_items[i] is DateHeader h ? h.Date : ((MediaItem)_items[i]).Date);
+                e.Content = Month(_items[i] is DateHeader h ? h.Date : ((MediaItem)_items[i]).DateFor(_by));
         };
         Scroll.Loaded += (_, _) => AttachDates();
         SizeChanged += (_, _) =>
@@ -142,10 +143,10 @@ public sealed partial class MediaGrid : UserControl
     {
         foreach (var (by, text, column) in new[] { (SortBy.Name, Tr("Name"), 2), (SortBy.Date, Tr("Date"), 3), (SortBy.Type, Tr("Type"), 4), (SortBy.Size, Tr("Size"), 5) })
         {
-            var arrow = _arrows[by] = new FontIcon { FontSize = 8, Visibility = Visibility.Collapsed };
+            var title = _heading[by] = (new() { Text = text, Style = App.Look("Label") }, new() { FontSize = 8, Visibility = Visibility.Collapsed });
             var inside = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            inside.Children.Add(new TextBlock { Text = text, Style = App.Look("Label") });
-            inside.Children.Add(arrow);
+            inside.Children.Add(title.text);
+            inside.Children.Add(title.arrow);
             var right = by == SortBy.Size;
             var b = new Button
             {
@@ -171,14 +172,17 @@ public sealed partial class MediaGrid : UserControl
         Heads.SizeChanged += (_, e) => MediaCell.SetColumns(Heads, e.NewSize.Width);
     }
 
-    /// <summary>The arrow at the column the list is sorted by.</summary>
+    /// <summary>The list is sorted by this: the arrow is at that column, and the column with the date shows the one that matters.</summary>
     public void ShowSort(SortBy by, bool desc)
     {
-        foreach (var (k, a) in _arrows)
+        _by = by;
+        _heading[SortBy.Date].text.Text = by == SortBy.Created ? Tr("Date created") : by == SortBy.Modified ? Tr("Date modified") : Tr("Date");
+        foreach (var (k, (_, arrow)) in _heading)
         {
-            a.Visibility = k == by ? Visibility.Visible : Visibility.Collapsed;
-            a.Glyph = desc ? "\uE70D" : "\uE70E";
+            arrow.Visibility = k == by || k == SortBy.Date && MediaItem.IsDate(by) ? Visibility.Visible : Visibility.Collapsed;
+            arrow.Glyph = desc ? "\uE70D" : "\uE70E";
         }
+        ShowDetails();
     }
 
     double Caption => ShowNames ? 28 : 0;
@@ -312,7 +316,9 @@ public sealed partial class MediaGrid : UserControl
             DateTime last = default;
             foreach (var m in _source)
             {
-                var d = _byMonth ? new DateTime(m.Date.Year, m.Date.Month, 1) : m.Date.Date;
+                var d = m.DateFor(_by).Date;
+                if (_byMonth)
+                    d = new(d.Year, d.Month, 1);
                 if (d != last)
                 {
                     list.Add(new DateHeader(d, _byMonth));
@@ -458,7 +464,7 @@ public sealed partial class MediaGrid : UserControl
     {
         foreach (var (i, c) in _live)
             if (c.Item is { } m)
-                c.Bind(m, _selected.Contains(m.Path), i == _current, Pixels);
+                c.Bind(m, _selected.Contains(m.Path), i == _current, Pixels, _by);
         Ask();
         SelectionChanged?.Invoke();
     }
@@ -467,7 +473,7 @@ public sealed partial class MediaGrid : UserControl
     public void ShowDetails()
     {
         foreach (var c in _live.Values)
-            c.Details();
+            c.Details(_by);
     }
 
     // ---- input ----

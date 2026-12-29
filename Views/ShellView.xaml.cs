@@ -87,8 +87,10 @@ public sealed partial class ShellView : UserControl
         // As in Explorer: the same title again turns the order round, dates and sizes begin with the largest
         FolderGrid.SortAsked += by =>
         {
-            S.FolderSortDesc = S.FolderSort == by ? !S.FolderSortDesc : by is SortBy.Date or SortBy.Size;
-            S.FolderSort = by;
+            var (now, desc) = Order;
+            if (by == SortBy.Date && MediaItem.IsDate(now))
+                by = now;   // one column for all three dates
+            Order = (by, by == now ? !desc : by is SortBy.Date or SortBy.Size);
             _ = LoadFolder(true);
         };
         FolderGrid.FilesDropped += async (files, move) =>

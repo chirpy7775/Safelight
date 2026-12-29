@@ -206,7 +206,8 @@ sealed class MediaCell
     // ---- file ----
 
     /// <param name="pixels">Size of the tile on the screen.</param>
-    public void Bind(MediaItem m, bool selected, bool current, double pixels)
+    /// <param name="by">What the list is sorted by.</param>
+    public void Bind(MediaItem m, bool selected, bool current, double pixels, SortBy by)
     {
         if (Item != m)
         {
@@ -227,7 +228,7 @@ sealed class MediaCell
             _asked = _ahead = false;   // it may work now
         Mark(selected, current);
         Badges();
-        Details();
+        Details(by);
     }
 
     /// <summary>A larger tile may need a sharper picture.</summary>
@@ -240,11 +241,11 @@ sealed class MediaCell
     }
 
     /// <summary>The date the photo was taken may become known later than the rest.</summary>
-    public void Details()
+    public void Details(SortBy by)
     {
         if (!_line || Item is not { } m)
             return;
-        _more[0].Text = m.IsFolder || m.Read || m.Offline ? m.Date.ToString("dd.MM.yyyy HH:mm") : "";
+        _more[0].Text = m.IsFolder || m.Read || m.Offline || by is SortBy.Created or SortBy.Modified ? m.DateFor(by).ToString("dd.MM.yyyy HH:mm") : "";
         _more[1].Text = m.IsFolder ? Tr("Folder") : Path.GetExtension(m.Path).TrimStart('.').ToUpperInvariant();
         _more[2].Text = m.IsFolder ? "" : ViewerView.SizeText(m.Size);
     }

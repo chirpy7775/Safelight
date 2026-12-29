@@ -557,6 +557,21 @@ public class OtherTests : Files
         Assert.Equal(2, Cache.LoadMeta(Dir).Count);
         await FolderReader.ReadUnknown([new() { Path = At("nothing.jpg") }]);   // and one that is gone does not stop the others
     }
+
+    [Theory]
+    [InlineData(SortBy.Name, "1 2 3")]
+    [InlineData(SortBy.Date, "2 3 1")]
+    [InlineData(SortBy.Created, "3 1 2")]
+    [InlineData(SortBy.Modified, "1 3 2")]
+    public void SortedByEachDate(SortBy by, string order)
+    {
+        MediaItem Of(string name, int taken, int created, int modified) => new() { Path = At(name), Taken = new(taken, 1, 1), Created = new(created, 1, 1), Modified = new(modified, 1, 1) };
+        List<MediaItem> list = [Of("3", 2012, 2021, 2020), Of("1", 2015, 2022, 2019), Of("2", 2009, 2023, 2021)];
+        FileScan.Sort(list, by, false);
+        Assert.Equal(order, string.Join(' ', list.Select(m => m.Name)));
+        FileScan.Sort(list, by, true);
+        Assert.Equal(order, string.Join(' ', list.AsEnumerable().Reverse().Select(m => m.Name)));
+    }
 }
 
 public class VideoThumbnailerTests

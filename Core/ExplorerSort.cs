@@ -127,7 +127,8 @@ public static unsafe class ExplorerSort
                 10 => SortBy.Name,
                 12 => SortBy.Size,
                 4 => SortBy.Type,
-                14 or 15 => SortBy.Date,
+                14 => SortBy.Modified,
+                15 => SortBy.Created,
                 _ => null
             }
                 : c.Set == ItemDate && c.Id == 100 || c.Set == Photo && c.Id == 36867 ? SortBy.Date : null;
