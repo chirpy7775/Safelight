@@ -20,7 +20,7 @@ public sealed partial class MediaGrid
     readonly List<MediaCell> _free = [];
     readonly Stack<TextBlock> _freeHeads = new();
     readonly HashSet<MediaCell> _late = [];
-    (bool lines, double caption) _shape;
+    (bool lines, bool names) _shape;
     int _version, _jump;
     double? _aim;        // the list goes there, but it is not there yet
     double _top;         // of the last frame
@@ -98,7 +98,7 @@ public sealed partial class MediaGrid
     /// <summary>All places have changed. The tiles in sight move to the new ones, the others are given back.</summary>
     void Fit()
     {
-        var shape = (Lines, Lines ? 0 : Caption);
+        var shape = (Lines, !Lines && ShowNames);
         if (shape != _shape)
         {
             foreach (var c in _live.Values.Concat(_spare.Values))
@@ -335,7 +335,7 @@ public sealed partial class MediaGrid
             c.Index = i;
             _live[i] = c;
         }
-        c.Place(_layout.RectOf(i));
+        c.Place(_layout.RectOf(i), _layout.CaptionOf(i));
         c.Version = _version;
         return true;
     }
@@ -353,7 +353,7 @@ public sealed partial class MediaGrid
 
     MediaCell Make()
     {
-        var c = new MediaCell(_shape.lines, _shape.caption, _slim);
+        var c = new MediaCell(_shape.lines, _shape.names, _slim);
         var e = c.Root;
         e.Tapped += (_, a) =>
         {

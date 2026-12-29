@@ -11,7 +11,7 @@ public sealed class MediaLayout
 
     struct Row
     {
-        public double Y, H; public int First, Count;
+        public double Y, H, Caption; public int First, Count;
     }
 
     IReadOnlyList<object> _items = [];
@@ -32,12 +32,13 @@ public sealed class MediaLayout
     }
 
     public double Tile { get; private set; } = 168;
-    public double Caption { get; private set; }
+    /// <summary>The height of the names below the tiles, and of those in a row with a folder: they are larger.</summary>
+    public (double Files, double Folders) Caption { get; private set; }
     public bool Mosaic { get; private set; }
     /// <summary>One item in a row, as in the details view of Explorer.</summary>
     public bool Lines { get; private set; }
 
-    public void Set(IReadOnlyList<object> items, double tile, double caption, bool mosaic, bool lines)
+    public void Set(IReadOnlyList<object> items, double tile, (double Files, double Folders) caption, bool mosaic, bool lines)
     {
         _items = items;
         Tile = tile;
@@ -95,7 +96,7 @@ public sealed class MediaLayout
                     _x[i] = c * (cell + Gap);
                     _w[i] = cell;
                 }
-                h = cell + Caption;
+                h = cell;
             }
             else
             {
@@ -118,11 +119,13 @@ public sealed class MediaLayout
                     _w[k] = ((MediaItem)_items[k]).Aspect * h;
                     x += _w[k] + Gap;
                 }
-                h += Caption;
             }
+            // The folders come first in a list, so the first one tells
+            var caption = _items[first] is MediaItem { IsFolder: true } ? Caption.Folders : Caption.Files;
+            h += caption;
             for (var k = first; k < i; k++)
                 _rowOf[k] = _rows.Count;
-            _rows.Add(new Row { Y = y, H = h, First = first, Count = i - first });
+            _rows.Add(new Row { Y = y, H = h, Caption = caption, First = first, Count = i - first });
             y += h + Gap;
         }
         Height = y;
@@ -152,6 +155,9 @@ public sealed class MediaLayout
     }
 
     public Rect RectOf(int i) => i < 0 || i >= _items.Count || _rows.Count == 0 ? default : new(_x[i], _rows[_rowOf[i]].Y, _w[i], _rows[_rowOf[i]].H);
+
+    /// <summary>How much of the height of a tile its name takes.</summary>
+    public double CaptionOf(int i) => _rows[_rowOf[i]].Caption;
 
     /// <summary>The item reached from another one with an arrow key.</summary>
     public int Move(int i, int dx, int dy)

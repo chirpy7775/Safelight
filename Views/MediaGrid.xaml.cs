@@ -185,7 +185,8 @@ public sealed partial class MediaGrid : UserControl
         ShowDetails();
     }
 
-    double Caption => ShowNames ? 28 : 0;
+    /// <summary>One line of small text, and two lines of larger text for the folders: their names are all that tells them apart.</summary>
+    (double files, double folders) Caption => ShowNames ? (28, 46) : (0, 0);
 
     MediaItem? TopItem()
     {

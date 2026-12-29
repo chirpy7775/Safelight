@@ -22,12 +22,13 @@ sealed class MediaCell
     readonly ImageBrush _brush = new() { Stretch = Stretch.UniformToFill };
     readonly ToolTip _tip = new();
     readonly bool _line, _plain;
-    readonly double _caption;
+    double _caption;   // the height of the name under a tile
     readonly TextBlock? _name;
     readonly TextBlock[] _more = [];   // date, type and size in the list
     FontIcon? _icon, _heart;
     Border? _badge, _hover, _frame;
     CheckBox? _check;
+    bool _large;       // the name, as it is for a folder
 
     Rect _at = new(0, 0, 0, 0);
     ThumbSize _size;
@@ -43,11 +44,11 @@ sealed class MediaCell
     public event Action<MediaCell, bool>? Checked;
 
     /// <param name="line">A line of the list, not a tile.</param>
-    /// <param name="caption">The height of the name under a tile.</param>
+    /// <param name="names">Under the tiles. A line always has one.</param>
     /// <param name="plain">Without the box for selecting.</param>
-    public MediaCell(bool line, double caption, bool plain)
+    public MediaCell(bool line, bool names, bool plain)
     {
-        (_line, _plain, _caption) = (line, plain, line ? 0 : caption);
+        (_line, _plain) = (line, plain);
         _picture.Background = _brush;
         _box.Child = _picture;
         _box.Style = Blank;
@@ -79,13 +80,12 @@ sealed class MediaCell
             _more[2].HorizontalAlignment = HorizontalAlignment.Right;
             _more[2].Margin = new(0, 0, 12, 0);
         }
-        else if (caption > 0)
+        else if (names)
             _name = new()
             {
                 IsHitTestVisible = false,
                 FontSize = 12,
                 Margin = new(4, 0, 4, 0),
-                Height = caption,
                 Padding = new(0, 6, 0, 0),
                 VerticalAlignment = VerticalAlignment.Bottom,
                 TextAlignment = TextAlignment.Center,
@@ -101,6 +101,7 @@ sealed class MediaCell
     static readonly Style Blank = App.Look("Blank"), Tile = App.Look("Tile"), Chosen = App.Look("SelectedFrame"), Focused = App.Look("CurrentFrame"),
         LineHover = App.Look("LineHover"), LineSelected = App.Look("LineSelected");
 
+    const double HeartEdge = 8, BadgeEdge = 6;
     /// <summary>The margin of what is on the picture of a tile, above the name.</summary>
     Thickness Above(double m) => new(m, m, m, m + _caption);
 
@@ -137,9 +138,12 @@ sealed class MediaCell
 
     // ---- place ----
 
-    public void Place(Rect r)
+    /// <param name="caption">The part of the height that the name takes.</param>
+    public void Place(Rect r, double caption)
     {
         _resting = false;
+        if (!_line && caption != _caption)
+            Leave(caption);
         if (r.X != _at.X)
             Canvas.SetLeft(Root, r.X);
         if (r.Y != _at.Y)
@@ -157,6 +161,33 @@ sealed class MediaCell
             FolderSize();
     }
 
+    /// <summary>The place for the name: everything else is above it.</summary>
+    void Leave(double caption)
+    {
+        _caption = caption;
+        if (_name != null)
+            _name.Height = caption;
+        _box.Margin = Above(0);
+        foreach (var e in new FrameworkElement?[] { _icon, _hover, _frame })
+            if (e != null)
+                e.Margin = Above(0);
+        if (_heart != null)
+            _heart.Margin = Above(HeartEdge);
+        if (_badge != null)
+            _badge.Margin = Above(BadgeEdge);
+    }
+
+    /// <summary>A folder has no picture, so its name is what is looked for.</summary>
+    void NameSize(bool large)
+    {
+        if (_name == null || _line || _large == large)
+            return;
+        _large = large;
+        _name.FontSize = large ? 14 : 12;
+        _name.TextWrapping = large ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        _name.MaxLines = large ? 2 : 1;
+    }
+
     /// <summary>Not needed now, until the next use.</summary>
     public void Rest()
     {
@@ -165,7 +196,7 @@ sealed class MediaCell
         Clear();
         _brush.ImageSource = null;
         AutomationProperties.SetName(Root, "");
-        Place(new(_at.X, -5000, _at.Width, _at.Height));
+        Place(new(_at.X, -5000, _at.Width, _at.Height), _caption);
         _resting = true;
     }
 
@@ -214,6 +245,7 @@ sealed class MediaCell
             Clear();
             Item = m;
             AutomationProperties.SetName(Root, m.Name);
+            NameSize(m.IsFolder);
             if (_name != null)
                 _name.Text = m.Name;
             _box.Style = m.IsFolder ? null : Blank;
@@ -282,7 +314,7 @@ sealed class MediaCell
         {
             _heart = Add(new FontIcon { Glyph = "\uEB52", FontSize = _line ? 12 : 14, IsHitTestVisible = false }, 2);
             (_heart.HorizontalAlignment, _heart.VerticalAlignment) = _line ? (HorizontalAlignment.Right, VerticalAlignment.Center) : (HorizontalAlignment.Left, VerticalAlignment.Bottom);
-            _heart.Margin = Above(8);
+            _heart.Margin = Above(HeartEdge);
             if (!_line)
                 _heart.Foreground = White(255);
         }
@@ -293,7 +325,7 @@ sealed class MediaCell
         {
             CornerRadius = new(4),
             Padding = new(6, 1, 6, 2),
-            Margin = Above(6),
+            Margin = Above(BadgeEdge),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Bottom,
             IsHitTestVisible = false,
@@ -448,6 +480,6 @@ sealed class MediaCell
         if (Item is not { } m)
             return;
         _tip.Content = m.Name;
-        _tip.Visibility = _name != null && m.Name.Length < (_line ? 40 : 22) ? Visibility.Collapsed : Visibility.Visible;
+        _tip.Visibility = _name is { IsTextTrimmed: false } ? Visibility.Collapsed : Visibility.Visible;
     }
 }

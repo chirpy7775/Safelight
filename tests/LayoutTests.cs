@@ -15,7 +15,7 @@ public class LayoutTests
             items.Add(new MediaItem { Path = $@"C:\{i}.jpg", Width = i % 3 == 0 ? 300 : 200, Height = 200 });
         }
         var l = new MediaLayout();
-        l.Set(items, tile, 0, mosaic, lines);
+        l.Set(items, tile, (0, 0), mosaic, lines);
         l.Width = width;
         return l;
     }
@@ -69,5 +69,20 @@ public class LayoutTests
         Assert.Equal(7, l.Move(5, 1, 0));
         Assert.Equal(5, l.Move(7, -1, 0));
         Assert.Equal(9, l.Move(3, 0, 1));
+    }
+
+    /// <summary>In a row with a folder there is more room for the names, also below the files next to it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FoldersHaveMoreRoomForTheirNames(bool mosaic)
+    {
+        var items = Enumerable.Range(0, 40).Select(i => (object)new MediaItem { Path = $@"C:\{i}", Kind = i < 7 ? MediaKind.Folder : MediaKind.Image, Width = 100, Height = 100 }).ToList();
+        var l = new MediaLayout();
+        l.Set(items, 100, (28, 52), mosaic, false);
+        l.Width = 516;   // five in a row
+        Assert.Equal([52, 52, 28], new[] { 0, 9, 10 }.Select(l.CaptionOf));
+        Assert.Equal(l.RectOf(4).Bottom + MediaLayout.Gap, l.RectOf(5).Y);
+        Assert.All(new[] { 0, 9, 10, 39 }, i => Assert.Equal(l.RectOf(i).Width, l.RectOf(i).Height - l.CaptionOf(i), 1));
     }
 }
