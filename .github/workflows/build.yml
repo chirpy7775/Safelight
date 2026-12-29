@@ -12,23 +12,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Not for a tag: its commit has been built already
   windows:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       DOTNET_NOLOGO: 1
     steps:
       - uses: actions/checkout@v7
-      - name: A tag must match the version of the app
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: |
-          v=${GITHUB_REF_NAME#v}
-          if ! grep -qF "<Version>$v</Version>" Safelight.csproj || ! grep -qF "version=\"$v.0\"" app.manifest; then
-            echo "::error::The tag is $GITHUB_REF_NAME, but Safelight.csproj or app.manifest has another version"
-            exit 1
-          fi
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
@@ -61,45 +54,56 @@ jobs:
           key: ${{ steps.thumbs.outputs.cache-primary-key }}
       - name: Unit tests
         run: dotnet run --project tests -c Release
-      - name: Tests in the real app
-        if: ${{ !cancelled() }}
+      # Only whether the app starts and shows a photo. All the tests of tests\ui.ps1 are run on a real computer, or here when the workflow is started by hand
+      - name: Start the app
         shell: powershell
-        run: .\tests\ui.ps1
+        run: .\tests\ui.ps1 -Only '${{ github.event_name == 'workflow_dispatch' && '*' || 'viewer' }}'
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: ${{ failure() || github.event_name == 'workflow_dispatch' }}
         with:
           name: screenshots
           path: tests/out
           retention-days: 3
           if-no-files-found: ignore
-      # For a release: only what has passed all the tests
+      # For a release: only what has passed the tests
       - uses: actions/upload-artifact@v7
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/main'
         with:
           name: archive
           path: dist/*.zip
           compression-level: 0
-          retention-days: 1
+          retention-days: 7
 
-  # A pushed tag such as v1.2.3 becomes a release after all the tests have passed
+  # A pushed tag such as v1.2.3 publishes the archive that was built and tested when this commit was pushed to main
   release:
-    needs: windows
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v8
-        with:
-          name: archive
-          path: dist
+      - name: A tag must match the version of the app
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          if ! grep -qF "<Version>$v</Version>" Safelight.csproj || ! grep -qF "version=\"$v.0\"" app.manifest; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Safelight.csproj or app.manifest has another version"
+            exit 1
+          fi
+      - name: Take the tested archive
+        run: |
+          run=$(gh run list --workflow build.yml --branch main --commit "$(git rev-parse HEAD)" --status success --limit 1 --json databaseId --jq '.[].databaseId')
+          if [ -z "$run" ]; then
+            echo "::error::This commit has no finished build on main. Wait until it has passed there and run this again"
+            exit 1
+          fi
+          gh run download "$run" --name archive --dir dist
       - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           before=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^")
           {

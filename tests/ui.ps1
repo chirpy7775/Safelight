@@ -22,7 +22,8 @@ public static class Win {
   [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint f, IntPtr e);
   public struct RECT { public int L, T, R, B; }
   public static List<IntPtr> Of(int pid) { return Of(pid, "WinUIDesktopWin32WindowClass"); }
-  public static List<IntPtr> Of(int pid, string cls) { var l = new List<IntPtr>(); EnumWindows((h, p) => { int q; GetWindowThreadProcessId(h, out q); var c = new StringBuilder(80); GetClassNameW(h, c, 80); if (q == pid && IsWindowVisible(h) && c.ToString() == cls) l.Add(h); return true; }, IntPtr.Zero); return l; }
+  // Without a class: all windows, also those of tooltips and menus
+  public static List<IntPtr> Of(int pid, string cls) { var l = new List<IntPtr>(); EnumWindows((h, p) => { int q; GetWindowThreadProcessId(h, out q); var c = new StringBuilder(80); GetClassNameW(h, c, 80); if (q == pid && IsWindowVisible(h) && (cls == "" || c.ToString() == cls)) l.Add(h); return true; }, IntPtr.Zero); return l; }
   public static string Title(IntPtr h) { var s = new StringBuilder(300); GetWindowTextW(h, s, 300); return s.ToString(); }
   public static RECT Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
   // A picture that Windows cannot open itself: four coloured quarters, not compressed
@@ -92,6 +93,8 @@ function Wait([scriptblock]$What, [int]$Seconds = 20) {
 function Check($Ok, [string]$Text) { if (-not $Ok) { throw $Text } }
 function Procs { @(Get-Process Safelight -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) }
 function Windows { foreach ($p in Procs) { [Win]::Of($p.Id) } }
+# without the helper, which has no window
+function Shown { @(Procs | Where-Object { [Win]::Of($_.Id).Count }) }
 function Titled([string]$Like) { Wait { Windows | Where-Object { [Win]::Title($_) -like $Like } | Select-Object -First 1 } }
 function Shot($h, [string]$Name) { $b = [Win]::Shot($h); $b.Save("$out\$Name.png"); $b }
 function Keys($h, [string]$k) { [void][Win]::SetForegroundWindow($h); Start-Sleep -Milliseconds 150; [Windows.Forms.SendKeys]::SendWait($k) }
@@ -146,6 +149,19 @@ function Picture([string]$Path, [string]$Colour, [int]$W = 1600, [int]$H = 1000)
     $b = New-Object Drawing.Bitmap $W, $H
     $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::FromName($Colour)); $g.Dispose()
     $b.Save($Path, [Drawing.Imaging.ImageFormat]::Jpeg); $b.Dispose()
+}
+# The dates that a camera writes into the file: into a JPEG and into a copy of the clip
+function Shoot([string]$Path, [string]$When) {
+    $exif = [byte[]](-split 'FF E1 00 48 45 78 69 66 00 00 4D 4D 00 2A 00 00 00 08 00 01 87 69 00 04 00 00 00 01 00 00 00 1A 00 00 00 00 00 01 90 03 00 02 00 00 00 14 00 00 00 2C 00 00 00 00' | ForEach-Object { [Convert]::ToByte($_, 16) })
+    $b = [IO.File]::ReadAllBytes($Path)
+    [IO.File]::WriteAllBytes($Path, [byte[]]($b[0..1] + $exif + [Text.Encoding]::ASCII.GetBytes(([DateTime]$When).ToString('yyyy:MM:dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture) + "`0") + $b[2..($b.Length - 1)]))
+}
+function Film([string]$Path, [string]$When) {
+    $b = [IO.File]::ReadAllBytes($Path)
+    $at = [Text.Encoding]::GetEncoding(28591).GetString($b).IndexOf('mvhd', [StringComparison]::Ordinal) + 8
+    $n = [long](([DateTime]$When).ToUniversalTime() - [DateTime]'1904-01-01').TotalSeconds
+    foreach ($i in 0..3) { $b[$at + $i] = ($n -shr (24 - 8 * $i)) -band 255 }
+    [IO.File]::WriteAllBytes($Path, $b)
 }
 function Middle($h) { $b = [Win]::Shot($h); $c = $b.GetPixel($b.Width / 2, $b.Height * 0.4); $b.Dispose(); $c }
 function Is-Now($h, [string]$Colour) { $want = [Drawing.Color]::FromName($Colour); $c = Middle $h; [Math]::Abs($c.R - $want.R) + [Math]::Abs($c.G - $want.G) + [Math]::Abs($c.B - $want.B) -lt 40 }
@@ -225,6 +241,50 @@ function TwiceOn($h, [string]$Name, [int]$Shake = 0) {
     Check $e "no $Name"
     $r = [Win]::Rect($h)
     Twice $h (($e.X + $e.Width / 2 - $r.L) / ($r.R - $r.L)) (($e.Y + $e.Height / 2 - $r.T) / ($r.B - $r.T)) 2 $Shake
+}
+# One click shows the picture one to one at the place under the mouse, and there it can be moved. Another click shows the whole one again
+Test 'click' {
+    $dir = "$work\click"
+    New-Item -ItemType Directory $dir | Out-Null
+    $b = New-Object Drawing.Bitmap 4800, 3000
+    $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::Yellow)
+    $g.FillRectangle([Drawing.Brushes]::Red, 0, 0, 1600, 3000); $g.FillRectangle([Drawing.Brushes]::Blue, 3200, 0, 1600, 3000); $g.Dispose()
+    $b.Save("$dir\1 stripes.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $b.Dispose()
+    Picture "$dir\2 Purple.jpg" 'Purple' 4800 3000
+    Start-Process $exe "`"$dir\1 stripes.jpg`""
+    $h = Titled '1 stripes.jpg'; Check $h 'no window'
+    Check (Looks $h 'Yellow') 'the picture is not on the screen'
+    Start-Sleep 1
+    [void][Win]::SetForegroundWindow($h); $r = [Win]::Rect($h); $w = $r.R - $r.L; $y = $r.T + ($r.B - $r.T) * 0.4
+    function At([double]$Part) { [void][Win]::SetCursorPos($r.L + $w * $Part, $y); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150 }
+    function Press([int]$Do) { [Win]::mouse_event($Do, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 40 }
+    function Whole { (Looks $h 'Yellow') -and (Wait { -not (Find $h '100%' 0) } 3) }
+    At 0.12; Press 2; Press 4
+    Check (Find $h '100%' 3) 'a click does not zoom'
+    Check (Looks $h 'Red') 'not the place under the mouse'
+    Start-Sleep 1
+    Check (Is-Now $h 'Red') 'the zoom does not stay without the button'
+    foreach ($n in 1, 2) {
+        At 0.8; Press 2
+        try { foreach ($step in 1..12) { [void][Win]::SetCursorPos($r.L + $w * (0.8 - $step * 0.05), $y); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 20 } } finally { Press 4 }
+        Start-Sleep -Milliseconds 700
+    }
+    Check (Wait { -not (Is-Now $h 'Red') } 3) 'the mouse does not move the picture'
+    Check (Find $h '100%' 0) 'moving the picture changes the zoom'
+    [void](Shot $h 'click')
+    $there = Middle $h
+    Keys $h '{RIGHT}'; Check (Looks $h 'Purple') 'the next picture did not come'
+    Check (Find $h '100%' 3) 'the zoom is lost with the next picture'
+    Keys $h '{LEFT}'; Check (Wait { $c = Middle $h; [Math]::Abs($c.R - $there.R) + [Math]::Abs($c.B - $there.B) -lt 40 } 5) 'the place is lost with the next picture'
+    At 0.3; Press 2; Press 4
+    Check (Whole) 'another click does not show the whole picture'
+    # Two clicks still lead to the folder, also from there
+    Start-Sleep 1
+    At 0.12; Press 2; Press 4
+    Check (Find $h '100%' 3) 'a click does not zoom again'
+    Start-Sleep 1
+    Twice $h
+    Check (Titled 'Safelight') 'a double click does not leave the zoomed picture'
 }
 Test 'double click' {
     Given @{ StartPage = 'Gallery'; Sources = @($pics) }
@@ -310,12 +370,12 @@ Test 'properties' {
     (As $e ([Windows.Automation.InvokePattern])).Invoke()
     # The menu is a window of its own
     $any = [Windows.Automation.AutomationElement]
-    $mine = New-Object Windows.Automation.PropertyCondition($any::ProcessIdProperty, (Procs)[0].Id)
+    $mine = New-Object Windows.Automation.PropertyCondition($any::ProcessIdProperty, (Shown)[0].Id)
     $item = New-Object Windows.Automation.PropertyCondition($any::NameProperty, 'Properties')
     $e = Wait { foreach ($w in $any::RootElement.FindAll('Children', $mine)) { $w.FindFirst('Descendants', $item) } }
     Check $e 'no such line in the menu'
     (As $e ([Windows.Automation.InvokePattern])).Invoke()
-    $w = Wait { [Win]::Of((Procs)[0].Id, '#32770') } 10; Check $w 'Windows has not shown the properties'
+    $w = Wait { [Win]::Of((Shown)[0].Id, '#32770') } 10; Check $w 'Windows has not shown the properties'
     [void][Win]::PostMessageW(@($w)[0], 0x10, 0, 0)
     Start-Sleep 1
 }
@@ -354,7 +414,7 @@ Test 'several at once' {
     $names = '01 Red.jpg', '02 Blue.jpg', '03 Yellow.jpg', '04 Purple.jpg', '05 Orange.jpg'
     foreach ($n in $names) { Start-Process $exe "`"$pics\$n`"" }
     foreach ($n in $names) { Check (Titled $n) "no window for $n" }
-    Check (Wait { (Procs).Count -eq 1 }) "$((Procs).Count) processes"
+    Check (Wait { (Shown).Count -eq 1 }) "$((Shown).Count) processes"
 }
 Test 'animation' {
     Copy-Item "$PSScriptRoot\samples\anim.webp" "$work\anim.webp"
@@ -704,8 +764,9 @@ Test 'batch rename' {
     $dir = "$work\rename"
     New-Item -ItemType Directory $dir | Out-Null
     Copy-Item "$pics\01 Red.jpg" "$dir\a.jpg"; Copy-Item "$pics\02 Blue.jpg" "$dir\b.jpg"; Copy-Item "$PSScriptRoot\samples\clip.mp4" "$dir\c.mp4"
-    foreach ($n in 'a.jpg', 'b.jpg') { (Get-Item "$dir\$n").LastWriteTime = '2025-09-20 19:38:00' }
-    (Get-Item "$dir\c.mp4").LastWriteTime = '2024-02-03 04:05:06'
+    Copy-Item "$pics\01 Red.jpg" "$dir\d.jpg"
+    foreach ($n in 'a.jpg', 'b.jpg') { Shoot "$dir\$n" '2025-09-20 19:38:00' }
+    Film "$dir\c.mp4" '2024-02-03 04:05:06'
     function Names { (Get-ChildItem $dir | Sort-Object Name | ForEach-Object Name) -join ' ' }
     Given @{ Favorites = @("$dir\a.jpg"); LoopVideo = $true }
     Start-Process $exe "`"$dir\c.mp4`""   # a file that is being played has to be let go
@@ -714,17 +775,65 @@ Test 'batch rename' {
     Keys $h '+{F2}'
     Check (Find $h 'Rename (3)') 'no window with the new names'
     Check (Find $h '20250920_193800_2.jpg') 'two photos of the same second'
+    Check (Find $h 'No date taken: 1. These files keep their names') 'it does not tell about the file without a date'
     [void](Shot $h 'batch rename')
     Keys $h '{ENTER}'
     Check (Find $h 'Renamed: 3') 'not renamed'
-    Check ((Names) -eq '20240203_040506.mp4 20250920_193800.jpg 20250920_193800_2.jpg') "names: $(Names)"
+    Check ((Names) -eq '20240203_040506.mp4 20250920_193800.jpg 20250920_193800_2.jpg d.jpg') "names: $(Names)"
     Check (Titled '20240203_040506.mp4') 'the viewer does not know the new name'
     Check (Wait { (Hearts) -contains "$dir\20250920_193800.jpg" }) "hearts: $(Hearts)"
     (As (Find $h 'Undo') ([Windows.Automation.InvokePattern])).Invoke()
     Check (Find $h 'The old names are back: 3') 'not taken back'
-    Check ((Names) -eq 'a.jpg b.jpg c.mp4') "names: $(Names)"
+    Check ((Names) -eq 'a.jpg b.jpg c.mp4 d.jpg') "names: $(Names)"
     Keys $h '{ESC}'
     Check (Titled 'c.mp4') 'the viewer does not know the old name'
+}
+Test 'info' {
+    $dir = "$work\info"
+    New-Item -ItemType Directory $dir | Out-Null
+    Copy-Item "$pics\01 Red.jpg" "$dir\1.jpg"; Copy-Item "$pics\02 Blue.jpg" "$dir\2 20200102_030405.jpg"; Copy-Item "$PSScriptRoot\samples\clip.mp4" "$dir\3.mp4"
+    Shoot "$dir\1.jpg" '2021-07-03 05:44:00'; Film "$dir\3.mp4" '2021-02-08 03:04:00'
+    foreach ($f in Get-ChildItem $dir) { $f.CreationTime = '2023-04-05 06:07:00'; $f.LastWriteTime = '2022-03-04 05:06:00' }
+    Given @{ ShowInfo = $true }
+    Start-Process $exe "`"$dir\1.jpg`""
+    $h = Titled '1.jpg'; Check $h 'no window'
+    foreach ($d in '3 July 2021, 05:44', '5 April 2023, 06:07', '4 March 2022, 05:06') { Check (Find $h $d) "the photo: no $d" }
+    [void](Shot $h 'info')
+    Keys $h '{RIGHT}'; Check (Titled '2 *') 'the next picture did not come'
+    Check (Gone $h 'Date taken') 'a date that is not in the file'
+    foreach ($t in 'Date created', 'Date modified') { Check (Find $h $t) "no $t" }
+    Keys $h '{RIGHT}'; Check (Titled '3.mp4') 'the video did not come'
+    Check (Find $h '8 February 2021, 03:04') 'the video: no date taken'
+    Keys $h 'i'; Check (Gone $h 'Date created') 'the pane does not close'
+    Keys $h 'i'; Check (Find $h 'Date created') 'the pane does not open'
+}
+# The month next to the date scale is a window of its own. It must not stay when the mouse is let go beside the scale
+Test 'date scale' {
+    $dir = "$work\scale"
+    New-Item -ItemType Directory $dir | Out-Null
+    foreach ($n in 1..60) { Copy-Item "$pics\01 Red.jpg" "$dir\$n.jpg"; (Get-Item "$dir\$n.jpg").LastWriteTime = ([DateTime]'2020-01-15').AddMonths($n) }
+    Given @{ Sources = @($dir); StartPage = 'Gallery'; GalleryTile = 300 }
+    Start-Process $exe
+    $h = Titled 'Safelight'; Check $h 'no window'
+    Check (Find $h '60 photos') 'not all of them are there'
+    Start-Sleep 2
+    function Extra { @(foreach ($p in Procs) { [Win]::Of($p.Id, '') }).Count - 1 }
+    function To([double]$X, [double]$Y) { [void][Win]::SetCursorPos($r.R - $X, $r.T + ($r.B - $r.T) * $Y); [Win]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 60 }
+    [void][Win]::SetForegroundWindow($h); $r = [Win]::Rect($h)
+    To 400 0.5; Start-Sleep 1
+    $before = Extra
+    To 40 0.4; [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+    try {
+        foreach ($n in 1..10) { To 40 (0.4 + $n * 0.03) }
+        Check (Wait { (Extra) -gt $before } 3) 'no month next to the scale'
+        [void](Shot $h 'date scale')
+        foreach ($n in 1..10) { To (40 + $n * 30) (0.7 - $n * 0.01) }
+    }
+    finally { [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }
+    Check (Wait { (Extra) -eq $before } 3) 'the month stays when the mouse is let go'
+    Start-Sleep 2
+    Check ((Extra) -eq $before) 'the month comes back'
+    [void](Shot $h 'date scale after')
 }
 Test 'gallery follows' {
     $dir = "$work\follows"

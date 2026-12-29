@@ -18,7 +18,7 @@ It covers three ways of looking at pictures in one app:
 | **Sidebar in the viewer** | **Batch rename** |
 | ![A photo in the viewer, on the left the folder tree](docs/sidebar.jpg) | ![The batch rename window with the old and the new names](docs/rename.jpg) |
 
-Many files can be renamed at once after a template, for example by the date the photos were taken: `$Y$M$D_$H$N$S` gives `20250920_193800.jpg`. The new names are shown before anything happens, nothing is ever overwritten, and the old names can be brought back with one click.
+Many files can be renamed at once after a template, for example by the date the photos were taken: `$Y$M$D_$H$N$S` gives `20250920_193800.jpg`. Files without such a date inside keep their names. The new names are shown before anything happens, nothing is ever overwritten, and the old names can be brought back with one click.
 
 There is no editor: the only change Safelight makes to the picture itself is lossless rotation of JPEG files.
 
@@ -75,18 +75,18 @@ dotnet run --project tests -c Release   # decoding, colours, settings, gallery i
 powershell -ExecutionPolicy Bypass -File tests\ui.ps1   # the built app: windows, keys, folders
 ```
 
-Build the app first. The second script presses keys in real windows, so leave the mouse and the keyboard alone for a minute; it works on a copy of the app and leaves pictures of the windows in `tests\out`. GitHub runs both on every push, together with two more tests that change settings of Windows (a monitor profile and the previews in Explorer) and therefore never run on your computer.
+Build the app first. The second script presses keys in real windows, so leave the mouse and the keyboard alone for a minute; it works on a copy of the app and leaves pictures of the windows in `tests\out`. On every push GitHub only builds the app, runs the unit tests and checks that the app starts and shows a photo. Run the second script yourself before a release. Two of its tests change settings of Windows (a monitor profile and the previews in Explorer) and therefore never run on your computer, only on GitHub when the workflow is started by hand.
 
 ## Releasing
 
-Raise the version in `Safelight.csproj` and `app.manifest`, commit and push it, then push a tag with the same version:
+Raise the version in `Safelight.csproj` and `app.manifest`, commit it and push it to `main`. When GitHub has built and tested it, push a tag with the same version:
 
 ```powershell
 git tag v1.2.3
 git push origin v1.2.3
 ```
 
-GitHub builds the app from this tag, runs all the tests and publishes the release with the archive and the list of commits since the last version. If a test fails or the versions differ, nothing is published. A push without a tag is built and tested in the same way, but never released.
+GitHub then publishes the archive that it has already built from this commit, with the list of commits since the last version. Nothing is built twice. If the build is not finished or has failed, or if the versions differ, nothing is published. The archive is kept for a week; after that, run the build of the commit again before pushing the tag.
 
 ## Keyboard shortcuts
 
@@ -107,6 +107,7 @@ GitHub builds the app from this tag, runs all the tests and publishes the releas
 | Space | Play or pause a video; next file for photos |
 | Ctrl+← / Ctrl+→ | Seek 5 seconds in a video |
 | ↑ / ↓, M | Volume and mute in a video |
+| Click on a photo | One picture pixel per screen pixel at this place. Drag to move the picture, the next photos are shown at the same place and zoom. Another click shows the whole photo again |
 | Hold the left button on a photo | Magnifier: one picture pixel per screen pixel at the place under the mouse, the wheel and the arrow keys show the same place of the next photo, to compare two shots, Shift+wheel changes the zoom. Released, the whole photo is back |
 | Double click on a photo or a video | Back to its folder |
 | Triple click | Full screen on / off |
@@ -127,6 +128,7 @@ GitHub builds the app from this tag, runs all the tests and publishes the releas
 | `Views/SidePane.*`, `SideTree.*`, `SideSplit.*` | The sidebar of the viewer as a tree or as two lists |
 | `Core/ImageLoader.cs` | Decoding: `Wic`, `Webp`, `HdrStill`, Magick.NET for the rest; `Animator.cs` for animations |
 | `Core/ThumbService.cs` | Thumbnails: from the memory, the database (`Cache.cs`) or the file; `VideoThumbnailer.cs` for videos |
+| `Core/Helper.cs` | The second `Safelight.exe` with a low priority: it makes the thumbnails and reads the dates, so the window never waits for that |
 | `Core/Library.cs`, `FolderReader.cs`, `FileScan.cs` | The files of the gallery, of one folder, and the search on the disk |
 | `Core/MetaReader.cs`, `BatchRename.cs`, `JpegRotate.cs` | Dates and details of a file, new names, rotation without loss |
 | `Core/Mpv*.cs` | Binding to libmpv |
